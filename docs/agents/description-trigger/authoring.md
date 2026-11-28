@@ -29,9 +29,9 @@ The file is an object keyed by case ID. Each case has exactly `prompt` and `expe
 
 ## Authoring workflow
 
-Author cases for one skill at a time. Do not edit another skill's cases in the same session.
+Author cases for one skill at a time.
 
-1. **Scope the skill.** Read `skills/<skill-id>/SKILL.md` and its description. Read the descriptions of neighbouring skills in `skills/*/SKILL.md` to find the nearest alternatives. Done when you can state the target's promise and name the neighbours a prompt might confuse it with.
+1. **Scope the skill.** Read only skills/<skill-id>/SKILL.md and its description; do not read other skills. Done when you can state the target's promise.
 2. **Write the cases.** Create `tests/<skill-id>/description-trigger.json` with at least three positive and three negative cases, covering every category below. Done when each category has a case and the counts pass.
 3. **Validate and stop.** Run `description-trigger validate skills/<skill-id>`. A pass prints the skill, case file, and positive/negative counts and exits 0. Fix the reported problem and rerun on exit 2. Done when validation exits 0.
 

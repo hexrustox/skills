@@ -11,7 +11,7 @@ Run the workflows below only when the user explicitly asks for them. Routine ski
 
 ### Evaluate skill description
 
-Use `docs/agents/description-trigger/authoring.md` to author and validate cases. Use `docs/agents/description-trigger/evaluation.md` to evaluate them. Authoring and evaluation never run in the same session, not even through a fresh-context subagent; start a new session for evaluation. The tool's source is in `tools/description-trigger/`.
+Use `docs/agents/description-trigger/authoring.md` to author and validate cases. Use `docs/agents/description-trigger/evaluation.md` to evaluate them. Authoring and evaluation never run in the same session, not even through a fresh-context subagent; start a new session for evaluation.
 
 ### Skill audit
 
