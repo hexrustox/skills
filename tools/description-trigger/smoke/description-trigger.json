@@ -1,0 +1,26 @@
+{
+  "direct-text-audit": {
+    "prompt": "Run a text audit on this paragraph: \"The release is on Friday. Please verify the checklist and tell me if anything is missing. We still need sign-off from support and legal.\"",
+    "expect": true
+  },
+  "indirect-character-limit": {
+    "prompt": "I'm pasting this bio into a form that caps me at 300 characters. Am I over the limit, and by how much? \"Sam writes developer tools, maintains open-source libraries, and speaks at conferences about debugging and reliability. Before that, Sam worked on build systems at a small startup.\"",
+    "expect": true
+  },
+  "near-miss-word-limit": {
+    "prompt": "Before I trim this cover letter to 250 words, check whether it is already short enough and give me the full counts: \"Dear hiring team, I am excited to apply for the platform engineering role. Over the past six years I have built developer tools and reliable build systems for teams of every size. I would welcome the chance to talk about how I can help your team ship safely.\"",
+    "expect": true
+  },
+  "adjacent-proofread": {
+    "prompt": "Proofread this paragraph and fix the grammar and spelling: \"Their going to the conference next week, and they has a draft talk they wants feedback on.\"",
+    "expect": false
+  },
+  "keyword-count-log": {
+    "prompt": "Count how many times each error code appears in this log excerpt: \"E102 E404 E102 E500 E404 E102\".",
+    "expect": false
+  },
+  "too-vague": {
+    "prompt": "Can you help me with this text?",
+    "expect": false
+  }
+}
