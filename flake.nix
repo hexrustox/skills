@@ -27,6 +27,8 @@
             "xdg_bin:/root/.local/bin"
             "-v"
             "uv_data:/root/.local/share/uv"
+            "-v"
+            "opencode_data:/root/.local/share/opencode"
           ];
           wrappers = [
             "description-trigger"
@@ -38,15 +40,17 @@
         };
         container = pkgs.mkShellNoCC {
           packages = with pkgs; [
-            cacert
             git
             nixd
             nixfmt
             skills
             uv
+
+            opencode
           ];
           shellHook = ''
             export PATH="$HOME/.local/bin:$PATH"
+            export SSL_CERT_FILE="${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
           '';
         };
       };
