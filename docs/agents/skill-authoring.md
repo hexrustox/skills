@@ -64,8 +64,6 @@ For a user-invoked skill (`disable-model-invocation: true`), the user chooses wh
 
 Keep it within 1024 characters.
 
-To check whether the description triggers as intended, author and validate cases with the [description-trigger procedure](description-trigger.md). Case authoring ends at validation; evaluation runs in a separate session.
-
 ### Frontmatter
 
 ```yaml

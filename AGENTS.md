@@ -3,13 +3,19 @@
 - User-facing skills live under `skills/<name>/`.
 - Vendored third-party skills live under `.agents/skills/` and are pinned in `skills-lock.json`; do not edit them.
 - Before creating, editing, or reviewing a skill, read `docs/agents/skill-authoring.md`.
-- To test whether a skill's description triggers, follow `docs/agents/description-trigger.md`.
-- Tool install, test, and verification commands live in `tools/description-trigger/AGENTS.md`.
 - When a skill writes a doc for agents to read, the preferred location is `docs/agents/<topic>.md` in the repo where the skill is invoked.
 
-## Skill audit
+## Explicit-request workflows
 
-For a skill audit of the authored skills in `skills/`, follow `docs/agents/skill-audit.md` and keep the record under `docs/agents/skill-audits/`. Default to Verify after a fix; run Full only when no record exists or the skill's job, triggers, output contract, or non-goals changed. Routine skill edits stay focused on the requested change; wait for an explicit audit request.
+Run the workflows below only when the user explicitly asks for them. Routine skill edits stay focused on the requested change.
+
+### Evaluate skill description
+
+Use `docs/agents/description-trigger/authoring.md` to author and validate cases. Use `docs/agents/description-trigger/evaluation.md` to evaluate them. Authoring and evaluation never run in the same session, not even through a fresh-context subagent; start a new session for evaluation. The tool's source is in `tools/description-trigger/`.
+
+### Skill audit
+
+Follow `docs/agents/skill-audit.md`.
 
 ## Agent skills
 
