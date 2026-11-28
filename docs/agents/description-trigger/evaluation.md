@@ -13,7 +13,7 @@ Evaluate one skill at a time, in a session that did not author or edit its cases
    description-trigger evaluate skills/<skill-id> --model <provider/model[#variant]>
    ```
 
-   Options: `--repeats N` (default 1), `--jobs N` (parallel probes, default 1), `--timeout SECONDS` (default 300), `--keep` (keep passing probe directories), `--standalone` (avoid a shared background OpenCode service), and `--cases PATH` (default derived case path). Done when every probe has finished and the report is printed.
+   Options: `--repeats N` (default 1), `--jobs N` (parallel probes, default 1), `--timeout SECONDS` (default 300), `--keep` (keep passing probe directories), `--keep-dir PATH` (directory for retained probe output, default `.description-trigger` in the current directory), `--standalone` (avoid a shared background OpenCode service), and `--cases PATH` (default derived case path). Done when every probe has finished and the report is printed.
 3. **Interpret the results.** Read every PASS, FAIL, and ERROR with the rules below. Done when every case has a state and every FAIL or ERROR has its actual value and diagnostic.
 4. **Report and stop.** Report the run summary and any kept probe paths. If the description needs a change, record it as a separate task. Done when the report is delivered and the session has made no case or description edits.
 
@@ -27,7 +27,7 @@ With `--repeats`, actual values are listed in run order and `matched=N/M` shows 
 
 ### Report fields and exit codes
 
-Each case line shows state, case ID, expected trigger, actual trigger (`ERROR` when undecided), optional `matched=N/M`, and duration. Each kept probe's directory, transcript, and stderr are printed with any note, error, or diagnostic. Passing cases' probe directories are deleted unless `--keep`; failing and errored cases keep every repeat's directory. The summary prints passed, failed, and error counts; cases; runs; total duration; skill; case file; model; and OpenCode version.
+Each case line shows state, case ID, expected trigger, actual trigger (`ERROR` when undecided), optional `matched=N/M`, and duration. Each kept probe's directory, transcript, and stderr are printed with any note, error, or diagnostic. Passing cases' probe directories are deleted unless `--keep`; failing and errored cases keep every repeat's directory. Kept directories are moved to `.description-trigger/run-*` in the current directory (or under `--keep-dir PATH`). The summary prints passed, failed, and error counts; cases; runs; total duration; skill; case file; model; OpenCode version; and the kept probe root when one exists.
 
 | Exit | Meaning |
 | --- | --- |

@@ -8,7 +8,11 @@ import sys
 from pathlib import Path
 
 from description_trigger.cases import CaseFileError, CaseSet, load_case_set
-from description_trigger.evaluate import evaluate_cases, format_report
+from description_trigger.evaluate import (
+    DEFAULT_KEEP_DIRECTORY,
+    evaluate_cases,
+    format_report,
+)
 from description_trigger.probe import ProbeError, read_opencode_version
 from description_trigger.skill import SkillError, validate_skill
 
@@ -120,6 +124,16 @@ def main(argv: list[str] | None = None) -> int:
         help="Keep every probe directory, including passing probes.",
     )
     evaluate.add_argument(
+        "--keep-dir",
+        dest="keep_dir",
+        metavar="PATH",
+        type=Path,
+        help=(
+            "Directory for retained probe output "
+            f"(default: {DEFAULT_KEEP_DIRECTORY} in the current directory)."
+        ),
+    )
+    evaluate.add_argument(
         "--standalone",
         action="store_true",
         help="Pass --standalone to opencode run to avoid a shared background service.",
@@ -155,6 +169,16 @@ def _run_evaluate(arguments: argparse.Namespace) -> int:
     case_set = _preflight(arguments)
     if case_set is None:
         return 2
+    if (
+        arguments.keep_dir is not None
+        and arguments.keep_dir.exists()
+        and not arguments.keep_dir.is_dir()
+    ):
+        print(
+            f"error: --keep-dir is not a directory: {arguments.keep_dir}",
+            file=sys.stderr,
+        )
+        return 2
 
     try:
         opencode_version = read_opencode_version()
@@ -172,6 +196,7 @@ def _run_evaluate(arguments: argparse.Namespace) -> int:
         jobs=arguments.jobs,
         keep=arguments.keep,
         standalone=arguments.standalone,
+        keep_dir=arguments.keep_dir,
     )
     print(format_report(report))
     return report.exit_code

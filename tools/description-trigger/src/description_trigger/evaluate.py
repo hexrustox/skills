@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
@@ -13,11 +14,14 @@ from description_trigger.cases import Case, CaseSet
 from description_trigger.probe import (
     Probe,
     ProbeError,
+    archive_probe,
     create_probe,
     remove_probe,
     run_probe,
 )
 from description_trigger.transcript import TranscriptResult, interpret_transcript
+
+DEFAULT_KEEP_DIRECTORY = Path(".description-trigger")
 
 
 class ResultState(StrEnum):
@@ -72,6 +76,8 @@ class EvaluationReport:
     opencode_version: str
     results: tuple[CaseResult, ...]
     total_duration: float
+    kept_root: Path | None = None
+    warnings: tuple[str, ...] = ()
 
     @property
     def passed(self) -> int:
@@ -108,6 +114,7 @@ def evaluate_cases(
     jobs: int = 1,
     keep: bool = False,
     standalone: bool = False,
+    keep_dir: Path | None = None,
 ) -> EvaluationReport:
     """Run every case and repeat as an isolated probe and collect the results."""
     skill = skill_dir.expanduser().resolve()
@@ -131,8 +138,7 @@ def evaluate_cases(
         _aggregate_case(case, tuple(runs_by_case[case.identifier]))
         for case in case_set.cases
     )
-    if not keep:
-        results = tuple(_discard_passing_probes(result) for result in results)
+    results, kept_root, warnings = _retain_probes(results, keep, keep_dir)
     return EvaluationReport(
         skill_id=case_set.skill_id,
         case_path=case_set.path,
@@ -140,6 +146,8 @@ def evaluate_cases(
         opencode_version=opencode_version,
         results=results,
         total_duration=total_duration,
+        kept_root=kept_root,
+        warnings=warnings,
     )
 
 
@@ -198,6 +206,68 @@ def _aggregate_case(case: Case, runs: tuple[RunResult, ...]) -> CaseResult:
     )
 
 
+def _retain_probes(
+    results: tuple[CaseResult, ...],
+    keep: bool,
+    keep_dir: Path | None,
+) -> tuple[tuple[CaseResult, ...], Path | None, tuple[str, ...]]:
+    has_retained = any(
+        (keep or result.state is not ResultState.PASS)
+        and any(run.probe is not None for run in result.runs)
+        for result in results
+    )
+    if not has_retained:
+        return (
+            tuple(_discard_passing_probes(result) for result in results),
+            None,
+            (),
+        )
+
+    root = (keep_dir or Path.cwd() / DEFAULT_KEEP_DIRECTORY).expanduser().resolve()
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        run_dir = Path(tempfile.mkdtemp(prefix="run-", dir=root))
+    except OSError as error:
+        return (
+            tuple(_discard_passing_probes(result) for result in results),
+            None,
+            (f"could not create probe archive {root}: {error}",),
+        )
+
+    warnings: list[str] = []
+    archived = 0
+    updated: list[CaseResult] = []
+    for result in results:
+        keep_case = keep or result.state is not ResultState.PASS
+        runs: list[RunResult] = []
+        for run in result.runs:
+            if run.probe is None:
+                runs.append(run)
+            elif not keep_case:
+                runs.append(_discard_probe(run))
+            else:
+                destination = run_dir / run.probe.directory.name
+                try:
+                    probe = archive_probe(run.probe, destination)
+                except OSError as error:
+                    warnings.append(
+                        f"could not archive probe {run.probe.directory}: {error}"
+                    )
+                    runs.append(run)
+                    continue
+                runs.append(replace(run, probe=probe))
+                archived += 1
+        updated.append(replace(result, runs=tuple(runs)))
+
+    if archived == 0:
+        try:
+            run_dir.rmdir()
+        except OSError:
+            pass
+        return tuple(updated), None, tuple(warnings)
+    return tuple(updated), run_dir, tuple(warnings)
+
+
 def _discard_passing_probes(result: CaseResult) -> CaseResult:
     if result.state is not ResultState.PASS:
         return result
@@ -240,6 +310,10 @@ def format_report(report: EvaluationReport) -> str:
                 lines.append(f"  {prefix}Transcript: {run.probe.transcript_path}")
                 lines.append(f"  {prefix}Stderr: {run.probe.stderr_path}")
 
+    if report.warnings:
+        lines.append("")
+        lines.extend(f"Warning: {warning}" for warning in report.warnings)
+
     lines.extend(
         [
             "",
@@ -256,6 +330,8 @@ def format_report(report: EvaluationReport) -> str:
             f"  OpenCode version: {report.opencode_version}",
         ]
     )
+    if report.kept_root is not None:
+        lines.append(f"  Kept probes: {report.kept_root}")
     return "\n".join(lines)
 
 

@@ -139,8 +139,9 @@ class EvaluateTestCase(unittest.TestCase):
     ) -> subprocess.CompletedProcess[str]:
         return run_cli(*arguments, cwd=self.temp, env=env or self.env)
 
-    def probe_directories(self) -> list[Path]:
-        return sorted(path for path in self.tmp.iterdir() if path.is_dir())
+    def probe_directories(self, root: Path | None = None) -> list[Path]:
+        archive = root or (self.temp / ".description-trigger")
+        return sorted(path for path in archive.glob("run-*/*") if path.is_dir())
 
     def probe_config(self, probe: Path) -> dict[str, Any]:
         return json.loads(
@@ -199,6 +200,7 @@ class EvaluateInvocationTest(EvaluateTestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--keep", result.stdout)
+        self.assertIn("--keep-dir", result.stdout)
         self.assertIn("--standalone", result.stdout)
 
     def test_repeats_and_jobs_default_to_one(self) -> None:
@@ -910,8 +912,10 @@ class EvaluateProbeTest(EvaluateTestCase):
                     "--archived",
                 ],
             )
-            self.assertEqual(invocation["cwd"], str(probe))
-            self.assertEqual(invocation["pwd"], str(probe))
+            self.assertEqual(Path(invocation["cwd"]).name, probe.name)
+            self.assertEqual(Path(invocation["cwd"]).parent, self.tmp)
+            self.assertEqual(Path(invocation["pwd"]).name, probe.name)
+            self.assertEqual(Path(invocation["pwd"]).parent, self.tmp)
             prompt = (probe / "fake-prompt.txt").read_text(encoding="utf-8")
             self.assertIn(prompt, {case["prompt"] for case in self.cases.values()})
 
@@ -923,6 +927,8 @@ class EvaluateProbeTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         probes = self.probe_directories()
         self.assertEqual(len(probes), len(self.cases))
+        self.assertEqual(list(self.tmp.iterdir()), [])
+        self.assertIn(f"Kept probes: {probes[0].parent}", result.stdout)
         for probe in probes:
             self.assertTrue((probe / ".opencode" / "opencode.json").is_file())
             self.assertTrue((probe / "transcript.jsonl").is_file())
@@ -952,6 +958,8 @@ class EvaluateProbeTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 2, result.stdout)
         probes = self.probe_directories()
         self.assertEqual(len(probes), len(self.cases))
+        self.assertEqual(list(self.tmp.iterdir()), [])
+        self.assertIn(f"Kept probes: {probes[0].parent}", result.stdout)
         for probe in probes:
             self.assertTrue((probe / ".opencode" / "opencode.json").is_file())
             self.assertTrue((probe / "transcript.jsonl").is_file())
@@ -986,9 +994,12 @@ class EvaluateCleanupTest(EvaluateTestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.probe_directories(), [])
+        self.assertEqual(list(self.tmp.iterdir()), [])
+        self.assertFalse((self.temp / ".description-trigger").exists())
         self.assertNotIn("Probe directory:", result.stdout)
         self.assertNotIn("Transcript:", result.stdout)
         self.assertNotIn("Stderr:", result.stdout)
+        self.assertNotIn("Kept probes:", result.stdout)
 
     def test_failing_probe_directories_are_retained_with_output(self) -> None:
         self.write_spec(default={"stdout": "", "stderr": "probe note\n", "exit": 0})
@@ -1001,6 +1012,8 @@ class EvaluateCleanupTest(EvaluateTestCase):
         }
         probes = self.probe_directories()
         self.assertEqual(len(probes), len(failing_prompts))
+        self.assertEqual(list(self.tmp.iterdir()), [])
+        self.assertIn(f"Kept probes: {probes[0].parent}", result.stdout)
         for probe in probes:
             prompt = (probe / "fake-prompt.txt").read_text(encoding="utf-8")
             self.assertIn(prompt, failing_prompts)
@@ -1032,6 +1045,72 @@ class EvaluateCleanupTest(EvaluateTestCase):
             self.assertTrue((probe / "transcript.jsonl").is_file())
             self.assertTrue((probe / "stderr.txt").is_file())
             self.assertIn(f"Probe directory: {probe}", result.stdout)
+
+
+class EvaluateKeepDirTest(EvaluateTestCase):
+    def test_keep_dir_option_places_retained_probes_in_custom_directory(self) -> None:
+        custom = self.temp / "artifacts"
+        self.write_spec(default={"stdout": "", "stderr": "probe note\n", "exit": 0})
+
+        result = self.evaluate("--keep-dir", custom)
+
+        self.assertEqual(result.returncode, 1, result.stdout)
+        probes = self.probe_directories(custom)
+        failing = sum(case["expect"] for case in self.cases.values())
+        self.assertEqual(len(probes), failing)
+        self.assertEqual(list(self.tmp.iterdir()), [])
+        self.assertFalse((self.temp / ".description-trigger").exists())
+        self.assertIn(f"Kept probes: {probes[0].parent}", result.stdout)
+        for probe in probes:
+            self.assertTrue(probe.is_relative_to(custom))
+            self.assertIn(f"Probe directory: {probe}", result.stdout)
+
+    def test_passing_run_creates_no_archive(self) -> None:
+        self.trigger_expected_cases()
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.temp / ".description-trigger").exists())
+        self.assertEqual(list(self.tmp.iterdir()), [])
+        self.assertNotIn("Kept probes:", result.stdout)
+
+    def test_keep_archives_passing_probes(self) -> None:
+        self.trigger_expected_cases()
+
+        result = self.evaluate("--keep")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        probes = self.probe_directories()
+        self.assertEqual(len(probes), len(self.cases))
+        self.assertEqual(list(self.tmp.iterdir()), [])
+        self.assertIn(f"Kept probes: {probes[0].parent}", result.stdout)
+
+    def test_keep_dir_file_is_rejected_before_launching_opencode(self) -> None:
+        blocked = self.temp / "blocked"
+        blocked.write_text("not a directory", encoding="utf-8")
+
+        result = self.evaluate("--keep-dir", blocked)
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--keep-dir is not a directory", result.stderr)
+        self.assertFalse(self.marker.exists(), "invalid keep dir launched OpenCode")
+        self.assertEqual(list(self.tmp.iterdir()), [])
+
+    def test_archive_failure_warns_and_retains_temp_probe(self) -> None:
+        blocked = self.temp / "blocked"
+        blocked.write_text("not a directory", encoding="utf-8")
+        self.write_spec(default={"stdout": "", "stderr": "probe note\n", "exit": 0})
+
+        result = self.evaluate("--keep-dir", blocked / "artifacts")
+
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("Warning: could not create probe archive", result.stdout)
+        self.assertNotIn("Kept probes:", result.stdout)
+        self.assertEqual(self.probe_directories(), [])
+        probes = sorted(path for path in self.tmp.iterdir() if path.is_dir())
+        failing = sum(case["expect"] for case in self.cases.values())
+        self.assertEqual(len(probes), failing)
 
 
 class EvaluateTimeoutTest(EvaluateTestCase):

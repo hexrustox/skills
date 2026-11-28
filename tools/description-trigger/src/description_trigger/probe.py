@@ -9,7 +9,7 @@ import signal
 import subprocess
 import tempfile
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 
@@ -140,6 +140,18 @@ def remove_probe(probe: Probe) -> bool:
     except OSError:
         return False
     return True
+
+
+def archive_probe(probe: Probe, destination: Path) -> Probe:
+    """Move a probe directory to a durable location and update its paths."""
+    shutil.move(str(probe.directory), str(destination))
+    return replace(
+        probe,
+        directory=destination,
+        config_path=destination / CONFIG_RELATIVE_PATH,
+        transcript_path=destination / TRANSCRIPT_NAME,
+        stderr_path=destination / STDERR_NAME,
+    )
 
 
 def run_probe(
