@@ -1,6 +1,6 @@
 ---
 name: library-selection
-description: Select the best library, package, or dependency for a task by turning requirements into hard gates and weighted criteria, researching candidates against primary sources, checking supply-chain and maintenance risk, and recommending with evidence. Use when asked which library/package/dependency to use, to compare options, to evaluate whether a package is safe, healthy, or worth adopting, or to find an alternative to an existing library. Research only; does not install, execute, or benchmark code.
+description: Select the best library, package, or dependency for a task by turning requirements into hard gates and weighted criteria, researching candidates against primary sources, checking a candidate's supply-chain and maintenance risk, and recommending with evidence. Use when asked which library/package/dependency to use, to compare options, to evaluate whether a package is safe, healthy, or worth adopting, or to find an alternative to an existing library. Research only; does not install, execute, benchmark, or audit an existing dependency tree or lockfile for vulnerabilities.
 compatibility: Requires network access for registry, repository, advisory, and documentation lookups.
 ---
 

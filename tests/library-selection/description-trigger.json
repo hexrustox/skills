@@ -1,0 +1,38 @@
+{
+  "direct-choose-http-client": {
+    "prompt": "We're writing a Go service that calls a third-party REST API. It needs retries with backoff, per-request timeouts, and JSON decoding, and we deploy to Linux on Go 1.23. Which HTTP client library should we use?",
+    "expect": true
+  },
+  "direct-compare-date-libraries": {
+    "prompt": "Compare date-fns, Day.js, and Luxon for a React dashboard that formats timestamps and converts between time zones. Which one should we adopt?",
+    "expect": true
+  },
+  "indirect-evaluate-csv-parser": {
+    "prompt": "A teammate wants to add `csv-parse` to our billing service to handle customer uploads. Nobody here has used it, and the service handles cardholder data. How do we know it's a safe bet?",
+    "expect": true
+  },
+  "near-miss-replace-moment": {
+    "prompt": "We've been on Moment.js for years and it's now in maintenance mode. Is moving to another date library worth the churn, or should we stay put?",
+    "expect": true
+  },
+  "adjacent-review-dependency-pr": {
+    "prompt": "A pull request replaces our hand-rolled CSV parsing with `papaparse` and rewrites the upload handler. Review the diff for error-handling bugs and missing tests.",
+    "expect": false
+  },
+  "adjacent-audit-installed-dependencies": {
+    "prompt": "Our application's lockfile has 300 dependencies. Check the installed versions for known CVEs and rank the findings by severity so we can plan patches.",
+    "expect": false
+  },
+  "keyword-benchmark-parsers": {
+    "prompt": "Benchmark `zod` against `valibot` on parsing a 200 KB JSON payload and tell me which one gives the higher throughput.",
+    "expect": false
+  },
+  "keyword-install-image-library": {
+    "prompt": "Install `sharp` in our Node image service and convert the upload handler to resize thumbnails.",
+    "expect": false
+  },
+  "too-vague-library-advice": {
+    "prompt": "I need a good library for my project. Which one should I use?",
+    "expect": false
+  }
+}
