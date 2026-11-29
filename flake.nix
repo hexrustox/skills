@@ -29,14 +29,19 @@
             "uv_data:/root/.local/share/uv"
             "-v"
             "opencode_data:/root/.local/share/opencode"
+            "-v"
+            "/tmp/skill-description-trigger:/tmp/skill-description-trigger"
           ];
           wrappers = [
-            "description-trigger"
-
             "nixd"
             "skills"
             "uv"
+
+            "description-trigger"
           ];
+          preShellHook = ''
+            mkdir -p /tmp/skill-description-trigger
+          '';
         };
         container = pkgs.mkShellNoCC {
           packages = with pkgs; [

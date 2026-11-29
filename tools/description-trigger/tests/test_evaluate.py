@@ -67,7 +67,7 @@ class EvaluateTestCase(unittest.TestCase):
         self.env = install_fake_opencode(self.temp)
         self.env["FAKE_OPENCODE_MARKER"] = str(self.marker)
         self.env["FAKE_OPENCODE_SPEC"] = str(self.spec_path)
-        self.env["TMPDIR"] = str(self.tmp)
+        self.env["DESCRIPTION_TRIGGER_PROBE_ROOT"] = str(self.tmp)
 
     def write_skill(
         self,
@@ -1028,7 +1028,8 @@ class EvaluateCleanupTest(EvaluateTestCase):
         probes = self.probe_directories()
         self.assertEqual(len(probes), 2)
         for probe in probes:
-            self.assertIn("-direct-request-", probe.name)
+            prompt = (probe / "fake-prompt.txt").read_text(encoding="utf-8")
+            self.assertEqual(prompt, self.cases["direct-request"]["prompt"])
             self.assertTrue((probe / "transcript.jsonl").is_file())
             self.assertTrue((probe / "stderr.txt").is_file())
             self.assertIn(f"Probe directory: {probe}", result.stdout)
@@ -1054,8 +1055,11 @@ class EvaluateTimeoutTest(EvaluateTestCase):
         )
 
     def timed_probe(self, case_id: str) -> Path:
+        prompt = self.cases[case_id]["prompt"]
         probes = [
-            probe for probe in self.probe_directories() if f"-{case_id}-" in probe.name
+            probe
+            for probe in self.probe_directories()
+            if (probe / "fake-prompt.txt").read_text(encoding="utf-8") == prompt
         ]
         self.assertEqual(len(probes), 1)
         return probes[0]

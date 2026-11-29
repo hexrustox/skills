@@ -18,6 +18,8 @@ SKILLS_RELATIVE_PATH = Path(".opencode") / "skills"
 TRANSCRIPT_NAME = "transcript.jsonl"
 STDERR_NAME = "stderr.txt"
 PROBE_AGENT_PREFIX = "description-trigger-probe"
+PROBE_ROOT = Path("/tmp") / "skill-description-trigger"
+PROBE_ROOT_ENV = "DESCRIPTION_TRIGGER_PROBE_ROOT"
 TERMINATION_GRACE_SECONDS = 1.0
 
 
@@ -98,14 +100,16 @@ def read_opencode_version() -> str:
     return version
 
 
-def create_probe(skill_dir: Path, case_id: str, skill_id: str) -> Probe:
+def create_probe(skill_dir: Path, skill_id: str) -> Probe:
     """Create a fresh project containing only the target skill."""
+    root = Path(os.environ.get(PROBE_ROOT_ENV, str(PROBE_ROOT)))
     try:
-        directory = Path(
-            tempfile.mkdtemp(prefix=f"description-trigger-{skill_id}-{case_id}-")
-        )
+        root.mkdir(parents=True, exist_ok=True)
+        directory = Path(tempfile.mkdtemp(dir=root))
     except OSError as error:
-        raise ProbeError(f"could not create a probe directory: {error}") from error
+        raise ProbeError(
+            f"could not create a probe directory in {root}: {error}"
+        ) from error
     agent_name = f"{PROBE_AGENT_PREFIX}-{uuid.uuid4().hex}"
     probe = Probe(
         directory=directory,

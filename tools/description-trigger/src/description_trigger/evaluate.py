@@ -156,7 +156,7 @@ def _evaluate_run(
     outcome = TranscriptResult(actual=None)
 
     try:
-        probe = create_probe(skill_dir, case.identifier, skill_id)
+        probe = create_probe(skill_dir, skill_id)
         run = run_probe(probe, case.prompt, model, timeout, standalone=standalone)
         outcome = interpret_transcript(
             run.stdout,
