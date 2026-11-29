@@ -13,7 +13,7 @@ Evaluate one skill at a time in a session that has not authored or edited its ca
    description-trigger evaluate skills/<skill-id> --model <provider/model[#variant]>
    ```
 
-   Options: `--repeats N` (default 1), `--jobs N` (parallel probes, default 1), `--timeout SECONDS` (default 300), `--keep` (keep passing probe directories), `--keep-dir PATH` (directory for retained probe output, default `.description-trigger` in the current directory), `--standalone` (avoid a shared background OpenCode service), and `--cases PATH` (default derived case path). Done when every probe has finished and the report is printed.
+   Options: `--repeats N` (default 1), `--jobs N` (parallel probes, default 1), `--timeout SECONDS` (default 300), `--keep` (keep passing probe directories), `--standalone` (avoid a shared background OpenCode service), and `--cases PATH` (default derived case path). Done when every probe has finished and the report is printed.
 3. **Interpret the results.** Read every PASS, FAIL, and ERROR with the rules below. Done when every case has a state and every FAIL or ERROR has its actual value and diagnostic.
 4. **Optimize failed cases.** Skip this step when every case passed. Do not optimize a run that contains an ERROR; report the errors and schedule a new evaluation. For each FAIL, classify it and draft one targeted change using the rules below. Present each proposal with the current text, the proposed text, the failing case IDs, and the risk to passing cases; ask the user to approve or reject it. Done when every FAIL has a classification, every proposed change shows current and proposed text, and the user has decided every proposal.
 5. **Apply approved changes and report.** Apply only accepted proposals, using the smallest edit that addresses the failure. If a case file changed, run `description-trigger validate skills/<skill-id>` and fix validation errors. Do not re-run the probes in this session; the edit is unverified until a new evaluation session runs the whole case file. Report the probe run summary, each failure's classification and decision, the files changed, and the follow-up evaluation needed. Done when approved edits are applied or explicitly deferred, the report is delivered, and no probe was re-run after an edit.
@@ -42,7 +42,7 @@ For a description proposal, quote the current and proposed text, name the failin
 
 ### Report fields and exit codes
 
-Each case line shows state, case ID, expected trigger, actual trigger (`ERROR` when undecided), optional `matched=N/M`, and duration. Each kept probe's directory, transcript, and stderr are printed with any note, error, or diagnostic. Passing cases' probe directories are deleted unless `--keep`; failing and errored cases keep every repeat's directory. Kept directories are moved to `.description-trigger/run-*` in the current directory (or under `--keep-dir PATH`). The summary prints passed, failed, and error counts; cases; runs; total duration; skill; case file; model; OpenCode version; and the kept probe root when one exists.
+Each case line shows state, case ID, expected trigger, actual trigger (`ERROR` when undecided), optional `matched=N/M`, and duration. Each kept probe's directory, transcript, and stderr are printed with any note, error, or diagnostic. Passing cases' probe directories are deleted unless `--keep`; failing and errored cases keep every repeat's directory. The summary prints passed, failed, and error counts; cases; runs; total duration; skill; case file; model; and OpenCode version.
 
 | Exit | Meaning |
 | --- | --- |

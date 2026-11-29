@@ -47,7 +47,7 @@ description-trigger evaluate smoke/demo-text-audit \
   --keep
 ```
 
-Accept exit 0 (every case matched) or exit 1 (at least one decisive mismatch). Both mean the probes ran and the report is usable. Exit 2 fails the smoke test: the invocation or fixture is invalid, or at least one probe was undecided. On exit 1, inspect the mismatch to separate model behavior from a probe or parser problem; a mismatch alone is not a smoke-test failure. The summary must show the installed OpenCode version and the requested model; inspect the kept positive and negative transcripts under `.description-trigger/` (or the `--keep-dir` path) before deleting the probe directories.
+Accept exit 0 (every case matched) or exit 1 (at least one decisive mismatch). Both mean the probes ran and the report is usable. Exit 2 fails the smoke test: the invocation or fixture is invalid, or at least one probe was undecided. On exit 1, inspect the mismatch to separate model behavior from a probe or parser problem; a mismatch alone is not a smoke-test failure. The summary must show the installed OpenCode version and the requested model; inspect the kept positive and negative transcripts before deleting the probe directories.
 
 ## Verify
 
@@ -58,4 +58,3 @@ Workspace-wide checks live in `../AGENTS.md`.
 - `src/description_trigger/` — package source.
 - `tests/` — standard-library `unittest` suite.
 - `smoke/` — synthetic skill and cases for the real OpenCode smoke test.
-- `.description-trigger/` — runtime output for kept probes; ignored by git.
