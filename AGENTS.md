@@ -1,8 +1,7 @@
-## Skill authoring
+## Skills library
 
-- User-facing skills live under `skills/<name>/`.
+- The previous user-facing skills are archived under `skills-deprecated/`; do not edit or add skills there.
 - Vendored third-party skills live under `.agents/skills/` and are pinned in `skills-lock.json`; do not edit them.
-- Before creating, editing, or reviewing a skill, read `docs/agents/skill-authoring.md`.
 - When a skill writes a doc for agents to read, the preferred location is `docs/agents/<topic>.md` in the repo where the skill is invoked.
 
 ## Explicit-request workflows
@@ -12,10 +11,6 @@ Run the workflows below only when the user explicitly asks for them. Routine ski
 ### Evaluate skill description
 
 Use `docs/agents/description-trigger/authoring.md` to author and validate cases. Use `docs/agents/description-trigger/evaluation.md` to evaluate them.
-
-### Skill audit
-
-Follow `docs/agents/skill-audit.md`.
 
 ## Agent skills
 
