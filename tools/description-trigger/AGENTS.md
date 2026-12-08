@@ -1,8 +1,8 @@
 # description-trigger
 
-Standard-library Python CLI for testing whether a skill's description triggers at the right moments. This directory is one member of the `tools/` uv workspace; `../uv.lock` is the only lock file.
+Standard-library Python CLI that tests whether a skill's description triggers when it should. It has no runtime dependencies; `uv_build` is build-time only. The package is a member of the `tools/` uv workspace; `../uv.lock` is the only lock file.
 
-The package has no runtime dependencies. `uv_build` is a build-time backend only.
+Run the commands below from this directory.
 
 ## Install
 
@@ -10,7 +10,7 @@ The package has no runtime dependencies. `uv_build` is a build-time backend only
 uv tool install --editable .
 ```
 
-Rerun the install after changing the console entry point or package metadata. Source edits are reflected without reinstalling because the install is editable.
+The install is editable, so source edits take effect without reinstalling. Rerun only after changing the console entry point or package metadata.
 
 ## Run
 
@@ -18,15 +18,9 @@ Rerun the install after changing the console entry point or package metadata. So
 description-trigger --help
 ```
 
-The installed entry point works from any directory. Both `validate` and `evaluate` read `<skill-dir>/tests/description-trigger.json` by default; pass `--cases` to use another file. The smoke test passes `--cases` because its fixture lives at `smoke/description-trigger.json`.
+`--help` is the source for every subcommand, option, and default. Both `validate` and `evaluate` read `<skill-dir>/tests/description-trigger.json` unless `--cases` overrides it. Development fallback: `uv run description-trigger --help`.
 
-Development fallback:
-
-```sh
-uv run description-trigger --help
-```
-
-## Test
+## Unit tests
 
 ```sh
 uv run python -m unittest discover -s tests -v
@@ -34,9 +28,9 @@ uv run python -m unittest discover -s tests -v
 
 ## Real smoke test
 
-Run after changing probe setup, transcript parsing, or report logic. This test launches real OpenCode, needs network access and a configured provider, and is not part of the unit suite.
+Run after changing probe setup, transcript parsing, or report logic. This test uses the synthetic `smoke/demo-text-audit` skill and launches real OpenCode, so it needs network access and a configured provider; the unit suite never launches OpenCode.
 
-Run the smoke test with this session's model, unless the user specifies one: pass `provider/model[#variant]`.
+Pass this session's model unless the user names one, in `provider/model[#variant]` form:
 
 ```sh
 description-trigger validate smoke/demo-text-audit --cases smoke/description-trigger.json
@@ -47,14 +41,8 @@ description-trigger evaluate smoke/demo-text-audit \
   --keep
 ```
 
-Accept exit 0 (every case matched) or exit 1 (at least one decisive mismatch). Both mean the probes ran and the report is usable. Exit 2 fails the smoke test: the invocation or fixture is invalid, or at least one probe was undecided. On exit 1, inspect the mismatch to separate model behavior from a probe or parser problem; a mismatch alone is not a smoke-test failure. The summary must show the installed OpenCode version and the requested model; inspect the kept positive and negative transcripts before deleting the probe directories.
+The smoke test passes on exit 0. On exit 1, inspect the mismatch: a model-behavior mismatch still passes the smoke test, while a probe or parser defect fails it. Exit 2 means the smoke test failed: the invocation, smoke fixture, or OpenCode setup is invalid, or a probe is undecided. Confirm the summary reports the OpenCode version and requested model. Inspect the kept positive and negative transcripts, then remove the probe directories.
 
-## Verify
+## Workspace verify
 
-Workspace-wide checks live in `../AGENTS.md`.
-
-## Layout
-
-- `src/description_trigger/` — package source.
-- `tests/` — standard-library `unittest` suite.
-- `smoke/` — synthetic skill and cases for the real OpenCode smoke test.
+Before finishing, run the workspace-wide ruff and ty checks in `../AGENTS.md`.

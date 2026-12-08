@@ -1,18 +1,15 @@
 ## Skills library
 
-- Locally authored skills live under `src/<name>/`: `SKILL.md`, `SPEC.md`, and, for model-invoked skills, `tests/description-trigger.json`.
-- The previous user-facing skills are archived under `skills-deprecated/`; do not edit or add skills there.
-- Vendored third-party skills live under `.agents/skills/` and are pinned in `skills-lock.json`; do not edit them.
-- Before creating or modifying a skill, load `writing-for-agents` and read `docs/agents/skill-authoring.md`.
-- When a skill writes a doc for agents to read, the preferred location is `docs/agents/<topic>.md` in the repo where the skill is invoked.
+- Locally authored skills live in `src/<name>/`; before creating or modifying one, read `docs/agents/skill-authoring.md`.
+- Treat `skills-deprecated/` as a read-only archive of previous user-facing skills.
+- Treat `.agents/skills/` as read-only; those vendored third-party skills are pinned in `skills-lock.json`.
+- A skill that writes a doc for agents to read puts it at `docs/agents/<topic>.md` in the repo where it runs.
 
 ## Explicit-request workflows
 
-Run the workflows below only when the user explicitly asks for them. Routine skill edits stay focused on the requested change.
+Run these only when the user asks; routine skill edits stay focused on the requested change.
 
-### Evaluate skill description
-
-Use `docs/agents/description-trigger/evaluation.md` to evaluate a skill's description.
+- **Evaluate a skill's description:** read `docs/agents/description-trigger/evaluation.md`.
 
 ## Agent skills
 
