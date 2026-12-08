@@ -1,10 +1,12 @@
 # Description-Trigger Case Authoring
 
-Writing and validating `description-trigger` cases for a skill.
+Writing and validating `description-trigger` cases for a model-invoked skill.
 
 ## Case file
 
-One JSON file per skill at `tests/<skill-id>/description-trigger.json`; `<skill-id>` is the skill directory basename, not the frontmatter `name`. The repo-level `tests/` directory is reserved for test data; create the skill's directory when writing its first case file.
+One JSON file per model-invoked skill at `src/<skill-id>/tests/description-trigger.json`; `<skill-id>` is the skill directory basename, not the frontmatter `name`. The skill's `tests/` directory is reserved for test data; create it when writing its first case file.
+
+The case-authoring workflow also requires `SPEC.md`; if it is missing, stop and create it through `docs/agents/skill-authoring.md`.
 
 The file is an object keyed by case ID. Each case has exactly `prompt` and `expect`:
 
@@ -29,11 +31,13 @@ The file is an object keyed by case ID. Each case has exactly `prompt` and `expe
 
 ## Authoring workflow
 
-Author cases for one skill at a time.
+Author cases for one model-invoked skill at a time.
 
-1. **Scope the skill.** Read only skills/<skill-id>/SKILL.md and its description; do not read other skills. Done when you can state the target's promise.
-2. **Write the cases.** Create `tests/<skill-id>/description-trigger.json` with at least three positive and three negative cases, covering every category below. Done when each category has a case and the counts pass.
-3. **Validate and stop.** Run `description-trigger validate skills/<skill-id>`. A pass prints the skill, case file, and positive/negative counts and exits 0. Fix the reported problem and rerun on exit 2. Done when validation exits 0.
+1. **Scope the SPEC.** Read only `src/<skill-id>/SPEC.md`; do not read `SKILL.md` or other skills. Done when you can state every positive branch and negative boundary in `## Trigger` and the non-goals.
+2. **Generate the cases.** Create `src/<skill-id>/tests/description-trigger.json` with at least three positive and three negative cases. Every positive branch and negative boundary in `## Trigger` gets at least one case; the categories below cover situations the SPEC may not name. Done when every SPEC branch and boundary has a case and the counts pass.
+3. **Validate and stop.** Run `description-trigger validate src/<skill-id>`. A pass prints the skill, case file, and positive/negative counts and exits 0. Fix the reported problem and rerun on exit 2. Done when validation exits 0.
+
+`SPEC.md` has no minimum number of positive or negative branches; the three-positive/three-negative minimum applies to the case file.
 
 ### Prompt categories
 
@@ -53,6 +57,6 @@ Author cases for one skill at a time.
 - Test description triggering, not explicit invocation: do not write "use the <skill> skill", "load <skill>", or name the skill as a command.
 - Test one decision per prompt.
 
-### No description edits
+### No skill edits
 
-Do not edit `SKILL.md`, its description, or other skill files while authoring cases. If the description needs work, record the change and stop; changing the description is a separate task from authoring its cases.
+Do not edit `SPEC.md`, `SKILL.md`, or other skill files while authoring cases. If `SPEC.md` is missing, `## Trigger` is ambiguous, or a branch is missing, record the gap and stop; changing the skill is a separate task from authoring its cases.

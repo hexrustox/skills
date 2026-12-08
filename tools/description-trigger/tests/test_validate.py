@@ -50,10 +50,8 @@ class ValidateTestCase(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.temp = Path(directory.name)
         self.repo = self.temp / "repo"
-        self.skill = self.repo / "skills" / "my-skill"
-        self.default_cases = (
-            self.repo / "tests" / "my-skill" / "description-trigger.json"
-        )
+        self.skill = self.repo / "src" / "my-skill"
+        self.default_cases = self.skill / "tests" / "description-trigger.json"
         self.write_skill()
 
     def write_skill(
@@ -220,7 +218,7 @@ class ValidateSuccessTest(ValidateTestCase):
         self.assertIn("Positive: 3", result.stdout)
         self.assertIn("Negative: 3", result.stdout)
 
-    def test_default_case_path_is_derived_from_skill_directory(self) -> None:
+    def test_default_case_path_is_colocated_with_skill(self) -> None:
         cases = self.write_cases(valid_cases())
 
         result = self.run_cli("validate", self.skill)
@@ -293,7 +291,7 @@ class ValidateRejectionTest(ValidateTestCase):
             self.assertIn(part, result.stderr)
 
     def test_missing_skill_directory_is_rejected(self) -> None:
-        missing = self.repo / "skills" / "missing-skill"
+        missing = self.repo / "src" / "missing-skill"
 
         self.assert_skill_rejected(missing, "skill directory", str(missing))
 
@@ -303,7 +301,7 @@ class ValidateRejectionTest(ValidateTestCase):
         self.assert_skill_rejected(None, "SKILL.md")
 
     def test_non_kebab_case_skill_directory_is_rejected(self) -> None:
-        skill = self.write_skill(directory=self.repo / "skills" / "My_Skill")
+        skill = self.write_skill(directory=self.repo / "src" / "My_Skill")
 
         self.assert_skill_rejected(skill, "My_Skill", "kebab-case")
 
@@ -421,6 +419,16 @@ class ValidateRejectionTest(ValidateTestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn(str(self.default_cases), result.stderr)
         self.assertIn("--cases", result.stderr)
+
+    def test_repo_level_case_file_is_not_used(self) -> None:
+        old_path = self.repo / "tests" / "my-skill" / "description-trigger.json"
+        old_path.parent.mkdir(parents=True)
+        old_path.write_text(json.dumps(valid_cases()), encoding="utf-8")
+
+        result = self.run_cli("validate", self.skill)
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(str(self.default_cases), result.stderr)
 
     def test_invalid_json_is_rejected(self) -> None:
         self.assert_rejected("{ not json", "invalid JSON")

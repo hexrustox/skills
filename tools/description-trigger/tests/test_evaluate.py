@@ -52,10 +52,8 @@ class EvaluateTestCase(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.temp = Path(directory.name)
         self.repo = self.temp / "repo"
-        self.skill = self.repo / "skills" / "my-skill"
-        self.default_cases = (
-            self.repo / "tests" / "my-skill" / "description-trigger.json"
-        )
+        self.skill = self.repo / "src" / "my-skill"
+        self.default_cases = self.skill / "tests" / "description-trigger.json"
         self.tmp = self.temp / "tmp"
         self.tmp.mkdir()
         self.marker = self.temp / "opencode-launched"

@@ -18,7 +18,7 @@ Rerun the install after changing the console entry point or package metadata. So
 description-trigger --help
 ```
 
-The installed entry point works from any directory.
+The installed entry point works from any directory. Both `validate` and `evaluate` read `<skill-dir>/tests/description-trigger.json` by default; pass `--cases` to use another file. The smoke test passes `--cases` because its fixture lives at `smoke/description-trigger.json`.
 
 Development fallback:
 

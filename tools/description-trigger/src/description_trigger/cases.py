@@ -51,11 +51,11 @@ class CaseSet:
 
 
 def resolve_case_path(skill_dir: Path, cases_path: Path | None) -> Path:
-    """Return the explicit case path or derive the repository default."""
+    """Return the explicit case path or the skill's colocated default."""
     if cases_path is not None:
         return cases_path.expanduser().resolve()
     skill = skill_dir.expanduser().resolve()
-    return skill.parent.parent / "tests" / skill.name / CASE_FILE_NAME
+    return skill / "tests" / CASE_FILE_NAME
 
 
 def load_case_set(skill_dir: Path, cases_path: Path | None) -> CaseSet:
