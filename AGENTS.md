@@ -1,6 +1,6 @@
 ## Skills library
 
-- Locally authored skills live in `src/<name>/`; before creating or modifying one, read `docs/agents/skill-authoring.md`.
+- Locally authored skills live in `src/<name>/`; before creating or modifying one, read `docs/agents/writing-skills.md`.
 - Treat `skills-deprecated/` as a read-only archive of previous user-facing skills.
 - Treat `.agents/skills/` as read-only; those vendored third-party skills are pinned in `skills-lock.json`.
 - A skill that writes a doc for agents to read puts it at `docs/agents/<topic>.md` in the repo where it runs.
@@ -9,6 +9,7 @@
 
 Run these only when the user asks; routine skill edits stay focused on the requested change.
 
+- **Author or update description-trigger cases:** read `docs/agents/description-trigger/authoring.md`.
 - **Evaluate a skill's description:** read `docs/agents/description-trigger/evaluation.md`.
 
 ## Agent skills
