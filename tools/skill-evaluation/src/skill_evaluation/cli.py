@@ -10,6 +10,7 @@ from pathlib import Path
 from skill_evaluation.run import (
     DEFAULT_TIMEOUT,
     EvaluationError,
+    cleanup_run_root,
     evaluate_cases,
     format_report,
 )
@@ -86,6 +87,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Pass --standalone to opencode run to avoid a shared background service.",
     )
+    evaluate.add_argument(
+        "--keep",
+        action="store_true",
+        help=("Keep the run root even when every case passes and feedback succeeds."),
+    )
     evaluate.set_defaults(handler=_run_evaluate)
 
     arguments = parser.parse_args(argv)
@@ -122,12 +128,16 @@ def _run_evaluate(arguments: argparse.Namespace) -> int:
             timeout=arguments.timeout,
             jobs=arguments.jobs,
             standalone=arguments.standalone,
+            keep=arguments.keep,
         )
     except EvaluationError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
 
     print(format_report(report))
+    cleanup_error = cleanup_run_root(report)
+    if cleanup_error is not None:
+        print(f"warning: {cleanup_error}", file=sys.stderr)
     return report.exit_code
 
 

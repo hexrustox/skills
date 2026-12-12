@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -96,6 +97,7 @@ class EvaluationReport:
     duration: float
     results: tuple[CaseResult, ...]
     feedback: FeedbackReport
+    run_root_kept: bool
 
     @property
     def passed(self) -> int:
@@ -139,6 +141,7 @@ def evaluate_cases(
     timeout: float = DEFAULT_TIMEOUT,
     jobs: int = 1,
     standalone: bool = False,
+    keep: bool = False,
 ) -> EvaluationReport:
     """Run every case, grade it, then synthesize one run-level feedback file."""
     started = time.monotonic()
@@ -167,6 +170,9 @@ def evaluate_cases(
         timeout=timeout,
         standalone=standalone,
     )
+    clean = all(result.state is ResultState.PASS for result in results) and not (
+        feedback.failed
+    )
     return EvaluationReport(
         skill_id=suite.skill_id,
         run_root=run_root,
@@ -177,7 +183,23 @@ def evaluate_cases(
         duration=time.monotonic() - started,
         results=results,
         feedback=feedback,
+        run_root_kept=keep or not clean,
     )
+
+
+def cleanup_run_root(report: EvaluationReport) -> str | None:
+    """Delete the run root when the report marks it disposable.
+
+    The caller must print the report before calling this so the feedback and
+    the disposition survive the deletion. Returns an error when deletion fails.
+    """
+    if report.run_root_kept:
+        return None
+    try:
+        shutil.rmtree(report.run_root)
+    except OSError as error:
+        return f"could not delete the run root {report.run_root}: {error}"
+    return None
 
 
 def _run_cases(
@@ -386,6 +408,7 @@ def format_report(report: EvaluationReport) -> str:
             )
 
     lines.extend(_format_feedback(report.feedback))
+    disposition = "kept" if report.run_root_kept else "deleted"
     lines.extend(
         [
             "",
@@ -400,7 +423,7 @@ def format_report(report: EvaluationReport) -> str:
             f"  Feedback model: {report.feedback_model}",
             f"  OpenCode version: {report.opencode_version}",
             f"  Total duration: {report.duration:.2f}s",
-            f"  Run root: {report.run_root}",
+            f"  Run root: {report.run_root} ({disposition})",
         ]
     )
     return "\n".join(lines)

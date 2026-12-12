@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import subprocess
 import tempfile
@@ -140,6 +141,23 @@ class EvaluateTestCase(unittest.TestCase):
         *arguments: str | Path,
         timeout: float | None = None,
     ) -> subprocess.CompletedProcess[str]:
+        """Run evaluate with --keep so tests can inspect the run artifacts."""
+        return self.run_cli(
+            "evaluate",
+            self.skill,
+            "--model",
+            "test/model",
+            "--keep",
+            *arguments,
+            timeout=timeout,
+        )
+
+    def evaluate_clean(
+        self,
+        *arguments: str | Path,
+        timeout: float | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        """Run evaluate with the default keep-or-delete behavior."""
         return self.run_cli(
             "evaluate",
             self.skill,
@@ -246,6 +264,8 @@ class EvaluateInvocationTest(EvaluateTestCase):
         self.assertIn("--jobs", result.stdout)
         self.assertIn("default 1", result.stdout)
         self.assertIn("--standalone", result.stdout)
+        self.assertIn("--keep", result.stdout)
+        self.assertNotIn("--repeats", result.stdout)
 
     def test_nonpositive_timeout_exits_2_without_launching_opencode(self) -> None:
         self.write_case()
@@ -1775,6 +1795,179 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("ERROR summarize-invoice", result.stdout)
         self.assertEqual(len(self.calls_for("feedback")), 1)
+
+
+class EvaluateCleanupTest(EvaluateTestCase):
+    def run_root_from(self, stdout: str, disposition: str) -> Path:
+        match = re.search(rf"Run root: (.+) \({disposition}\)", stdout)
+        self.assertIsNotNone(match, stdout)
+        assert match is not None
+        return Path(match.group(1))
+
+    def test_clean_all_pass_run_is_deleted_by_default(self) -> None:
+        feedback_text = "# Summary\n\nAll cases passed.\n"
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            feedback={"feedback_text": feedback_text},
+        )
+
+        result = self.evaluate_clean()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        run_root = self.run_root_from(result.stdout, "deleted")
+        self.assertTrue(run_root.name.startswith("run-"))
+        self.assertEqual(run_root.parent, self.tmp)
+        self.assertFalse(run_root.exists(), "clean run root was not deleted")
+        self.assertEqual(self.run_directories(), [])
+        self.assertIn(feedback_text.rstrip("\n"), result.stdout)
+
+    def test_keep_retains_a_clean_run_and_reports_it_as_kept(self) -> None:
+        self.write_case()
+        self.write_fake_responses(default=self.loaded_response())
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        run_root = self.run_root_from(result.stdout, "kept")
+        self.assertTrue(run_root.is_dir(), "--keep did not retain the run root")
+        self.assertEqual(self.run_directories(), [run_root])
+
+    def test_failed_case_keeps_the_run_root(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            default_grader={"grade": {"output-states-total": False}},
+        )
+
+        result = self.evaluate_clean()
+
+        self.assertEqual(result.returncode, 1, result.stdout)
+        run_root = self.run_root_from(result.stdout, "kept")
+        self.assertTrue(run_root.is_dir(), "failed run root was deleted")
+        self.assertTrue((run_root / "summarize-invoice" / "grade.json").is_file())
+
+    def test_error_case_keeps_the_run_root(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default={"stdout": text_stdout("No skill.\n"), "exit": 0}
+        )
+
+        result = self.evaluate_clean()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        run_root = self.run_root_from(result.stdout, "kept")
+        self.assertTrue(run_root.is_dir(), "errored run root was deleted")
+        self.assertEqual(self.calls_for("grader"), [])
+
+    def test_invalid_grade_keeps_the_run_root(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            default_grader={"grade": {"output-states-total": None}},
+        )
+
+        result = self.evaluate_clean()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        run_root = self.run_root_from(result.stdout, "kept")
+        self.assertTrue(run_root.is_dir(), "invalid grade deleted the run root")
+
+    def test_feedback_failure_keeps_an_all_pass_run_root(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            feedback={"stderr": "feedback exploded\n", "exit": 1},
+        )
+
+        result = self.evaluate_clean()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
+        run_root = self.run_root_from(result.stdout, "kept")
+        self.assertTrue(run_root.is_dir(), "feedback failure deleted the run root")
+
+    def test_error_outranks_failure_and_keeps_the_run_root(self) -> None:
+        self.write_case("first-case")
+        self.write_case("second-case", prompt="Second invoice.")
+        self.write_fake_responses(
+            responses={
+                "first-case": self.loaded_response(),
+                "second-case": self.loaded_response(),
+            },
+            graders={
+                "first-case": {"grade": {"output-states-total": False}},
+                "second-case": {"grade": {"output-states-total": None}},
+            },
+        )
+
+        result = self.evaluate_clean()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("FAIL first-case", result.stdout)
+        self.assertIn("ERROR second-case", result.stdout)
+        run_root = self.run_root_from(result.stdout, "kept")
+        self.assertTrue(run_root.is_dir())
+
+    def test_report_prints_results_then_feedback_then_the_disposition(self) -> None:
+        feedback_text = "# Summary\n\nFeedback comes first.\n"
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            feedback={"feedback_text": feedback_text},
+        )
+
+        result = self.evaluate_clean()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        case_index = result.stdout.index("PASS summarize-invoice")
+        feedback_index = result.stdout.index(feedback_text.rstrip("\n"))
+        summary_index = result.stdout.index("Summary:\n")
+        run_root_index = result.stdout.index("Run root: ")
+        self.assertLess(case_index, feedback_index)
+        self.assertLess(feedback_index, summary_index)
+        self.assertLess(summary_index, run_root_index)
+
+    def test_clean_run_removes_the_entire_run_root_and_its_empty_directories(
+        self,
+    ) -> None:
+        case = self.write_case(files={"input.txt": "input.txt"})
+        self.write_fixture(case, "input.txt")
+        self.write_fake_responses(default=self.loaded_response())
+
+        result = self.evaluate_clean()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(list(self.tmp.iterdir()), [])
+        self.assertTrue(self.tmp.is_dir())
+
+    def test_repeats_option_is_rejected(self) -> None:
+        self.write_case()
+
+        result = self.evaluate_clean("--repeats", "2")
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("unrecognized arguments", result.stderr)
+        self.assertFalse(self.marker.exists(), "repeats invocation launched OpenCode")
+        self.assertEqual(self.run_directories(), [])
+
+    def test_cleanup_command_does_not_exist(self) -> None:
+        result = self.run_cli("cleanup", self.tmp)
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("invalid choice", result.stderr)
+
+    def test_no_latest_symlink_is_created(self) -> None:
+        self.write_case()
+        self.write_fake_responses(default=self.loaded_response())
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertFalse((self.tmp / "latest").exists())
+        self.assertEqual(
+            [path.name for path in self.tmp.iterdir() if path.is_symlink()], []
+        )
 
 
 class EvaluateConcurrencyTest(EvaluateTestCase):
