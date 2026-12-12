@@ -79,6 +79,7 @@ def run_grader(
     agent_name: str,
     model: str,
     *,
+    timeout: float,
     standalone: bool,
 ) -> AgentRun:
     """Run one fresh grader session in the case directory."""
@@ -87,6 +88,7 @@ def run_grader(
         agent_name,
         model,
         GRADER_PROMPT,
+        timeout=timeout,
         standalone=standalone,
     )
 

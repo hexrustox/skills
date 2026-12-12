@@ -7,6 +7,7 @@ import os
 import stat
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from typing import Any
@@ -119,16 +120,27 @@ class EvaluateTestCase(unittest.TestCase):
         self,
         *arguments: str | Path,
         env: dict[str, str] | None = None,
+        timeout: float | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        return run_cli(*arguments, cwd=self.temp, env=env or self.env)
+        return run_cli(
+            *arguments,
+            cwd=self.temp,
+            env=env or self.env,
+            timeout=timeout,
+        )
 
-    def evaluate(self, *arguments: str | Path) -> subprocess.CompletedProcess[str]:
+    def evaluate(
+        self,
+        *arguments: str | Path,
+        timeout: float | None = None,
+    ) -> subprocess.CompletedProcess[str]:
         return self.run_cli(
             "evaluate",
             self.skill,
             "--model",
             "test/model",
             *arguments,
+            timeout=timeout,
         )
 
     def run_directories(self) -> list[Path]:
@@ -215,7 +227,18 @@ class EvaluateInvocationTest(EvaluateTestCase):
         self.assertIn("--model", result.stdout)
         self.assertIn("--grader-model", result.stdout)
         self.assertIn("--feedback-model", result.stdout)
+        self.assertIn("--timeout", result.stdout)
+        self.assertIn("default 300", result.stdout)
         self.assertIn("--standalone", result.stdout)
+
+    def test_nonpositive_timeout_exits_2_without_launching_opencode(self) -> None:
+        self.write_case()
+
+        result = self.evaluate("--timeout", "0")
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("positive number of seconds", result.stderr)
+        self.assertFalse(self.marker.exists(), "invalid timeout launched OpenCode")
 
     def test_model_is_required(self) -> None:
         result = self.run_cli("evaluate", self.skill)
@@ -806,10 +829,17 @@ class EvaluateLoadTest(EvaluateTestCase):
         self.assertIn("ERROR summarize-invoice", result.stdout)
         self.assertIn("Error: transcript contained a malformed line", result.stdout)
 
-    def test_nonzero_exit_after_completed_target_call_still_loads(self) -> None:
+    def test_nonzero_exit_after_completed_target_call_with_output_is_graded(
+        self,
+    ) -> None:
         self.write_case()
         self.write_fake_responses(
-            default={"stdout": skill_call_stdout("my-skill"), "exit": 1}
+            default={
+                "stdout": (
+                    skill_call_stdout("my-skill") + text_stdout("Late answer.\n")
+                ),
+                "exit": 1,
+            }
         )
 
         result = self.evaluate()
@@ -820,6 +850,52 @@ class EvaluateLoadTest(EvaluateTestCase):
             "Note: OpenCode exited with 1 after the target skill call",
             result.stdout,
         )
+
+    def test_nonzero_exit_with_a_workspace_change_is_graded_with_a_note(
+        self,
+    ) -> None:
+        self.write_case(files={"input.txt": "input.txt"})
+        self.write_fixture(self.skill / "tests" / "summarize-invoice", "input.txt")
+        self.write_fake_responses(
+            default={
+                "stdout": skill_call_stdout("my-skill"),
+                "exit": 1,
+                "write_files": {"result.txt": "changed\n"},
+            }
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("PASS summarize-invoice load=LOADED", result.stdout)
+        self.assertIn(
+            "Note: OpenCode exited with 1 after the target skill call",
+            result.stdout,
+        )
+        self.assertEqual(len(self.calls_for("grader")), 1)
+        self.assertEqual(
+            (self.workspace() / "result.txt").read_text(encoding="utf-8"),
+            "changed\n",
+        )
+
+    def test_nonzero_exit_without_output_or_changes_is_an_error(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default={"stdout": skill_call_stdout("my-skill"), "exit": 1}
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice load=LOADED", result.stdout)
+        self.assertIn(
+            "Error: target exited with 1 after loading my-skill with no output "
+            "and no workspace changes",
+            result.stdout,
+        )
+        self.assertEqual(self.calls_for("grader"), [])
+        self.assertEqual(len(self.calls_for("feedback")), 1)
+        self.assertFalse((self.case_directory() / "grade.json").exists())
 
     def test_error_takes_precedence_over_loaded_in_the_exit_code(self) -> None:
         self.write_case("first-case")
@@ -838,6 +914,107 @@ class EvaluateLoadTest(EvaluateTestCase):
         self.assertIn("ERROR second-case", result.stdout)
         self.assertEqual(len(self.case_directories()), 2)
         self.assertEqual(len(self.run_directories()), 1)
+
+
+class EvaluateTimeoutTest(EvaluateTestCase):
+    def test_target_timeout_is_error_skips_the_grader_and_still_runs_feedback(
+        self,
+    ) -> None:
+        self.write_case()
+        self.write_fake_responses(default={"sleep": 30})
+
+        result = self.evaluate("--timeout", "0.5", timeout=10)
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertIn("Error: target timed out after 0.5s", result.stdout)
+        self.assertEqual(self.calls_for("grader"), [])
+        self.assertEqual(len(self.calls_for("feedback")), 1)
+        self.assertFalse((self.case_directory() / "grade.json").exists())
+        self.assertTrue((self.capture / "summarize-invoice.sigterm.txt").is_file())
+
+    def test_target_timeout_after_a_completed_load_is_still_an_error(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default={
+                "stdout_before_sleep": skill_call_stdout("my-skill"),
+                "sleep": 30,
+            }
+        )
+
+        result = self.evaluate("--timeout", "0.5", timeout=10)
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice load=LOADED", result.stdout)
+        self.assertIn("Error: target timed out after 0.5s", result.stdout)
+        self.assertEqual(self.calls_for("grader"), [])
+
+    def test_ignored_sigterm_is_killed_after_the_grace_period(self) -> None:
+        self.write_case()
+        self.write_fake_responses(default={"sleep": 30, "ignore_sigterm": True})
+
+        started = time.monotonic()
+        result = self.evaluate("--timeout", "0.5", timeout=10)
+        elapsed = time.monotonic() - started
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("Error: target timed out after 0.5s", result.stdout)
+        self.assertTrue((self.capture / "summarize-invoice.sigterm.txt").is_file())
+        self.assertGreaterEqual(elapsed, 1.4)
+        self.assertLess(elapsed, 5)
+
+    def test_feedback_receives_the_target_timeout_diagnostic(self) -> None:
+        self.write_case()
+        self.write_fake_responses(default={"sleep": 30})
+
+        result = self.evaluate("--timeout", "0.5", timeout=10)
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        prompt = self.feedback_stdin()
+        self.assertIn("summarize-invoice: ERROR load=ERROR", prompt)
+        self.assertIn("target timed out after 0.5s", prompt)
+
+    def test_grader_timeout_is_error_without_a_retry_and_still_runs_feedback(
+        self,
+    ) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            default_grader={"sleep": 30},
+        )
+
+        result = self.evaluate("--timeout", "0.5", timeout=10)
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice load=LOADED", result.stdout)
+        self.assertIn("Error: grader timed out after 0.5s", result.stdout)
+        self.assertEqual(len(self.calls_for("grader")), 1)
+        self.assertEqual(len(self.calls_for("feedback")), 1)
+        self.assertTrue(
+            (self.capture / "summarize-invoice.grader.sigterm.txt").is_file()
+        )
+
+    def test_feedback_timeout_warns_and_keeps_the_case_exit_code(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            feedback={
+                "sleep": 30,
+                "stderr_before_sleep": "feedback still running\n",
+            },
+        )
+
+        result = self.evaluate("--timeout", "0.5", timeout=10)
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn(
+            "Feedback error: feedback agent timed out after 0.5s", result.stdout
+        )
+        self.assertIn("feedback still running", result.stdout)
+        self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
+        run_root = self.run_directories()[0]
+        self.assertTrue(run_root.is_dir())
+        self.assertTrue((self.capture / "feedback.sigterm.txt").is_file())
 
 
 class EvaluateGradeTest(EvaluateTestCase):

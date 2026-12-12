@@ -30,6 +30,7 @@ from skill_evaluation.target import (
     prepare_case,
     read_opencode_version,
     run_agent,
+    snapshot_workspace,
 )
 from skill_evaluation.transcript import (
     LoadResult,
@@ -40,6 +41,7 @@ from skill_evaluation.transcript import (
 RUN_ROOT = Path("/tmp") / "skill-evaluation"
 RUN_ROOT_ENV = "SKILL_EVALUATION_RUN_ROOT"
 RUN_PREFIX = "run-"
+DEFAULT_TIMEOUT = 300.0
 
 
 class ResultState(StrEnum):
@@ -131,6 +133,7 @@ def evaluate_cases(
     *,
     grader_model: str | None = None,
     feedback_model: str | None = None,
+    timeout: float = DEFAULT_TIMEOUT,
     standalone: bool = False,
 ) -> EvaluationReport:
     """Run every case, grade it, then synthesize one run-level feedback file."""
@@ -147,6 +150,7 @@ def evaluate_cases(
             run_root,
             model,
             resolved_grader_model,
+            timeout,
             standalone,
         )
         for case in suite.cases
@@ -157,6 +161,8 @@ def evaluate_cases(
         target_model=model,
         grader_model=resolved_grader_model,
         feedback_model=resolved_feedback_model,
+        case_summaries=_feedback_summaries(results),
+        timeout=timeout,
         standalone=standalone,
     )
     return EvaluationReport(
@@ -177,6 +183,7 @@ def _evaluate_case(
     run_root: Path,
     model: str,
     grader_model: str,
+    timeout: float,
     standalone: bool,
 ) -> CaseResult:
     started = time.monotonic()
@@ -187,26 +194,46 @@ def _evaluate_case(
         return _error_result(case, started, str(error))
 
     workspace = directory / WORKSPACE
+    workspace_before = snapshot_workspace(workspace)
     try:
         run = run_agent(
             workspace,
             agent_name,
             model,
             combined_prompt(suite.skill_id, case.prompt),
+            timeout=timeout,
             standalone=standalone,
         )
+        output = extract_final_output(run.stdout)
         (directory / TRANSCRIPT_NAME).write_text(run.stdout, encoding="utf-8")
         (directory / STDERR_NAME).write_text(run.stderr, encoding="utf-8")
-        (directory / OUTPUT_NAME).write_text(
-            extract_final_output(run.stdout), encoding="utf-8"
-        )
+        (directory / OUTPUT_NAME).write_text(output, encoding="utf-8")
     except (EvaluationError, OSError) as error:
         return _error_result(case, started, str(error))
+
+    if run.timed_out:
+        load = interpret_transcript(run.stdout, 0, suite.skill_id)
+        return _error_result(
+            case,
+            started,
+            f"target timed out after {_seconds(timeout)}",
+            load,
+        )
 
     load = interpret_transcript(run.stdout, run.returncode, suite.skill_id)
     if not load.loaded:
         return _error_result(
             case, started, load.error or "target skill was not loaded", load
+        )
+
+    workspace_changed = snapshot_workspace(workspace) != workspace_before
+    if run.returncode != 0 and not output.strip() and not workspace_changed:
+        return _error_result(
+            case,
+            started,
+            f"target exited with {run.returncode} after loading {suite.skill_id} "
+            "with no output and no workspace changes",
+            load,
         )
 
     try:
@@ -219,6 +246,7 @@ def _evaluate_case(
             directory,
             grader_agent,
             grader_model,
+            timeout=timeout,
             standalone=standalone,
         )
         (directory / GRADER_TRANSCRIPT_NAME).write_text(
@@ -227,6 +255,14 @@ def _evaluate_case(
         (directory / GRADER_STDERR_NAME).write_text(grader_run.stderr, encoding="utf-8")
     except (EvaluationError, OSError) as error:
         return _error_result(case, started, str(error), load)
+
+    if grader_run.timed_out:
+        return _error_result(
+            case,
+            started,
+            f"grader timed out after {_seconds(timeout)}",
+            load,
+        )
 
     try:
         values = read_grade(directory / GRADE_NAME, case.assertions)
@@ -251,6 +287,24 @@ def _evaluate_case(
         note=load.note,
         diagnostics=load.diagnostics,
     )
+
+
+def _feedback_summaries(results: tuple[CaseResult, ...]) -> tuple[str, ...]:
+    summaries: list[str] = []
+    for result in results:
+        line = f"{result.case_id}: {result.state} load={result.load}"
+        if result.error:
+            line += f"; Error: {_single_line(result.error)}"
+        if result.note:
+            line += f"; Note: {_single_line(result.note)}"
+        for diagnostic in result.diagnostics:
+            line += f"; Diagnostic: {_single_line(diagnostic)}"
+        summaries.append(line)
+    return tuple(summaries)
+
+
+def _single_line(value: str) -> str:
+    return " ".join(value.split())
 
 
 def _ungraded(case: EvalCase) -> tuple[AssertionResult, ...]:
@@ -337,3 +391,7 @@ def _format_value(value: bool | None) -> str:
     if value is None:
         return "ERROR"
     return "true" if value else "false"
+
+
+def _seconds(value: float) -> str:
+    return f"{value:g}s"

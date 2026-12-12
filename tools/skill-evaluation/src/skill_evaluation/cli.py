@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 from pathlib import Path
 
-from skill_evaluation.run import EvaluationError, evaluate_cases, format_report
+from skill_evaluation.run import (
+    DEFAULT_TIMEOUT,
+    EvaluationError,
+    evaluate_cases,
+    format_report,
+)
 from skill_evaluation.suite import SuiteError, load_suite
 
 
@@ -59,6 +65,16 @@ def main(argv: list[str] | None = None) -> int:
         help="Model for the run-level feedback agent; defaults to the grader model.",
     )
     evaluate.add_argument(
+        "--timeout",
+        type=_positive_seconds,
+        default=DEFAULT_TIMEOUT,
+        metavar="SECONDS",
+        help=(
+            "Timeout for each target, grader, and feedback run in seconds; "
+            f"default {DEFAULT_TIMEOUT:g}."
+        ),
+    )
+    evaluate.add_argument(
         "--standalone",
         action="store_true",
         help="Pass --standalone to opencode run to avoid a shared background service.",
@@ -96,6 +112,7 @@ def _run_evaluate(arguments: argparse.Namespace) -> int:
             arguments.model,
             grader_model=arguments.grader_model,
             feedback_model=arguments.feedback_model,
+            timeout=arguments.timeout,
             standalone=arguments.standalone,
         )
     except EvaluationError as error:
@@ -104,3 +121,15 @@ def _run_evaluate(arguments: argparse.Namespace) -> int:
 
     print(format_report(report))
     return report.exit_code
+
+
+def _positive_seconds(value: str) -> float:
+    try:
+        seconds = float(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(
+            f"{value!r} is not a number of seconds"
+        ) from error
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise argparse.ArgumentTypeError("must be a positive number of seconds")
+    return seconds

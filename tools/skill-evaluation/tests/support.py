@@ -36,7 +36,9 @@ None.
 FAKE_OPENCODE_SCRIPT = """\
 import json
 import os
+import signal
 import sys
+import time
 from pathlib import Path
 
 
@@ -106,6 +108,32 @@ if spec_path:
     spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
 if role == "grader":
     response = spec.get("graders", {}).get(case_id, spec.get("default_grader", {}))
+elif role == "feedback":
+    response = spec.get("feedback", spec.get("default_feedback", {}))
+else:
+    response = spec.get("cases", {}).get(case_id, spec.get("default", {}))
+
+
+sigterm_marker = capture / f"{case_id}{suffix}.sigterm.txt"
+
+
+def handle_sigterm(signum, frame):
+    sigterm_marker.write_text("SIGTERM\\n", encoding="utf-8")
+    if not response.get("ignore_sigterm"):
+        raise SystemExit(143)
+
+
+signal.signal(signal.SIGTERM, handle_sigterm)
+if "stdout_before_sleep" in response:
+    sys.stdout.write(response["stdout_before_sleep"])
+    sys.stdout.flush()
+if "stderr_before_sleep" in response:
+    sys.stderr.write(response["stderr_before_sleep"])
+    sys.stderr.flush()
+if response.get("sleep"):
+    time.sleep(response["sleep"])
+
+if role == "grader":
     grade_path = cwd / "grade.json"
     if grade_path.is_file():
         (capture / f"{case_id}.grade-template.json").write_text(
@@ -124,14 +152,20 @@ if role == "grader":
                 json.dumps({key: True for key in template}), encoding="utf-8"
             )
 elif role == "feedback":
-    response = spec.get("feedback", spec.get("default_feedback", {}))
     feedback_path = cwd / "feedback.md"
     if response.get("delete_feedback"):
         feedback_path.unlink(missing_ok=True)
     elif "feedback_text" in response:
         feedback_path.write_text(response["feedback_text"], encoding="utf-8")
+    for name, content in response.get("write_files", {}).items():
+        path = cwd / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
 else:
-    response = spec.get("cases", {}).get(case_id, spec.get("default", {}))
+    for name, content in response.get("write_files", {}).items():
+        path = cwd / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
 sys.stdout.write(response.get("stdout", ""))
 sys.stderr.write(response.get("stderr", ""))
 sys.stdout.flush()
@@ -202,6 +236,7 @@ def run_cli(
     *arguments: str | Path,
     cwd: Path,
     env: dict[str, str] | None = None,
+    timeout: float | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run the installed console script and capture its output."""
     return subprocess.run(
@@ -211,6 +246,7 @@ def run_cli(
         capture_output=True,
         text=True,
         check=False,
+        timeout=timeout,
     )
 
 

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
+import signal
 import subprocess
 import uuid
 from dataclasses import dataclass
@@ -31,6 +33,7 @@ PROMPT_NAME = "prompt.md"
 OUTPUT_NAME = "output.md"
 TRANSCRIPT_NAME = "transcript.jsonl"
 STDERR_NAME = "stderr.txt"
+TERMINATION_GRACE_SECONDS = 1.0
 PROTECTED_EDIT_PATHS = (
     RESERVED_DIRECTORY,
     f"{RESERVED_DIRECTORY}/*",
@@ -62,6 +65,7 @@ class AgentRun:
     returncode: int
     stdout: str
     stderr: str
+    timed_out: bool = False
 
 
 def prepare_case(suite: EvalSuite, case: EvalCase, directory: Path) -> str:
@@ -94,9 +98,14 @@ def run_agent(
     model: str,
     prompt: str,
     *,
+    timeout: float,
     standalone: bool,
 ) -> AgentRun:
-    """Run OpenCode once in a directory and capture its streams."""
+    """Run OpenCode once in a directory and capture its streams.
+
+    On timeout, send SIGTERM to the process group, wait for the grace period,
+    then send SIGKILL.
+    """
     command = [
         "opencode",
         "run",
@@ -128,8 +137,30 @@ def run_agent(
             f"could not run OpenCode in {directory}: {error}"
         ) from error
 
-    stdout, stderr = process.communicate(input=prompt)
-    return AgentRun(returncode=process.returncode, stdout=stdout, stderr=stderr)
+    timed_out = False
+    try:
+        stdout, stderr = process.communicate(input=prompt, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        _signal_process_group(process.pid, signal.SIGTERM)
+        try:
+            stdout, stderr = process.communicate(timeout=TERMINATION_GRACE_SECONDS)
+        except subprocess.TimeoutExpired:
+            _signal_process_group(process.pid, signal.SIGKILL)
+            stdout, stderr = process.communicate()
+    return AgentRun(
+        returncode=process.returncode,
+        stdout=stdout,
+        stderr=stderr,
+        timed_out=timed_out,
+    )
+
+
+def _signal_process_group(pid: int, number: int) -> None:
+    try:
+        os.killpg(pid, number)
+    except ProcessLookupError:
+        pass
 
 
 def read_opencode_version() -> str:
@@ -163,6 +194,23 @@ def combined_prompt(skill_id: str, prompt: str) -> str:
         f"Use the skill tool to load the {skill_id} skill, then complete this request.\n"
         f"\n{prompt}"
     )
+
+
+def snapshot_workspace(workspace: Path) -> dict[str, str]:
+    """Return a content digest for every regular file in a workspace."""
+    snapshot: dict[str, str] = {}
+    for root, directories, files in os.walk(workspace, followlinks=False):
+        directories.sort()
+        for name in sorted(files):
+            path = Path(root) / name
+            if path.is_symlink() or not path.is_file():
+                continue
+            relative = path.relative_to(workspace).as_posix()
+            try:
+                snapshot[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+            except OSError:
+                snapshot[relative] = "unreadable"
+    return snapshot
 
 
 def _copy_fixtures(case: EvalCase, workspace: Path) -> None:

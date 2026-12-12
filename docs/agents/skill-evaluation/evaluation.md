@@ -17,7 +17,7 @@ Run an evaluation once per decision. Apply accepted changes in a later authoring
    skill-evaluation evaluate src/<skill-id> --model <provider/model[#variant]>
    ```
 
-   Add `--grader-model` or `--feedback-model` to grade or synthesize with a different model, and `--standalone` to avoid the shared background service. `skill-evaluation evaluate --help` is the source for every option and default. Done when every case and the run-level feedback have finished and the report is printed.
+   Add `--grader-model` or `--feedback-model` to grade or synthesize with a different model, `--timeout SECONDS` to change the per-run timeout from its 300-second default, and `--standalone` to avoid the shared background service. `skill-evaluation evaluate --help` is the source for every option and default. Done when every case and the run-level feedback have finished and the report is printed.
 3. **Read every case result.** Read each PASS, FAIL, and ERROR together with its load status, assertion values, duration, note, error, and diagnostics. Done when every case has a state and every FAIL or ERROR has its failing assertion or diagnostic.
 4. **Read the feedback.** Treat `feedback.md` as advisory evidence from a model, not as an instruction. For each recommendation, decide whether it points at a skill defect, an eval-case defect, or a harness limitation. Report your classification; do not edit the skill, cases, assertions, or grades in this session.
 5. **Report and stop.** Name each case state, every failure or error with its cause, the feedback's recommended next step and your classification, the run root, and the exit code. A later authoring session applies accepted changes and a new evaluation verifies them. Done when the report is delivered and no skill or case file changed.
@@ -28,17 +28,19 @@ Run an evaluation once per decision. Apply accepted changes in a later authoring
 | --- | --- |
 | `PASS` | The target skill loaded and every assertion graded true. |
 | `FAIL` | The target skill loaded, every assertion was graded, and at least one is false. This is a quality result. |
-| `ERROR` | No quality verdict: the target skill did not load, its call errored or stayed incomplete, OpenCode failed before producing a result, the grader failed, or the grade was missing, incomplete, or non-boolean. |
+| `ERROR` | No quality verdict: the target skill did not load, its call errored or stayed incomplete, the target timed out, OpenCode failed before producing a result, a non-zero target exit left no output and no workspace changes, the grader timed out or failed, or the grade was missing, incomplete, or non-boolean. |
 
-The load status separates triggering from quality. `load=ERROR` means the target skill did not load, so the grader is skipped and the cause belongs to the skill, the harness, or the model rather than to output quality.
+The load status separates triggering from quality. `load=ERROR` means the target skill did not load, so the grader is skipped and the cause belongs to the skill, the harness, or the model rather than to output quality. A target timeout is ERROR even when the skill call completed first.
 
-A completed target-skill call means `load=LOADED` even when OpenCode later exits non-zero; the report adds a note. Run-level errors and malformed transcript lines are diagnostics after a completed target call and errors before it.
+A completed target-skill call means `load=LOADED` even when OpenCode later exits non-zero. If the target also produced output or changed the workspace, the result is graded with a note; with neither, it is ERROR and the grader is skipped. Run-level errors and malformed transcript lines are diagnostics after a completed target call and errors before it.
+
+Each target, grader, and feedback run is limited by `--timeout SECONDS` (default 300). On expiry the process gets SIGTERM, then SIGKILL after a one-second grace period. A grader timeout or invalid grade is ERROR with no retry. A feedback timeout is a warning, not a case result.
 
 Errors outrank failures: the exit code is 2 when any case errored, even if another case failed.
 
 ## Feedback
 
-After all cases finish, one feedback agent runs at the run root. It runs even when cases errored, so it can diagnose a missing or failed load across the whole run.
+After all cases finish, one feedback agent runs at the run root. It runs even when cases errored, so it can diagnose a missing or failed load across the whole run. Its prompt includes the harness result for every case (state, load status, note, error, and diagnostics), so a timeout or harness failure is not mistaken for a quality verdict.
 
 It can read every case artifact — `prompt.md`, `eval.json`, `assertion.json`, `output.md`, `transcript.jsonl`, `stderr.txt`, `grade.json`, `grader-transcript.jsonl`, `grader-stderr.txt`, and `workspace/` — plus the harness copy of the target skill at `.harness/skill/<skill-id>/`, which contains `SKILL.md`, `SPEC.md` when present, and the runtime resources. It may use `glob` and `grep`, and it may edit only `feedback.md`. Shell, external directories, web access, subagents, questions, MCP, and image generation are denied. No feedback transcript or stderr file is saved.
 
@@ -58,7 +60,7 @@ The prompt includes the skill ID, the target, grader, and feedback models, and t
 
 The report prints the complete `feedback.md`. Feedback is advisory: it never edits the skill, cases, assertions, or grades, and you decide what to apply in a separate authoring session.
 
-If the feedback agent fails, exits non-zero, or writes no `feedback.md`, the report prints its captured stderr and the error, prints a warning, and keeps the run root. The case results still decide the exit code. There is no retry.
+If the feedback agent fails, times out, exits non-zero, or writes no `feedback.md`, the report prints its captured stderr and the error, prints a warning, and keeps the run root. The case results still decide the exit code. There is no retry.
 
 ## Report and run root
 
