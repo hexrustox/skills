@@ -16,7 +16,7 @@ Run these only when the user asks; routine skill edits stay focused on the reque
 
 ## Tools
 
-Python tooling lives in `tools/`; `tools/AGENTS.md` has the workspace checks, and `tools/skill-evaluation/AGENTS.md` has the skill-evaluation install, run, unit-test, real-smoke, and verify commands.
+Python tooling lives in `tools/`; `tools/AGENTS.md` covers the workspace checks and points to each package guide.
 
 ## Agent skills
 

@@ -45,9 +45,12 @@ uv run python -m unittest discover -s tests -v
 
 Run after changing workspace setup, permission configs, transcript parsing, grading, feedback, or the report. The unit suite uses a fake `opencode`; this test launches real OpenCode, so it needs network access and a configured provider.
 
+Run this in the default dev shell after re-entering it, so the `skill-evaluation` wrapper and the `/tmp/skill-evaluation` mount from the current `flake.nix` are active. An OpenCode session that inherited the old shell must restart first.
+
 Use a throwaway synthetic skill outside the repository. Do not commit it. From this directory:
 
 ```sh
+mkdir -p /tmp/skill-evaluation
 smoke=$(mktemp -d /tmp/skill-evaluation/smoke.XXXXXX)
 skill="$smoke/capitalize-lines"
 mkdir -p "$skill/tests/capitalize-input/files"
@@ -68,7 +71,8 @@ cat > "$skill/SPEC.md" <<'EOF'
 
 ## Trigger
 
-Fire when the user asks to capitalize the first letter of every line in a report.
+**Fire when:**
+- the user asks to capitalize the first letter of every line in a report.
 
 ## Job
 
@@ -109,13 +113,13 @@ skill-evaluation evaluate "$skill" --model <provider/model[#variant]> --keep
 
 The run passes on exit 0 with `PASS capitalize-input load=LOADED`. The kept run root contains the case directory with `grade.json` set to `true` for every assertion and `grader-transcript.jsonl`, plus a run-level `feedback.md` with the five required headings; the summary reports the target model and the OpenCode version.
 
-Rerun the same command without `--keep` and confirm the report says the run root was deleted and the directory is gone.
+Rerun the same command without `--keep`, note the new run root in the summary, and confirm the report says that second run root was deleted and its directory is gone.
 
 To check FAIL, add an assertion the output cannot satisfy, such as `"ends-with-zebra": "output.txt ends with the word zebra."`, and rerun. The case must be `FAIL`, the exit code 1, and the run root kept. Remove the assertion afterward.
 
 To check ERROR, rerun with `--timeout 0.001`. The target cannot finish, the case must be `ERROR`, the exit code is 2, and the run root is kept. The feedback run times out too and prints its warning; that is expected.
 
-Inspect the kept case directories for `transcript.jsonl`, `output.md`, `grade.json`, and the feedback, then remove the fixture:
+Inspect the kept case directories for `transcript.jsonl`, `output.md`, and, when the case reached grading, `grade.json` and `grader-transcript.jsonl`. `feedback.md` is run-level, at the run root; an ERROR case that skipped grading has no `grade.json`. Then remove the fixture:
 
 ```sh
 rm -rf "$smoke"
@@ -123,4 +127,12 @@ rm -rf "$smoke"
 
 ## Workspace verify
 
-From `tools/`, run the ruff, formatting, and ty checks in `../AGENTS.md`, then the unit tests above.
+From `tools/`, run the workspace checks:
+
+```sh
+uv run ruff check .
+uv run ruff format --check .
+uv run ty check
+```
+
+Then run the unit tests above from this package directory.

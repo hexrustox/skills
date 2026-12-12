@@ -73,7 +73,7 @@ src/<skill-id>/tests/<case-id>/
 
 - Cases are single-turn and self-contained, with synthetic fixtures only.
 - Validation checks structure, paths, and the fixture map; it does not judge whether an assertion is correct, observable, or achievable.
-- The evaluation target is file-only in v1. Do not author cases that need shell commands, web access, subagents, MCP, questions, or image generation; they cannot be evaluated.
+- The evaluation target is file-only in v1; cases that need shell, web, subagents, MCP, questions, or image generation cannot be evaluated. See the limits in `evaluation.md`.
 - Coverage is exactly one skill's authored suite. There is no repository-wide evaluation mode.
 
 ## No evaluation or skill edits
