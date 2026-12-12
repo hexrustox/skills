@@ -21,8 +21,6 @@
         default = capsule-lib.mkShell {
           image = "ubuntu:latest";
           extraOptions = [
-            "-e"
-            "NIX_PATH"
             "-v"
             "xdg_bin:/root/.local/bin"
             "-v"
@@ -33,7 +31,6 @@
             "/tmp/skill-description-trigger:/tmp/skill-description-trigger"
           ];
           wrappers = [
-            "nixd"
             "skills"
             "uv"
 
@@ -46,8 +43,6 @@
         container = pkgs.mkShellNoCC {
           packages = with pkgs; [
             git
-            nixd
-            nixfmt
             skills
             uv
 
