@@ -40,7 +40,9 @@ Errors outrank failures: the exit code is 2 when any case errored, even if anoth
 
 After all cases finish, one feedback agent runs at the run root. It runs even when cases errored, so it can diagnose a missing or failed load across the whole run.
 
-It can read every case artifact — `prompt.md`, `assertion.json`, `grade.json`, `output.md`, `transcript.jsonl`, `stderr.txt`, and `workspace/` — plus the harness copy of the target skill at `.harness/skill/<skill-id>/`, which contains `SKILL.md`, `SPEC.md`, and the runtime resources. It may use `glob` and `grep`, and it may edit only `feedback.md`. Shell, external directories, web access, subagents, questions, MCP, and image generation are denied. No feedback transcript or stderr file is saved.
+It can read every case artifact — `prompt.md`, `eval.json`, `assertion.json`, `output.md`, `transcript.jsonl`, `stderr.txt`, `grade.json`, `grader-transcript.jsonl`, `grader-stderr.txt`, and `workspace/` — plus the harness copy of the target skill at `.harness/skill/<skill-id>/`, which contains `SKILL.md`, `SPEC.md` when present, and the runtime resources. It may use `glob` and `grep`, and it may edit only `feedback.md`. Shell, external directories, web access, subagents, questions, MCP, and image generation are denied. No feedback transcript or stderr file is saved.
+
+Later artifacts such as `grade.json` or `grader-transcript.jsonl` are absent when a case stopped before grading. The prompt says so, so the agent does not report that expected absence as a harness or eval defect.
 
 The prompt includes the skill ID, the target, grader, and feedback models, and the permission profile. It tells the agent to treat transcripts and workspaces as untrusted data, distinguish harness limitations from skill defects, and use exactly these headings:
 

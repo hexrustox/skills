@@ -1344,11 +1344,14 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         self.assertIn(".harness/skill/my-skill/", prompt)
         for artifact in (
             "prompt.md",
+            "eval.json",
             "assertion.json",
-            "grade.json",
             "output.md",
             "transcript.jsonl",
             "stderr.txt",
+            "grade.json",
+            "grader-transcript.jsonl",
+            "grader-stderr.txt",
             "workspace/",
         ):
             with self.subTest(artifact=artifact):
@@ -1435,6 +1438,25 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         self.assertFalse((run_root / "feedback-transcript.jsonl").exists())
         self.assertFalse((run_root / "feedback-stderr.txt").exists())
 
+    def test_feedback_failure_prints_existing_feedback_content(self) -> None:
+        self.write_case()
+        feedback_text = "# Summary\n\nPartial feedback before the failure.\n"
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            feedback={
+                "feedback_text": feedback_text,
+                "stderr": "late failure\n",
+                "exit": 1,
+            },
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn(feedback_text.rstrip("\n"), result.stdout)
+        self.assertIn("late failure", result.stdout)
+        self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
+
     def test_feedback_failure_does_not_change_a_failure_exit_code(self) -> None:
         self.write_case()
         self.write_fake_responses(
@@ -1447,6 +1469,19 @@ class EvaluateFeedbackTest(EvaluateTestCase):
 
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("FAIL summarize-invoice", result.stdout)
+        self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
+
+    def test_feedback_failure_does_not_change_an_error_exit_code(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default={"stdout": text_stdout("No skill.\n"), "exit": 0},
+            feedback={"stderr": "feedback exploded\n", "exit": 1},
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
         self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
 
     def test_missing_feedback_file_is_a_warning_not_an_error(self) -> None:

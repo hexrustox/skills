@@ -114,10 +114,13 @@ Run details:
 - Grader model: {grader_model}
 - Feedback model: {feedback_model}
 
-Your working directory is the run root. Each case directory holds prompt.md,
-assertion.json, grade.json, output.md, transcript.jsonl, stderr.txt, and
-workspace/. Read every case's artifacts. The target skill's harness copy is in
-.harness/skill/{skill_id}/ with SKILL.md, SPEC.md, and its runtime resources.
+Your working directory is the run root. Each case directory contains prompt.md,
+eval.json, and assertion.json, plus whatever later artifacts the run reached:
+output.md, transcript.jsonl, stderr.txt, grade.json, grader-transcript.jsonl,
+grader-stderr.txt, and workspace/. A missing artifact can mean the case stopped
+before that stage; do not assume it is a defect. Read every case's artifacts.
+The target skill's harness copy is in .harness/skill/{skill_id}/ with SKILL.md,
+SPEC.md when present, and its runtime resources.
 
 Permission profile: you may read every file in the run root; glob and grep are
 allowed; the only file you may edit is feedback.md. Shell, external

@@ -80,7 +80,9 @@ def prepare_case(suite: EvalSuite, case: EvalCase, directory: Path) -> str:
     workspace = directory / WORKSPACE
     workspace.mkdir()
     _copy_fixtures(case, workspace)
-    _install_skill(suite.skill_dir, suite.skill_id, workspace)
+    copy_skill_resources(
+        suite.skill_dir, workspace / SKILLS_RELATIVE_PATH / suite.skill_id
+    )
     agent_name = _agent_name()
     _write_target_config(workspace, agent_name, suite.skill_id)
     return agent_name
@@ -169,10 +171,6 @@ def _copy_fixtures(case: EvalCase, workspace: Path) -> None:
         destination = workspace / fixture.destination
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, destination)
-
-
-def _install_skill(skill_dir: Path, skill_id: str, workspace: Path) -> None:
-    copy_skill_resources(skill_dir, workspace / SKILLS_RELATIVE_PATH / skill_id)
 
 
 def copy_skill_resources(
