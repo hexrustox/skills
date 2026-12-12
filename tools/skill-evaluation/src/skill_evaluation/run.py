@@ -27,10 +27,11 @@ from skill_evaluation.target import (
     WORKSPACE,
     EvaluationError,
     combined_prompt,
+    format_seconds,
     prepare_case,
     read_opencode_version,
     run_agent,
-    snapshot_workspace,
+    workspace_file_digests,
 )
 from skill_evaluation.transcript import (
     LoadResult,
@@ -194,7 +195,7 @@ def _evaluate_case(
         return _error_result(case, started, str(error))
 
     workspace = directory / WORKSPACE
-    workspace_before = snapshot_workspace(workspace)
+    workspace_before = workspace_file_digests(workspace)
     try:
         run = run_agent(
             workspace,
@@ -216,7 +217,7 @@ def _evaluate_case(
         return _error_result(
             case,
             started,
-            f"target timed out after {_seconds(timeout)}",
+            f"target timed out after {format_seconds(timeout)}",
             load,
         )
 
@@ -226,7 +227,7 @@ def _evaluate_case(
             case, started, load.error or "target skill was not loaded", load
         )
 
-    workspace_changed = snapshot_workspace(workspace) != workspace_before
+    workspace_changed = workspace_file_digests(workspace) != workspace_before
     if run.returncode != 0 and not output.strip() and not workspace_changed:
         return _error_result(
             case,
@@ -260,7 +261,7 @@ def _evaluate_case(
         return _error_result(
             case,
             started,
-            f"grader timed out after {_seconds(timeout)}",
+            f"grader timed out after {format_seconds(timeout)}",
             load,
         )
 
@@ -391,7 +392,3 @@ def _format_value(value: bool | None) -> str:
     if value is None:
         return "ERROR"
     return "true" if value else "false"
-
-
-def _seconds(value: float) -> str:
-    return f"{value:g}s"

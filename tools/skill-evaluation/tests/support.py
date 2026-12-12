@@ -157,15 +157,10 @@ elif role == "feedback":
         feedback_path.unlink(missing_ok=True)
     elif "feedback_text" in response:
         feedback_path.write_text(response["feedback_text"], encoding="utf-8")
-    for name, content in response.get("write_files", {}).items():
-        path = cwd / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
-else:
-    for name, content in response.get("write_files", {}).items():
-        path = cwd / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
+for name, content in response.get("write_files", {}).items():
+    path = cwd / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
 sys.stdout.write(response.get("stdout", ""))
 sys.stderr.write(response.get("stderr", ""))
 sys.stdout.flush()

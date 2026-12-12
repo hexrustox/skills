@@ -147,7 +147,17 @@ def run_agent(
             stdout, stderr = process.communicate(timeout=TERMINATION_GRACE_SECONDS)
         except subprocess.TimeoutExpired:
             _signal_process_group(process.pid, signal.SIGKILL)
-            stdout, stderr = process.communicate()
+            try:
+                stdout, stderr = process.communicate(timeout=TERMINATION_GRACE_SECONDS)
+            except subprocess.TimeoutExpired:
+                # A descendant that escaped the process group can hold the
+                # capture pipes open after the direct process is gone.
+                if process.stdout is not None:
+                    process.stdout.close()
+                if process.stderr is not None:
+                    process.stderr.close()
+                process.wait()
+                stdout, stderr = "", ""
     return AgentRun(
         returncode=process.returncode,
         stdout=stdout,
@@ -196,9 +206,14 @@ def combined_prompt(skill_id: str, prompt: str) -> str:
     )
 
 
-def snapshot_workspace(workspace: Path) -> dict[str, str]:
+def format_seconds(value: float) -> str:
+    """Render a duration without a trailing zero for whole seconds."""
+    return f"{value:g}s"
+
+
+def workspace_file_digests(workspace: Path) -> dict[str, str | None]:
     """Return a content digest for every regular file in a workspace."""
-    snapshot: dict[str, str] = {}
+    digests: dict[str, str | None] = {}
     for root, directories, files in os.walk(workspace, followlinks=False):
         directories.sort()
         for name in sorted(files):
@@ -207,10 +222,10 @@ def snapshot_workspace(workspace: Path) -> dict[str, str]:
                 continue
             relative = path.relative_to(workspace).as_posix()
             try:
-                snapshot[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+                digests[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
             except OSError:
-                snapshot[relative] = "unreadable"
-    return snapshot
+                digests[relative] = None
+    return digests
 
 
 def _copy_fixtures(case: EvalCase, workspace: Path) -> None:

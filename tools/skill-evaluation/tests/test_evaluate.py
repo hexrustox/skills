@@ -705,6 +705,8 @@ class EvaluateLoadTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("ERROR summarize-invoice", result.stdout)
         self.assertIn("Error: target skill call failed: denied", result.stdout)
+        self.assertEqual(self.calls_for("grader"), [])
+        self.assertEqual(len(self.calls_for("feedback")), 1)
 
     def test_incomplete_target_skill_call_is_error(self) -> None:
         self.write_case()
@@ -723,6 +725,8 @@ class EvaluateLoadTest(EvaluateTestCase):
             "Error: target skill call did not reach a terminal status",
             result.stdout,
         )
+        self.assertEqual(self.calls_for("grader"), [])
+        self.assertEqual(len(self.calls_for("feedback")), 1)
 
     def test_errored_target_call_after_a_completed_one_is_error(self) -> None:
         self.write_case()
@@ -994,6 +998,26 @@ class EvaluateTimeoutTest(EvaluateTestCase):
             (self.capture / "summarize-invoice.grader.sigterm.txt").is_file()
         )
 
+    def test_grader_ignored_sigterm_is_killed_after_the_grace_period(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            default_grader={"sleep": 30, "ignore_sigterm": True},
+        )
+
+        started = time.monotonic()
+        result = self.evaluate("--timeout", "0.5", timeout=10)
+        elapsed = time.monotonic() - started
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("Error: grader timed out after 0.5s", result.stdout)
+        self.assertEqual(len(self.calls_for("grader")), 1)
+        self.assertTrue(
+            (self.capture / "summarize-invoice.grader.sigterm.txt").is_file()
+        )
+        self.assertGreaterEqual(elapsed, 1.4)
+        self.assertLess(elapsed, 5)
+
     def test_feedback_timeout_warns_and_keeps_the_case_exit_code(self) -> None:
         self.write_case()
         self.write_fake_responses(
@@ -1012,9 +1036,46 @@ class EvaluateTimeoutTest(EvaluateTestCase):
         )
         self.assertIn("feedback still running", result.stdout)
         self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
+        self.assertEqual(len(self.calls_for("feedback")), 1)
         run_root = self.run_directories()[0]
         self.assertTrue(run_root.is_dir())
         self.assertTrue((self.capture / "feedback.sigterm.txt").is_file())
+
+    def test_feedback_ignored_sigterm_is_killed_after_the_grace_period(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            feedback={"sleep": 30, "ignore_sigterm": True},
+        )
+
+        started = time.monotonic()
+        result = self.evaluate("--timeout", "0.5", timeout=10)
+        elapsed = time.monotonic() - started
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn(
+            "Feedback error: feedback agent timed out after 0.5s", result.stdout
+        )
+        self.assertTrue((self.capture / "feedback.sigterm.txt").is_file())
+        self.assertGreaterEqual(elapsed, 1.4)
+        self.assertLess(elapsed, 5)
+
+    def test_feedback_timeout_does_not_change_a_failure_exit_code(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            default_grader={"grade": {"output-states-total": False}},
+            feedback={"sleep": 30},
+        )
+
+        result = self.evaluate("--timeout", "0.5", timeout=10)
+
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("FAIL summarize-invoice", result.stdout)
+        self.assertIn(
+            "Feedback error: feedback agent timed out after 0.5s", result.stdout
+        )
+        self.assertEqual(len(self.calls_for("feedback")), 1)
 
 
 class EvaluateGradeTest(EvaluateTestCase):
