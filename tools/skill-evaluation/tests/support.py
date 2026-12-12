@@ -37,14 +37,9 @@ if "--agent" in arguments:
     index = arguments.index("--agent")
     if index + 1 < len(arguments):
         agent = arguments[index + 1]
-if agent.startswith("skill-evaluation-grader-"):
-    role = "grader"
-elif agent.startswith("skill-evaluation-target-"):
-    role = "target"
-else:
-    role = "other"
 
 case_id = cwd.parent.name if cwd.name == "workspace" else cwd.name
+role = "target" if cwd.name == "workspace" else "grader"
 suffix = "" if role == "target" else f".{role}"
 (capture / f"{case_id}{suffix}.json").write_text(
     json.dumps(

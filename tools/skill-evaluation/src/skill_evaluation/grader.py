@@ -13,7 +13,6 @@ from skill_evaluation.suite import (
     EvalCase,
 )
 from skill_evaluation.target import (
-    CASE_CONFIG,
     DENIED_ACTIONS,
     STDERR_NAME,
     TRANSCRIPT_NAME,
@@ -21,6 +20,7 @@ from skill_evaluation.target import (
     AgentRun,
     EvaluationError,
     run_agent,
+    write_agent_config,
 )
 
 GRADER_AGENT_PREFIX = "skill-evaluation-grader"
@@ -135,19 +135,12 @@ def _write_grader_config(
     run_root: Path,
     agent_name: str,
 ) -> None:
-    config_path = directory / CASE_CONFIG
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    config = {
-        "$schema": "https://opencode.ai/config.json",
-        "agents": {
-            agent_name: {
-                "description": "Read-only skill output evaluation grader.",
-                "mode": "primary",
-                "permissions": _grader_permissions(directory, run_root),
-            }
-        },
-    }
-    config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    write_agent_config(
+        directory,
+        agent_name,
+        "Read-only skill output evaluation grader.",
+        _grader_permissions(directory, run_root),
+    )
 
 
 def _grader_permissions(directory: Path, run_root: Path) -> list[dict[str, str]]:

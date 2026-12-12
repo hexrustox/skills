@@ -824,6 +824,13 @@ class EvaluateLoadTest(EvaluateTestCase):
 
 
 class EvaluateGradeTest(EvaluateTestCase):
+    def assert_grade_error(
+        self, result: subprocess.CompletedProcess[str], fragment: str
+    ) -> None:
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice load=LOADED", result.stdout)
+        self.assertIn(f"Error: {fragment}", result.stdout)
+
     def test_successful_load_runs_one_grader_with_a_null_grade_template(self) -> None:
         self.write_case(
             assertions={
@@ -1043,11 +1050,8 @@ class EvaluateGradeTest(EvaluateTestCase):
 
         result = self.evaluate()
 
-        self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn("ERROR summarize-invoice load=LOADED", result.stdout)
-        self.assertIn(
-            "Error: grade.json assertion 'output-states-total' must be a boolean",
-            result.stdout,
+        self.assert_grade_error(
+            result, "grade.json assertion 'output-states-total' must be a boolean"
         )
         self.assertIn("Assertion output-states-total: ERROR", result.stdout)
 
@@ -1065,11 +1069,9 @@ class EvaluateGradeTest(EvaluateTestCase):
 
         result = self.evaluate()
 
-        self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn("ERROR summarize-invoice", result.stdout)
-        self.assertIn(
-            "Error: grade.json is missing assertion(s): output-mentions-currency",
-            result.stdout,
+        self.assert_grade_error(
+            result,
+            "grade.json is missing assertion(s): output-mentions-currency",
         )
 
     def test_extra_grade_assertion_is_error(self) -> None:
@@ -1083,11 +1085,8 @@ class EvaluateGradeTest(EvaluateTestCase):
 
         result = self.evaluate()
 
-        self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn("ERROR summarize-invoice", result.stdout)
-        self.assertIn(
-            "Error: grade.json has unknown assertion(s): invented-claim",
-            result.stdout,
+        self.assert_grade_error(
+            result, "grade.json has unknown assertion(s): invented-claim"
         )
 
     def test_non_boolean_grade_is_error(self) -> None:
@@ -1099,11 +1098,8 @@ class EvaluateGradeTest(EvaluateTestCase):
 
         result = self.evaluate()
 
-        self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn("ERROR summarize-invoice", result.stdout)
-        self.assertIn(
-            "Error: grade.json assertion 'output-states-total' must be a boolean",
-            result.stdout,
+        self.assert_grade_error(
+            result, "grade.json assertion 'output-states-total' must be a boolean"
         )
 
     def test_malformed_grade_is_error(self) -> None:
@@ -1115,9 +1111,7 @@ class EvaluateGradeTest(EvaluateTestCase):
 
         result = self.evaluate()
 
-        self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn("ERROR summarize-invoice", result.stdout)
-        self.assertIn("Error: grade.json is not valid JSON", result.stdout)
+        self.assert_grade_error(result, "grade.json is not valid JSON")
 
     def test_missing_grade_file_is_error(self) -> None:
         self.write_case()
@@ -1128,9 +1122,7 @@ class EvaluateGradeTest(EvaluateTestCase):
 
         result = self.evaluate()
 
-        self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn("ERROR summarize-invoice", result.stdout)
-        self.assertIn("Error: grade.json is missing", result.stdout)
+        self.assert_grade_error(result, "grade.json is missing")
 
     def test_invalid_grade_is_not_retried(self) -> None:
         self.write_case()
@@ -1141,7 +1133,9 @@ class EvaluateGradeTest(EvaluateTestCase):
 
         result = self.evaluate()
 
-        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assert_grade_error(
+            result, "grade.json assertion 'output-states-total' must be a boolean"
+        )
         self.assertEqual(len(self.calls_for("grader")), 1)
 
     def test_target_load_error_skips_the_grader(self) -> None:

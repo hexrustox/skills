@@ -188,21 +188,14 @@ def _evaluate_case(
 
     load = interpret_transcript(run.stdout, run.returncode, suite.skill_id)
     if not load.loaded:
-        return CaseResult(
-            case_id=case.identifier,
-            state=ResultState.ERROR,
-            load=LoadState.ERROR,
-            duration=time.monotonic() - started,
-            assertions=_ungraded(case),
-            note=load.note,
-            error=load.error,
-            diagnostics=load.diagnostics,
+        return _error_result(
+            case, started, load.error or "target skill was not loaded", load
         )
 
     try:
         grader_agent = prepare_grader(case, directory, run_root)
     except (EvaluationError, OSError) as error:
-        return _loaded_error_result(case, started, load, str(error))
+        return _error_result(case, started, str(error), load)
 
     try:
         grader_run = run_grader(
@@ -216,12 +209,12 @@ def _evaluate_case(
         )
         (directory / GRADER_STDERR_NAME).write_text(grader_run.stderr, encoding="utf-8")
     except (EvaluationError, OSError) as error:
-        return _loaded_error_result(case, started, load, str(error))
+        return _error_result(case, started, str(error), load)
 
     try:
         values = read_grade(directory / GRADE_NAME, case.assertions)
     except GradeError as error:
-        return _loaded_error_result(case, started, load, str(error))
+        return _error_result(case, started, str(error), load)
 
     assertions = tuple(
         AssertionResult(name=assertion.name, value=values[assertion.name])
@@ -250,32 +243,22 @@ def _ungraded(case: EvalCase) -> tuple[AssertionResult, ...]:
     )
 
 
-def _error_result(case: EvalCase, started: float, error: str) -> CaseResult:
-    return CaseResult(
-        case_id=case.identifier,
-        state=ResultState.ERROR,
-        load=LoadState.ERROR,
-        duration=time.monotonic() - started,
-        assertions=_ungraded(case),
-        error=error,
-    )
-
-
-def _loaded_error_result(
+def _error_result(
     case: EvalCase,
     started: float,
-    load: LoadResult,
     error: str,
+    load: LoadResult | None = None,
 ) -> CaseResult:
+    loaded = load is not None and load.loaded
     return CaseResult(
         case_id=case.identifier,
         state=ResultState.ERROR,
-        load=LoadState.LOADED,
+        load=LoadState.LOADED if loaded else LoadState.ERROR,
         duration=time.monotonic() - started,
         assertions=_ungraded(case),
-        note=load.note,
+        note=load.note if load is not None else None,
         error=error,
-        diagnostics=load.diagnostics,
+        diagnostics=load.diagnostics if load is not None else (),
     )
 
 

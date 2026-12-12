@@ -21,9 +21,7 @@ from skill_evaluation.suite import (
 )
 
 TARGET_AGENT_PREFIX = "skill-evaluation-target"
-# Keep the config inside the workspace so the target's location is the
-# workspace and the case-level eval and assertion artifacts stay external.
-CASE_CONFIG = Path(".opencode") / "opencode.json"
+CONFIG_RELATIVE_PATH = Path(".opencode") / "opencode.json"
 SKILLS_RELATIVE_PATH = Path(".opencode") / "skills"
 RUNTIME_DIRECTORIES = ("references", "scripts", "assets", "agents")
 WORKSPACE = "workspace"
@@ -52,7 +50,7 @@ DENIED_ACTIONS = (
 
 
 class EvaluationError(Exception):
-    """Raised when an evaluation target cannot be prepared or launched."""
+    """Raised when an evaluation agent cannot be prepared or launched."""
 
 
 @dataclass(frozen=True)
@@ -205,15 +203,30 @@ def _require_no_symlinks(directory: Path) -> None:
 
 
 def _write_target_config(workspace: Path, agent_name: str, skill_id: str) -> None:
-    config_path = workspace / CASE_CONFIG
+    write_agent_config(
+        workspace,
+        agent_name,
+        "Isolated skill output evaluation target.",
+        _target_permissions(workspace, skill_id),
+    )
+
+
+def write_agent_config(
+    directory: Path,
+    agent_name: str,
+    description: str,
+    permissions: list[dict[str, str]],
+) -> None:
+    """Write the agent definition OpenCode discovers from its working directory."""
+    config_path = directory / CONFIG_RELATIVE_PATH
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config = {
         "$schema": "https://opencode.ai/config.json",
         "agents": {
             agent_name: {
-                "description": "Isolated skill output evaluation target.",
+                "description": description,
                 "mode": "primary",
-                "permissions": _target_permissions(workspace, skill_id),
+                "permissions": permissions,
             }
         },
     }
