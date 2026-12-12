@@ -49,6 +49,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Model for the target agent, as provider/model[#variant].",
     )
     evaluate.add_argument(
+        "--grader-model",
+        metavar="MODEL",
+        help="Model for the grader agent; defaults to --model.",
+    )
+    evaluate.add_argument(
         "--standalone",
         action="store_true",
         help="Pass --standalone to opencode run to avoid a shared background service.",
@@ -84,6 +89,7 @@ def _run_evaluate(arguments: argparse.Namespace) -> int:
         report = evaluate_cases(
             suite,
             arguments.model,
+            grader_model=arguments.grader_model,
             standalone=arguments.standalone,
         )
     except EvaluationError as error:

@@ -84,10 +84,17 @@ class EvaluateTestCase(unittest.TestCase):
         self,
         responses: dict[str, dict[str, Any]] | None = None,
         default: dict[str, Any] | None = None,
+        graders: dict[str, dict[str, Any]] | None = None,
+        default_grader: dict[str, Any] | None = None,
     ) -> Path:
         self.fake_responses_path.write_text(
             json.dumps(
-                {"cases": responses or {}, "default": default or {}},
+                {
+                    "cases": responses or {},
+                    "default": default or {},
+                    "graders": graders or {},
+                    "default_grader": default_grader or {},
+                },
             ),
             encoding="utf-8",
         )
@@ -150,6 +157,38 @@ class EvaluateTestCase(unittest.TestCase):
     def stdin(self, identifier: str = "summarize-invoice") -> str:
         return (self.capture / f"{identifier}.stdin.txt").read_text(encoding="utf-8")
 
+    def calls(self) -> list[dict[str, Any]]:
+        path = self.capture / "calls.jsonl"
+        if not path.is_file():
+            return []
+        return [
+            json.loads(line)
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+
+    def calls_for(self, role: str) -> list[dict[str, Any]]:
+        return [call for call in self.calls() if call["role"] == role]
+
+    def grader_invocation(
+        self, identifier: str = "summarize-invoice"
+    ) -> dict[str, Any]:
+        return json.loads(
+            (self.capture / f"{identifier}.grader.json").read_text(encoding="utf-8")
+        )
+
+    def grader_stdin(self, identifier: str = "summarize-invoice") -> str:
+        return (self.capture / f"{identifier}.grader.stdin.txt").read_text(
+            encoding="utf-8"
+        )
+
+    def grade_template(self, identifier: str = "summarize-invoice") -> dict[str, Any]:
+        return json.loads(
+            (self.capture / f"{identifier}.grade-template.json").read_text(
+                encoding="utf-8"
+            )
+        )
+
 
 class EvaluateInvocationTest(EvaluateTestCase):
     def test_evaluate_help_documents_the_skill_directory_and_model(self) -> None:
@@ -159,6 +198,7 @@ class EvaluateInvocationTest(EvaluateTestCase):
         self.assertIn("usage: skill-evaluation evaluate", result.stdout)
         self.assertIn("skill-dir", result.stdout)
         self.assertIn("--model", result.stdout)
+        self.assertIn("--grader-model", result.stdout)
         self.assertIn("--standalone", result.stdout)
 
     def test_model_is_required(self) -> None:
@@ -205,7 +245,7 @@ class EvaluateInvocationTest(EvaluateTestCase):
         result = self.evaluate()
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("LOADED summarize-invoice", result.stdout)
+        self.assertIn("PASS summarize-invoice load=LOADED", result.stdout)
 
     def test_unusable_run_root_exits_2_without_launching_opencode(self) -> None:
         self.write_case()
@@ -542,6 +582,7 @@ class EvaluateLayoutTest(EvaluateTestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.invocation()["arguments"][-1], "--standalone")
+        self.assertEqual(self.grader_invocation()["arguments"][-1], "--standalone")
 
     def test_output_md_contains_the_final_assistant_message(self) -> None:
         self.write_case()
@@ -596,7 +637,7 @@ class EvaluateLoadTest(EvaluateTestCase):
         result = self.evaluate()
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("LOADED summarize-invoice", result.stdout)
+        self.assertIn("PASS summarize-invoice load=LOADED", result.stdout)
         self.assertIn(f"Run root: {self.run_directories()[0]}", result.stdout)
 
     def test_missing_target_skill_call_is_error(self) -> None:
@@ -695,7 +736,7 @@ class EvaluateLoadTest(EvaluateTestCase):
         result = self.evaluate()
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("LOADED summarize-invoice", result.stdout)
+        self.assertIn("PASS summarize-invoice load=LOADED", result.stdout)
 
     def test_run_level_error_after_completed_target_call_still_loads(self) -> None:
         self.write_case()
@@ -717,7 +758,7 @@ class EvaluateLoadTest(EvaluateTestCase):
         result = self.evaluate()
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("LOADED summarize-invoice", result.stdout)
+        self.assertIn("PASS summarize-invoice load=LOADED", result.stdout)
         self.assertIn("Diagnostic: evaluation failed", result.stdout)
 
     def test_run_level_error_event_is_error(self) -> None:
@@ -757,7 +798,7 @@ class EvaluateLoadTest(EvaluateTestCase):
         result = self.evaluate()
 
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn("LOADED summarize-invoice", result.stdout)
+        self.assertIn("PASS summarize-invoice load=LOADED", result.stdout)
         self.assertIn(
             "Note: OpenCode exited with 1 after the target skill call",
             result.stdout,
@@ -776,7 +817,380 @@ class EvaluateLoadTest(EvaluateTestCase):
         result = self.evaluate()
 
         self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn("LOADED first-case", result.stdout)
+        self.assertIn("PASS first-case load=LOADED", result.stdout)
         self.assertIn("ERROR second-case", result.stdout)
         self.assertEqual(len(self.case_directories()), 2)
         self.assertEqual(len(self.run_directories()), 1)
+
+
+class EvaluateGradeTest(EvaluateTestCase):
+    def test_successful_load_runs_one_grader_with_a_null_grade_template(self) -> None:
+        self.write_case(
+            assertions={
+                "output-states-total": "The output states the invoice total.",
+                "output-mentions-currency": "The output mentions a currency.",
+            }
+        )
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            default_grader={
+                "stdout": text_stdout("Graded.\n"),
+                "stderr": "grader noise\n",
+            },
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("PASS summarize-invoice load=LOADED", result.stdout)
+        self.assertEqual(len(self.calls_for("grader")), 1)
+        self.assertEqual(
+            self.grade_template(),
+            {"output-states-total": None, "output-mentions-currency": None},
+        )
+
+        invocation = self.grader_invocation()
+        self.assertEqual(
+            invocation["arguments"],
+            [
+                "run",
+                "--format",
+                "json",
+                "--agent",
+                invocation["agent"],
+                "--model",
+                "test/model",
+                "--archived",
+            ],
+        )
+        self.assertEqual(invocation["cwd"], str(self.case_directory()))
+        self.assertIn("grade.json", self.grader_stdin())
+        self.assertIn("assertion.json", self.grader_stdin())
+        self.assertIn("output.md", self.grader_stdin())
+        directory = self.case_directory()
+        self.assertEqual(
+            (directory / "grader-transcript.jsonl").read_text(encoding="utf-8"),
+            text_stdout("Graded.\n"),
+        )
+        self.assertEqual(
+            (directory / "grader-stderr.txt").read_text(encoding="utf-8"),
+            "grader noise\n",
+        )
+        self.assertEqual(
+            json.loads((directory / "grade.json").read_text(encoding="utf-8")),
+            {"output-states-total": True, "output-mentions-currency": True},
+        )
+
+    def test_grader_model_defaults_to_model_and_can_be_overridden(self) -> None:
+        self.write_case()
+        self.write_fake_responses(default=self.loaded_response())
+
+        default = self.evaluate()
+
+        self.assertEqual(default.returncode, 0, default.stdout)
+        self.assertEqual(self.grader_invocation()["arguments"][6], "test/model")
+        self.assertIn("Grader model: test/model", default.stdout)
+
+        override = self.evaluate("--grader-model", "test/grader")
+
+        self.assertEqual(override.returncode, 0, override.stdout)
+        self.assertEqual(self.grader_invocation()["arguments"][6], "test/grader")
+        self.assertIn("Model: test/model", override.stdout)
+        self.assertIn("Grader model: test/grader", override.stdout)
+
+    def test_each_case_gets_a_fresh_grader_agent(self) -> None:
+        self.write_case("first-case")
+        self.write_case("second-case", prompt="Second invoice.")
+        self.write_fake_responses(
+            responses={
+                "first-case": self.loaded_response(),
+                "second-case": self.loaded_response(),
+            }
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        graders = self.calls_for("grader")
+        self.assertEqual(len(graders), 2)
+        self.assertEqual(len({call["agent"] for call in graders}), 2)
+
+    def test_grader_config_scopes_reads_and_allows_only_the_grade_edit(self) -> None:
+        self.write_case()
+        self.write_fake_responses(default=self.loaded_response())
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        case = self.case_directory()
+        config = json.loads(
+            (case / ".opencode" / "opencode.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(len(config["agents"]), 1)
+        agent_name, definition = next(iter(config["agents"].items()))
+        self.assertTrue(agent_name.startswith("skill-evaluation-grader-"))
+        self.assertEqual(definition["mode"], "primary")
+        self.assertNotIn("model", definition)
+        self.assertNotIn("prompt", definition)
+        self.assertNotIn("steps", definition)
+
+        permissions = definition["permissions"]
+        self.assertEqual(
+            permissions[0],
+            {"action": "*", "resource": "*", "effect": "deny"},
+        )
+        allows = {
+            (rule["action"], rule["resource"])
+            for rule in permissions
+            if rule["effect"] == "allow"
+        }
+        self.assertEqual(
+            {action for action, _ in allows},
+            {"read", "glob", "grep", "edit"},
+        )
+        self.assertIn(("read", "*"), allows)
+        self.assertIn(("read", f"{case}/*"), allows)
+        self.assertIn(("edit", "grade.json"), allows)
+        self.assertIn(("edit", f"{case}/grade.json"), allows)
+
+        denies = {
+            (rule["action"], rule["resource"])
+            for rule in permissions
+            if rule["effect"] == "deny"
+        }
+        for path in (
+            "eval.json",
+            "transcript.jsonl",
+            "stderr.txt",
+            "../*",
+            ".opencode",
+            ".opencode/*",
+            "workspace/.opencode",
+            "workspace/.opencode/*",
+        ):
+            with self.subTest(path=path):
+                self.assertIn(("read", path), denies)
+                self.assertIn(("read", f"{case}/{path}"), denies)
+        for action in (
+            "external_directory",
+            "shell",
+            "webfetch",
+            "websearch",
+            "subagent",
+            "question",
+            "mcp",
+            "generate_image",
+            "execute",
+        ):
+            with self.subTest(action=action):
+                self.assertIn((action, "*"), denies)
+        self.assertNotIn(("skill", "my-skill"), allows)
+
+    def test_all_true_assertions_pass_and_exit_zero(self) -> None:
+        self.write_case(
+            assertions={
+                "output-states-total": "The output states the invoice total.",
+                "output-mentions-currency": "The output mentions a currency.",
+            }
+        )
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            default_grader={
+                "grade": {
+                    "output-states-total": True,
+                    "output-mentions-currency": True,
+                }
+            },
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("PASS summarize-invoice load=LOADED", result.stdout)
+        self.assertIn("Assertion output-states-total: true", result.stdout)
+        self.assertIn("Assertion output-mentions-currency: true", result.stdout)
+
+    def test_any_false_assertion_fails_and_exits_one(self) -> None:
+        self.write_case(
+            assertions={
+                "output-states-total": "The output states the invoice total.",
+                "output-mentions-currency": "The output mentions a currency.",
+            }
+        )
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            default_grader={
+                "grade": {
+                    "output-states-total": True,
+                    "output-mentions-currency": False,
+                }
+            },
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("FAIL summarize-invoice load=LOADED", result.stdout)
+        self.assertIn("Assertion output-states-total: true", result.stdout)
+        self.assertIn("Assertion output-mentions-currency: false", result.stdout)
+
+    def test_null_grade_is_error(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            default_grader={"grade": {"output-states-total": None}},
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice load=LOADED", result.stdout)
+        self.assertIn(
+            "Error: grade.json assertion 'output-states-total' must be a boolean",
+            result.stdout,
+        )
+        self.assertIn("Assertion output-states-total: ERROR", result.stdout)
+
+    def test_missing_grade_assertion_is_error(self) -> None:
+        self.write_case(
+            assertions={
+                "output-states-total": "The output states the invoice total.",
+                "output-mentions-currency": "The output mentions a currency.",
+            }
+        )
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            default_grader={"grade": {"output-states-total": True}},
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertIn(
+            "Error: grade.json is missing assertion(s): output-mentions-currency",
+            result.stdout,
+        )
+
+    def test_extra_grade_assertion_is_error(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            default_grader={
+                "grade": {"output-states-total": True, "invented-claim": True}
+            },
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertIn(
+            "Error: grade.json has unknown assertion(s): invented-claim",
+            result.stdout,
+        )
+
+    def test_non_boolean_grade_is_error(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            default_grader={"grade": {"output-states-total": 1}},
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertIn(
+            "Error: grade.json assertion 'output-states-total' must be a boolean",
+            result.stdout,
+        )
+
+    def test_malformed_grade_is_error(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            default_grader={"grade_text": "{ not json"},
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertIn("Error: grade.json is not valid JSON", result.stdout)
+
+    def test_missing_grade_file_is_error(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            default_grader={"delete_grade": True},
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertIn("Error: grade.json is missing", result.stdout)
+
+    def test_invalid_grade_is_not_retried(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            default_grader={"grade": {"output-states-total": None}},
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertEqual(len(self.calls_for("grader")), 1)
+
+    def test_target_load_error_skips_the_grader(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default={"stdout": text_stdout("No skill.\n"), "exit": 0}
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertEqual(self.calls_for("grader"), [])
+        self.assertFalse((self.case_directory() / "grade.json").exists())
+
+    def test_error_outranks_failure_in_the_exit_code(self) -> None:
+        self.write_case("first-case")
+        self.write_case("second-case", prompt="Second invoice.")
+        self.write_fake_responses(
+            responses={
+                "first-case": self.loaded_response(),
+                "second-case": self.loaded_response(),
+            },
+            graders={
+                "first-case": {"grade": {"output-states-total": False}},
+                "second-case": {"grade": {"output-states-total": None}},
+            },
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("FAIL first-case load=LOADED", result.stdout)
+        self.assertIn("ERROR second-case load=LOADED", result.stdout)
+
+    def test_report_lists_assertions_load_duration_models_version_and_run_root(
+        self,
+    ) -> None:
+        self.write_case()
+        self.write_fake_responses(default=self.loaded_response())
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertRegex(
+            result.stdout,
+            r"PASS summarize-invoice load=LOADED duration=\d+\.\d+s",
+        )
+        self.assertIn("Assertion output-states-total: true", result.stdout)
+        self.assertIn("Model: test/model", result.stdout)
+        self.assertIn("Grader model: test/model", result.stdout)
+        self.assertIn("OpenCode version: fake-opencode 9.9.9", result.stdout)
+        self.assertIn(f"Run root: {self.run_directories()[0]}", result.stdout)

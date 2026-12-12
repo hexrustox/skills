@@ -19,6 +19,10 @@ from pathlib import Path
 
 
 arguments = sys.argv[1:]
+if arguments == ["--version"]:
+    sys.stdout.write(os.environ.get("FAKE_OPENCODE_VERSION", "fake-opencode 9.9.9"))
+    raise SystemExit(0)
+
 marker = os.environ.get("FAKE_OPENCODE_MARKER")
 if marker:
     Path(marker).touch()
@@ -27,11 +31,27 @@ cwd = Path.cwd()
 prompt = sys.stdin.read()
 capture = Path(os.environ.get("FAKE_OPENCODE_CAPTURE_DIR", cwd))
 capture.mkdir(parents=True, exist_ok=True)
+
+agent = ""
+if "--agent" in arguments:
+    index = arguments.index("--agent")
+    if index + 1 < len(arguments):
+        agent = arguments[index + 1]
+if agent.startswith("skill-evaluation-grader-"):
+    role = "grader"
+elif agent.startswith("skill-evaluation-target-"):
+    role = "target"
+else:
+    role = "other"
+
 case_id = cwd.parent.name if cwd.name == "workspace" else cwd.name
-(capture / f"{case_id}.json").write_text(
+suffix = "" if role == "target" else f".{role}"
+(capture / f"{case_id}{suffix}.json").write_text(
     json.dumps(
         {
             "arguments": arguments,
+            "agent": agent,
+            "role": role,
             "cwd": str(cwd),
             "pwd": os.environ.get("PWD"),
             "pid": os.getpid(),
@@ -39,13 +59,46 @@ case_id = cwd.parent.name if cwd.name == "workspace" else cwd.name
     ),
     encoding="utf-8",
 )
-(capture / f"{case_id}.stdin.txt").write_text(prompt, encoding="utf-8")
+(capture / f"{case_id}{suffix}.stdin.txt").write_text(prompt, encoding="utf-8")
+with (capture / "calls.jsonl").open("a", encoding="utf-8") as log:
+    log.write(
+        json.dumps(
+            {
+                "role": role,
+                "case_id": case_id,
+                "agent": agent,
+                "arguments": arguments,
+                "cwd": str(cwd),
+            }
+        )
+        + "\\n"
+    )
 
 spec = {}
 spec_path = os.environ.get("FAKE_OPENCODE_SPEC")
 if spec_path:
     spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
-response = spec.get("cases", {}).get(case_id, spec.get("default", {}))
+if role == "grader":
+    response = spec.get("graders", {}).get(case_id, spec.get("default_grader", {}))
+    grade_path = cwd / "grade.json"
+    if grade_path.is_file():
+        (capture / f"{case_id}.grade-template.json").write_text(
+            grade_path.read_text(encoding="utf-8"), encoding="utf-8"
+        )
+    if response.get("delete_grade"):
+        grade_path.unlink()
+    elif "grade_text" in response:
+        grade_path.write_text(response["grade_text"], encoding="utf-8")
+    elif "grade" in response:
+        grade_path.write_text(json.dumps(response["grade"]), encoding="utf-8")
+    elif grade_path.is_file():
+        template = json.loads(grade_path.read_text(encoding="utf-8"))
+        if isinstance(template, dict):
+            grade_path.write_text(
+                json.dumps({key: True for key in template}), encoding="utf-8"
+            )
+else:
+    response = spec.get("cases", {}).get(case_id, spec.get("default", {}))
 sys.stdout.write(response.get("stdout", ""))
 sys.stderr.write(response.get("stderr", ""))
 sys.stdout.flush()

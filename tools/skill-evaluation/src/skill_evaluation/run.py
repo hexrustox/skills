@@ -1,13 +1,23 @@
-"""Run one skill's evaluation cases and report skill loading."""
+"""Run one skill's evaluation cases, grade assertions, and report results."""
 
 from __future__ import annotations
 
 import os
 import tempfile
+import time
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
+from skill_evaluation.grader import (
+    GRADE_NAME,
+    GRADER_STDERR_NAME,
+    GRADER_TRANSCRIPT_NAME,
+    GradeError,
+    prepare_grader,
+    read_grade,
+    run_grader,
+)
 from skill_evaluation.suite import EvalCase, EvalSuite
 from skill_evaluation.target import (
     OUTPUT_NAME,
@@ -17,13 +27,26 @@ from skill_evaluation.target import (
     EvaluationError,
     combined_prompt,
     prepare_case,
-    run_target,
+    read_opencode_version,
+    run_agent,
 )
-from skill_evaluation.transcript import extract_final_output, interpret_transcript
+from skill_evaluation.transcript import (
+    LoadResult,
+    extract_final_output,
+    interpret_transcript,
+)
 
 RUN_ROOT = Path("/tmp") / "skill-evaluation"
 RUN_ROOT_ENV = "SKILL_EVALUATION_RUN_ROOT"
 RUN_PREFIX = "run-"
+
+
+class ResultState(StrEnum):
+    """The user-visible outcome of one case."""
+
+    PASS = "PASS"
+    FAIL = "FAIL"
+    ERROR = "ERROR"
 
 
 class LoadState(StrEnum):
@@ -34,11 +57,22 @@ class LoadState(StrEnum):
 
 
 @dataclass(frozen=True)
+class AssertionResult:
+    """One assertion's graded value, or None when it was not graded."""
+
+    name: str
+    value: bool | None
+
+
+@dataclass(frozen=True)
 class CaseResult:
-    """One case's load status."""
+    """One case's state, load status, and assertion results."""
 
     case_id: str
-    state: LoadState
+    state: ResultState
+    load: LoadState
+    duration: float
+    assertions: tuple[AssertionResult, ...]
     note: str | None = None
     error: str | None = None
     diagnostics: tuple[str, ...] = ()
@@ -48,13 +82,32 @@ class CaseResult:
 class EvaluationReport:
     """The complete outcome of one evaluation invocation."""
 
+    skill_id: str
     run_root: Path
+    model: str
+    grader_model: str
+    opencode_version: str
     results: tuple[CaseResult, ...]
 
     @property
+    def passed(self) -> int:
+        return sum(result.state is ResultState.PASS for result in self.results)
+
+    @property
+    def failed(self) -> int:
+        return sum(result.state is ResultState.FAIL for result in self.results)
+
+    @property
+    def errored(self) -> int:
+        return sum(result.state is ResultState.ERROR for result in self.results)
+
+    @property
     def exit_code(self) -> int:
-        errored = any(result.state is LoadState.ERROR for result in self.results)
-        return 2 if errored else 0
+        if self.errored:
+            return 2
+        if self.failed:
+            return 1
+        return 0
 
 
 def create_run_root() -> Path:
@@ -73,14 +126,32 @@ def evaluate_cases(
     suite: EvalSuite,
     model: str,
     *,
+    grader_model: str | None = None,
     standalone: bool = False,
 ) -> EvaluationReport:
-    """Run every case in a fresh workspace and collect the load results."""
+    """Run every case, grade it in a fresh session, and collect the results."""
+    resolved_grader_model = grader_model if grader_model is not None else model
+    opencode_version = read_opencode_version()
     run_root = create_run_root()
     results = tuple(
-        _evaluate_case(suite, case, run_root, model, standalone) for case in suite.cases
+        _evaluate_case(
+            suite,
+            case,
+            run_root,
+            model,
+            resolved_grader_model,
+            standalone,
+        )
+        for case in suite.cases
     )
-    return EvaluationReport(run_root=run_root, results=results)
+    return EvaluationReport(
+        skill_id=suite.skill_id,
+        run_root=run_root,
+        model=model,
+        grader_model=resolved_grader_model,
+        opencode_version=opencode_version,
+        results=results,
+    )
 
 
 def _evaluate_case(
@@ -88,17 +159,19 @@ def _evaluate_case(
     case: EvalCase,
     run_root: Path,
     model: str,
+    grader_model: str,
     standalone: bool,
 ) -> CaseResult:
+    started = time.monotonic()
     directory = run_root / case.identifier
     try:
         agent_name = prepare_case(suite, case, directory)
     except (EvaluationError, OSError) as error:
-        return _error_result(case, str(error))
+        return _error_result(case, started, str(error))
 
     workspace = directory / WORKSPACE
     try:
-        run = run_target(
+        run = run_agent(
             workspace,
             agent_name,
             model,
@@ -111,36 +184,139 @@ def _evaluate_case(
             extract_final_output(run.stdout), encoding="utf-8"
         )
     except (EvaluationError, OSError) as error:
-        return _error_result(case, str(error))
+        return _error_result(case, started, str(error))
 
     load = interpret_transcript(run.stdout, run.returncode, suite.skill_id)
+    if not load.loaded:
+        return CaseResult(
+            case_id=case.identifier,
+            state=ResultState.ERROR,
+            load=LoadState.ERROR,
+            duration=time.monotonic() - started,
+            assertions=_ungraded(case),
+            note=load.note,
+            error=load.error,
+            diagnostics=load.diagnostics,
+        )
+
+    try:
+        grader_agent = prepare_grader(case, directory, run_root)
+    except (EvaluationError, OSError) as error:
+        return _loaded_error_result(case, started, load, str(error))
+
+    try:
+        grader_run = run_grader(
+            directory,
+            grader_agent,
+            grader_model,
+            standalone=standalone,
+        )
+        (directory / GRADER_TRANSCRIPT_NAME).write_text(
+            grader_run.stdout, encoding="utf-8"
+        )
+        (directory / GRADER_STDERR_NAME).write_text(grader_run.stderr, encoding="utf-8")
+    except (EvaluationError, OSError) as error:
+        return _loaded_error_result(case, started, load, str(error))
+
+    try:
+        values = read_grade(directory / GRADE_NAME, case.assertions)
+    except GradeError as error:
+        return _loaded_error_result(case, started, load, str(error))
+
+    assertions = tuple(
+        AssertionResult(name=assertion.name, value=values[assertion.name])
+        for assertion in case.assertions
+    )
+    state = (
+        ResultState.PASS
+        if all(assertion.value for assertion in assertions)
+        else ResultState.FAIL
+    )
     return CaseResult(
         case_id=case.identifier,
-        state=LoadState.LOADED if load.loaded else LoadState.ERROR,
+        state=state,
+        load=LoadState.LOADED,
+        duration=time.monotonic() - started,
+        assertions=assertions,
         note=load.note,
-        error=load.error,
         diagnostics=load.diagnostics,
     )
 
 
-def _error_result(case: EvalCase, error: str) -> CaseResult:
+def _ungraded(case: EvalCase) -> tuple[AssertionResult, ...]:
+    return tuple(
+        AssertionResult(name=assertion.name, value=None)
+        for assertion in case.assertions
+    )
+
+
+def _error_result(case: EvalCase, started: float, error: str) -> CaseResult:
     return CaseResult(
         case_id=case.identifier,
-        state=LoadState.ERROR,
+        state=ResultState.ERROR,
+        load=LoadState.ERROR,
+        duration=time.monotonic() - started,
+        assertions=_ungraded(case),
         error=error,
     )
 
 
+def _loaded_error_result(
+    case: EvalCase,
+    started: float,
+    load: LoadResult,
+    error: str,
+) -> CaseResult:
+    return CaseResult(
+        case_id=case.identifier,
+        state=ResultState.ERROR,
+        load=LoadState.LOADED,
+        duration=time.monotonic() - started,
+        assertions=_ungraded(case),
+        note=load.note,
+        error=error,
+        diagnostics=load.diagnostics,
+    )
+
+
 def format_report(report: EvaluationReport) -> str:
-    """Render the per-case load status and run root."""
+    """Render the per-case results and run metadata."""
     lines: list[str] = []
     for result in report.results:
-        lines.append(f"{result.state} {result.case_id}")
+        lines.append(
+            f"{result.state} {result.case_id} load={result.load} "
+            f"duration={result.duration:.2f}s"
+        )
         if result.note:
             lines.append(f"  Note: {result.note}")
         if result.error:
             lines.append(f"  Error: {result.error}")
         for diagnostic in result.diagnostics:
             lines.append(f"  Diagnostic: {diagnostic}")
-    lines.extend(["", f"Run root: {report.run_root}"])
+        for assertion in result.assertions:
+            lines.append(
+                f"  Assertion {assertion.name}: {_format_value(assertion.value)}"
+            )
+
+    lines.extend(
+        [
+            "",
+            "Summary:",
+            f"  Passed: {report.passed}",
+            f"  Failed: {report.failed}",
+            f"  Error: {report.errored}",
+            f"  Cases: {len(report.results)}",
+            f"  Skill: {report.skill_id}",
+            f"  Model: {report.model}",
+            f"  Grader model: {report.grader_model}",
+            f"  OpenCode version: {report.opencode_version}",
+            f"  Run root: {report.run_root}",
+        ]
+    )
     return "\n".join(lines)
+
+
+def _format_value(value: bool | None) -> str:
+    if value is None:
+        return "ERROR"
+    return "true" if value else "false"

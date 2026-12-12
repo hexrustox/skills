@@ -1,4 +1,4 @@
-"""Prepare an isolated target workspace and run the target agent."""
+"""Prepare an isolated target workspace and run an OpenCode agent."""
 
 from __future__ import annotations
 
@@ -56,8 +56,8 @@ class EvaluationError(Exception):
 
 
 @dataclass(frozen=True)
-class TargetRun:
-    """The captured outcome of one target process."""
+class AgentRun:
+    """The captured outcome of one OpenCode process."""
 
     returncode: int
     stdout: str
@@ -86,15 +86,15 @@ def prepare_case(suite: EvalSuite, case: EvalCase, directory: Path) -> str:
     return agent_name
 
 
-def run_target(
-    workspace: Path,
+def run_agent(
+    directory: Path,
     agent_name: str,
     model: str,
     prompt: str,
     *,
     standalone: bool,
-) -> TargetRun:
-    """Run OpenCode once in the case workspace and capture its streams."""
+) -> AgentRun:
+    """Run OpenCode once in a directory and capture its streams."""
     command = [
         "opencode",
         "run",
@@ -111,8 +111,8 @@ def run_target(
     try:
         process = subprocess.Popen(
             command,
-            cwd=workspace,
-            env={**os.environ, "PWD": str(workspace)},
+            cwd=directory,
+            env={**os.environ, "PWD": str(directory)},
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -123,11 +123,36 @@ def run_target(
         )
     except OSError as error:
         raise EvaluationError(
-            f"could not run OpenCode in {workspace}: {error}"
+            f"could not run OpenCode in {directory}: {error}"
         ) from error
 
     stdout, stderr = process.communicate(input=prompt)
-    return TargetRun(returncode=process.returncode, stdout=stdout, stderr=stderr)
+    return AgentRun(returncode=process.returncode, stdout=stdout, stderr=stderr)
+
+
+def read_opencode_version() -> str:
+    """Return the installed OpenCode version or reject the environment."""
+    try:
+        completed = subprocess.run(
+            ["opencode", "--version"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+    except OSError as error:
+        raise EvaluationError(f"could not run OpenCode: {error}") from error
+
+    version = completed.stdout.strip() or completed.stderr.strip()
+    if completed.returncode != 0:
+        detail = f": {version}" if version else ""
+        raise EvaluationError(
+            f"opencode --version exited with {completed.returncode}{detail}"
+        )
+    if not version:
+        raise EvaluationError("opencode --version printed nothing")
+    return version
 
 
 def combined_prompt(skill_id: str, prompt: str) -> str:
