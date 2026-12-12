@@ -140,32 +140,15 @@ class EvaluateTestCase(unittest.TestCase):
         self,
         *arguments: str | Path,
         timeout: float | None = None,
+        keep: bool = True,
     ) -> subprocess.CompletedProcess[str]:
-        """Run evaluate with --keep so tests can inspect the run artifacts."""
-        return self.run_cli(
-            "evaluate",
-            self.skill,
-            "--model",
-            "test/model",
-            "--keep",
-            *arguments,
-            timeout=timeout,
+        """Run evaluate, keeping artifacts by default for inspection."""
+        options = (
+            (self.skill, "--model", "test/model", "--keep", *arguments)
+            if keep
+            else (self.skill, "--model", "test/model", *arguments)
         )
-
-    def evaluate_clean(
-        self,
-        *arguments: str | Path,
-        timeout: float | None = None,
-    ) -> subprocess.CompletedProcess[str]:
-        """Run evaluate with the default keep-or-delete behavior."""
-        return self.run_cli(
-            "evaluate",
-            self.skill,
-            "--model",
-            "test/model",
-            *arguments,
-            timeout=timeout,
-        )
+        return self.run_cli("evaluate", *options, timeout=timeout)
 
     def run_directories(self) -> list[Path]:
         return sorted(path for path in self.tmp.iterdir() if path.is_dir())
@@ -1812,7 +1795,7 @@ class EvaluateCleanupTest(EvaluateTestCase):
             feedback={"feedback_text": feedback_text},
         )
 
-        result = self.evaluate_clean()
+        result = self.evaluate(keep=False)
 
         self.assertEqual(result.returncode, 0, result.stdout)
         run_root = self.run_root_from(result.stdout, "deleted")
@@ -1840,7 +1823,7 @@ class EvaluateCleanupTest(EvaluateTestCase):
             default_grader={"grade": {"output-states-total": False}},
         )
 
-        result = self.evaluate_clean()
+        result = self.evaluate(keep=False)
 
         self.assertEqual(result.returncode, 1, result.stdout)
         run_root = self.run_root_from(result.stdout, "kept")
@@ -1853,7 +1836,7 @@ class EvaluateCleanupTest(EvaluateTestCase):
             default={"stdout": text_stdout("No skill.\n"), "exit": 0}
         )
 
-        result = self.evaluate_clean()
+        result = self.evaluate(keep=False)
 
         self.assertEqual(result.returncode, 2, result.stdout)
         run_root = self.run_root_from(result.stdout, "kept")
@@ -1867,7 +1850,7 @@ class EvaluateCleanupTest(EvaluateTestCase):
             default_grader={"grade": {"output-states-total": None}},
         )
 
-        result = self.evaluate_clean()
+        result = self.evaluate(keep=False)
 
         self.assertEqual(result.returncode, 2, result.stdout)
         run_root = self.run_root_from(result.stdout, "kept")
@@ -1880,7 +1863,7 @@ class EvaluateCleanupTest(EvaluateTestCase):
             feedback={"stderr": "feedback exploded\n", "exit": 1},
         )
 
-        result = self.evaluate_clean()
+        result = self.evaluate(keep=False)
 
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
@@ -1901,7 +1884,7 @@ class EvaluateCleanupTest(EvaluateTestCase):
             },
         )
 
-        result = self.evaluate_clean()
+        result = self.evaluate(keep=False)
 
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("FAIL first-case", result.stdout)
@@ -1917,7 +1900,7 @@ class EvaluateCleanupTest(EvaluateTestCase):
             feedback={"feedback_text": feedback_text},
         )
 
-        result = self.evaluate_clean()
+        result = self.evaluate(keep=False)
 
         self.assertEqual(result.returncode, 0, result.stdout)
         case_index = result.stdout.index("PASS summarize-invoice")
@@ -1928,6 +1911,27 @@ class EvaluateCleanupTest(EvaluateTestCase):
         self.assertLess(feedback_index, summary_index)
         self.assertLess(summary_index, run_root_index)
 
+    def test_cleanup_failure_reports_the_run_root_as_kept(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            feedback={
+                "feedback_text": DEFAULT_FEEDBACK_TEXT,
+                "replace_cwd_with_symlink": True,
+            },
+        )
+
+        result = self.evaluate(keep=False)
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        run_root = self.run_root_from(result.stdout, "kept")
+        self.assertTrue(run_root.is_symlink(), "cleanup-failure setup did not run")
+        self.assertTrue(run_root.is_dir(), "failed cleanup removed the run root")
+        self.assertIn(
+            f"warning: could not delete the run root {run_root}",
+            result.stderr,
+        )
+
     def test_clean_run_removes_the_entire_run_root_and_its_empty_directories(
         self,
     ) -> None:
@@ -1935,7 +1939,7 @@ class EvaluateCleanupTest(EvaluateTestCase):
         self.write_fixture(case, "input.txt")
         self.write_fake_responses(default=self.loaded_response())
 
-        result = self.evaluate_clean()
+        result = self.evaluate(keep=False)
 
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertEqual(list(self.tmp.iterdir()), [])
@@ -1944,7 +1948,7 @@ class EvaluateCleanupTest(EvaluateTestCase):
     def test_repeats_option_is_rejected(self) -> None:
         self.write_case()
 
-        result = self.evaluate_clean("--repeats", "2")
+        result = self.evaluate("--repeats", "2", keep=False)
 
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("unrecognized arguments", result.stderr)

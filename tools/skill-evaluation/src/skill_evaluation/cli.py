@@ -13,6 +13,7 @@ from skill_evaluation.run import (
     cleanup_run_root,
     evaluate_cases,
     format_report,
+    format_run_root,
 )
 from skill_evaluation.suite import SuiteError, load_suite
 
@@ -138,6 +139,12 @@ def _run_evaluate(arguments: argparse.Namespace) -> int:
     cleanup_error = cleanup_run_root(report)
     if cleanup_error is not None:
         print(f"warning: {cleanup_error}", file=sys.stderr)
+    print(
+        format_run_root(
+            report,
+            deleted=not report.run_root_kept and cleanup_error is None,
+        )
+    )
     return report.exit_code
 
 

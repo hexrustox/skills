@@ -389,7 +389,11 @@ def _error_result(
 
 
 def format_report(report: EvaluationReport) -> str:
-    """Render the per-case results and run metadata."""
+    """Render the per-case results, feedback, and run metadata.
+
+    The run-root disposition is left to ``format_run_root`` so the CLI can
+    report the outcome after attempting cleanup.
+    """
     lines: list[str] = []
     for result in report.results:
         lines.append(
@@ -408,7 +412,6 @@ def format_report(report: EvaluationReport) -> str:
             )
 
     lines.extend(_format_feedback(report.feedback))
-    disposition = "kept" if report.run_root_kept else "deleted"
     lines.extend(
         [
             "",
@@ -423,10 +426,15 @@ def format_report(report: EvaluationReport) -> str:
             f"  Feedback model: {report.feedback_model}",
             f"  OpenCode version: {report.opencode_version}",
             f"  Total duration: {report.duration:.2f}s",
-            f"  Run root: {report.run_root} ({disposition})",
         ]
     )
     return "\n".join(lines)
+
+
+def format_run_root(report: EvaluationReport, *, deleted: bool) -> str:
+    """Render the run-root path and its actual disposition after cleanup."""
+    disposition = "deleted" if deleted else "kept"
+    return f"  Run root: {report.run_root} ({disposition})"
 
 
 def _format_feedback(feedback: FeedbackReport) -> list[str]:

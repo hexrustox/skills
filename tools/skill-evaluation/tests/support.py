@@ -198,6 +198,10 @@ for name, content in response.get("write_files", {}).items():
     path = cwd / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
+if response.get("replace_cwd_with_symlink"):
+    moved = cwd.with_name(f"{cwd.name}-moved")
+    os.rename(cwd, moved)
+    os.symlink(moved, cwd)
 sys.stdout.write(response.get("stdout", ""))
 sys.stderr.write(response.get("stderr", ""))
 sys.stdout.flush()
