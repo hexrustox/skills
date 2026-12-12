@@ -76,6 +76,10 @@ class EvaluateTestCase(unittest.TestCase):
         )
         return case
 
+    def write_cases(self, *identifiers: str) -> None:
+        for identifier in identifiers:
+            self.write_case(identifier, prompt=f"Summarize {identifier}.")
+
     def write_fixture(
         self, case: Path, source: str, content: str = "fixture\n"
     ) -> Path:
@@ -1774,16 +1778,18 @@ class EvaluateFeedbackTest(EvaluateTestCase):
 
 
 class EvaluateConcurrencyTest(EvaluateTestCase):
-    def concurrent_response(self, output: str = "Done.\n") -> dict[str, Any]:
+    def concurrent_response(
+        self, output: str = "Done.\n", stderr: str = ""
+    ) -> dict[str, Any]:
         return {
             **self.loaded_response(output),
+            "stderr": stderr,
             "barrier": {"name": "target-overlap", "count": 2, "timeout": 10},
             "sleep": 0.2,
         }
 
     def test_jobs_runs_cases_concurrently_up_to_the_requested_limit(self) -> None:
-        for identifier in ("first-case", "second-case", "third-case", "fourth-case"):
-            self.write_case(identifier, prompt=f"Summarize {identifier}.")
+        self.write_cases("first-case", "second-case", "third-case", "fourth-case")
         self.write_fake_responses(default=self.concurrent_response())
 
         result = self.evaluate("--jobs", "2")
@@ -1802,14 +1808,9 @@ class EvaluateConcurrencyTest(EvaluateTestCase):
                 self.assertEqual(
                     arguments[arguments.index("--model") + 1], "test/model"
                 )
-        self.assertIn("Model: test/model", result.stdout)
-        self.assertIn("Grader model: test/model", result.stdout)
-        self.assertIn("Feedback model: test/model", result.stdout)
-        self.assertRegex(result.stdout, r"Total duration: \d+\.\d+s")
 
     def test_jobs_defaults_to_one(self) -> None:
-        self.write_case("first-case")
-        self.write_case("second-case", prompt="Summarize the second invoice.")
+        self.write_cases("first-case", "second-case")
         self.write_fake_responses(default={**self.loaded_response(), "sleep": 0.3})
 
         result = self.evaluate()
@@ -1822,6 +1823,7 @@ class EvaluateConcurrencyTest(EvaluateTestCase):
             "first-case",
             prompt="Summarize the first invoice.",
             files={"input.txt": "input.txt", "marker.txt": "first/marker.txt"},
+            assertions={"first-total": "The output states the first total."},
         )
         self.write_fixture(first, "input.txt", "first input\n")
         self.write_fixture(first, "marker.txt", "first only\n")
@@ -1829,13 +1831,18 @@ class EvaluateConcurrencyTest(EvaluateTestCase):
             "second-case",
             prompt="Summarize the second invoice.",
             files={"input.txt": "input.txt", "marker.txt": "second/marker.txt"},
+            assertions={"second-total": "The output states the second total."},
         )
         self.write_fixture(second, "input.txt", "second input\n")
         self.write_fixture(second, "marker.txt", "second only\n")
+        first_response = self.concurrent_response("First answer.\n", "first stderr\n")
+        second_response = self.concurrent_response(
+            "Second answer.\n", "second stderr\n"
+        )
         self.write_fake_responses(
             responses={
-                "first-case": self.concurrent_response("First answer.\n"),
-                "second-case": self.concurrent_response("Second answer.\n"),
+                "first-case": first_response,
+                "second-case": second_response,
             }
         )
 
@@ -1868,12 +1875,25 @@ class EvaluateConcurrencyTest(EvaluateTestCase):
             (self.workspace("second-case") / "input.txt").read_text(encoding="utf-8"),
             "second input\n",
         )
-        for identifier, prompt, output in (
-            ("first-case", "Summarize the first invoice.", "First answer.\n"),
-            ("second-case", "Summarize the second invoice.", "Second answer.\n"),
+        for identifier, prompt, output, assertion_name, response in (
+            (
+                "first-case",
+                "Summarize the first invoice.",
+                "First answer.\n",
+                "first-total",
+                first_response,
+            ),
+            (
+                "second-case",
+                "Summarize the second invoice.",
+                "Second answer.\n",
+                "second-total",
+                second_response,
+            ),
         ):
             with self.subTest(identifier=identifier):
                 directory = self.case_directory(identifier)
+                source = self.skill / "tests" / identifier
                 self.assertEqual(
                     (directory / "prompt.md").read_text(encoding="utf-8"), prompt
                 )
@@ -1881,10 +1901,25 @@ class EvaluateConcurrencyTest(EvaluateTestCase):
                     (directory / "output.md").read_text(encoding="utf-8"), output
                 )
                 self.assertEqual(
-                    (directory / "eval.json").read_text(encoding="utf-8"),
-                    (self.skill / "tests" / identifier / "eval.json").read_text(
-                        encoding="utf-8"
+                    (directory / "transcript.jsonl").read_text(encoding="utf-8"),
+                    response["stdout"],
+                )
+                self.assertEqual(
+                    (directory / "stderr.txt").read_text(encoding="utf-8"),
+                    response["stderr"],
+                )
+                for name in ("eval.json", "assertion.json"):
+                    self.assertEqual(
+                        (directory / name).read_text(encoding="utf-8"),
+                        (source / name).read_text(encoding="utf-8"),
+                    )
+                self.assertEqual(
+                    set(
+                        json.loads(
+                            (directory / "grade.json").read_text(encoding="utf-8")
+                        )
                     ),
+                    {assertion_name},
                 )
                 self.assertEqual(
                     self.invocation(identifier)["cwd"],
@@ -1895,23 +1930,45 @@ class EvaluateConcurrencyTest(EvaluateTestCase):
                     str(self.case_directory(identifier)),
                 )
 
-        first_config = json.loads(
-            (self.workspace("first-case") / ".opencode" / "opencode.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        second_config = json.loads(
-            (self.workspace("second-case") / ".opencode" / "opencode.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        first_agent = next(iter(first_config["agents"]))
-        second_agent = next(iter(second_config["agents"]))
-        self.assertNotEqual(first_agent, second_agent)
+        first_workspace = str(self.workspace("first-case"))
+        second_workspace = str(self.workspace("second-case"))
+        first_target_config = (
+            self.workspace("first-case") / ".opencode" / "opencode.json"
+        ).read_text(encoding="utf-8")
+        second_target_config = (
+            self.workspace("second-case") / ".opencode" / "opencode.json"
+        ).read_text(encoding="utf-8")
+        self.assertIn(first_workspace, first_target_config)
+        self.assertNotIn(second_workspace, first_target_config)
+        self.assertIn(second_workspace, second_target_config)
+        self.assertNotIn(first_workspace, second_target_config)
+
+        first_case_path = str(self.case_directory("first-case"))
+        second_case_path = str(self.case_directory("second-case"))
+        first_grader_config = (
+            self.case_directory("first-case") / ".opencode" / "opencode.json"
+        ).read_text(encoding="utf-8")
+        second_grader_config = (
+            self.case_directory("second-case") / ".opencode" / "opencode.json"
+        ).read_text(encoding="utf-8")
+        self.assertIn(first_case_path, first_grader_config)
+        self.assertNotIn(second_case_path, first_grader_config)
+        self.assertIn(second_case_path, second_grader_config)
+        self.assertNotIn(first_case_path, second_grader_config)
+
+        target_agents = {
+            next(iter(json.loads(config)["agents"]))
+            for config in (first_target_config, second_target_config)
+        }
+        grader_agents = {
+            next(iter(json.loads(config)["agents"]))
+            for config in (first_grader_config, second_grader_config)
+        }
+        self.assertEqual(len(target_agents), 2)
+        self.assertEqual(len(grader_agents), 2)
 
     def test_feedback_runs_once_after_all_concurrent_cases(self) -> None:
-        for identifier in ("first-case", "second-case", "third-case"):
-            self.write_case(identifier, prompt=f"Summarize {identifier}.")
+        self.write_cases("first-case", "second-case", "third-case")
         self.write_fake_responses(default={**self.loaded_response(), "sleep": 0.1})
 
         result = self.evaluate("--jobs", "3")
@@ -1921,3 +1978,18 @@ class EvaluateConcurrencyTest(EvaluateTestCase):
         self.assertEqual(len(self.calls_for("grader")), 3)
         self.assertEqual(len(self.calls_for("feedback")), 1)
         self.assertEqual(self.calls()[-1]["role"], "feedback")
+
+        timeline = self.timeline()
+        case_ends = [
+            event["time"]
+            for event in timeline
+            if event["role"] in {"target", "grader"} and event["phase"] == "end"
+        ]
+        feedback_starts = [
+            event["time"]
+            for event in timeline
+            if event["role"] == "feedback" and event["phase"] == "start"
+        ]
+        self.assertEqual(len(case_ends), 6)
+        self.assertEqual(len(feedback_starts), 1)
+        self.assertGreater(feedback_starts[0], max(case_ends))

@@ -201,6 +201,7 @@ def _run_cases(
         )
 
     if jobs == 1:
+        # Keep the default path in-process so one job has no pool overhead.
         return tuple(run_one(case) for case in suite.cases)
     with ThreadPoolExecutor(
         max_workers=jobs, thread_name_prefix="skill-evaluation"
