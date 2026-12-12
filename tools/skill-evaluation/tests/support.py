@@ -74,6 +74,28 @@ else:
     role = "grader"
     case_id = cwd.name
     suffix = ".grader"
+
+timeline_path = os.environ.get("FAKE_OPENCODE_TIMELINE")
+
+
+def log_timeline(phase):
+    if timeline_path:
+        with open(timeline_path, "a", encoding="utf-8") as timeline:
+            timeline.write(
+                json.dumps(
+                    {
+                        "phase": phase,
+                        "pid": os.getpid(),
+                        "role": role,
+                        "case_id": case_id,
+                        "time": time.time(),
+                    }
+                )
+                + "\\n"
+            )
+
+
+log_timeline("start")
 (capture / f"{case_id}{suffix}.json").write_text(
     json.dumps(
         {
@@ -112,6 +134,21 @@ elif role == "feedback":
     response = spec.get("feedback", spec.get("default_feedback", {}))
 else:
     response = spec.get("cases", {}).get(case_id, spec.get("default", {}))
+
+
+barrier = response.get("barrier")
+if barrier:
+    barrier_directory = capture / "barriers" / barrier["name"]
+    barrier_directory.mkdir(parents=True, exist_ok=True)
+    (barrier_directory / f"{role}-{case_id}-{os.getpid()}").touch()
+    deadline = time.monotonic() + float(barrier.get("timeout", 10))
+    while len(list(barrier_directory.iterdir())) < int(barrier["count"]):
+        if time.monotonic() >= deadline:
+            sys.stderr.write(f"barrier {barrier['name']} timed out\\n")
+            sys.stderr.flush()
+            log_timeline("end")
+            raise SystemExit(97)
+        time.sleep(0.02)
 
 
 sigterm_marker = capture / f"{case_id}{suffix}.sigterm.txt"
@@ -165,6 +202,7 @@ sys.stdout.write(response.get("stdout", ""))
 sys.stderr.write(response.get("stderr", ""))
 sys.stdout.flush()
 sys.stderr.flush()
+log_timeline("end")
 raise SystemExit(response.get("exit", 0))
 """
 
@@ -225,6 +263,18 @@ def text_stdout(
         },
     }
     return json.dumps(event) + "\n"
+
+
+def max_concurrency(events: list[dict[str, Any]]) -> int:
+    """Return the peak number of overlapping start and end events."""
+    points = sorted(
+        (event["time"], 1 if event["phase"] == "start" else -1) for event in events
+    )
+    current = peak = 0
+    for _, delta in points:
+        current += delta
+        peak = max(peak, current)
+    return peak
 
 
 def run_cli(

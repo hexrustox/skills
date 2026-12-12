@@ -75,6 +75,13 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     evaluate.add_argument(
+        "--jobs",
+        type=_positive_integer,
+        default=1,
+        metavar="N",
+        help="Maximum cases to run concurrently; default 1.",
+    )
+    evaluate.add_argument(
         "--standalone",
         action="store_true",
         help="Pass --standalone to opencode run to avoid a shared background service.",
@@ -113,6 +120,7 @@ def _run_evaluate(arguments: argparse.Namespace) -> int:
             grader_model=arguments.grader_model,
             feedback_model=arguments.feedback_model,
             timeout=arguments.timeout,
+            jobs=arguments.jobs,
             standalone=arguments.standalone,
         )
     except EvaluationError as error:
@@ -133,3 +141,15 @@ def _positive_seconds(value: str) -> float:
     if not math.isfinite(seconds) or seconds <= 0:
         raise argparse.ArgumentTypeError("must be a positive number of seconds")
     return seconds
+
+
+def _positive_integer(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(
+            f"{value!r} is not a whole number of jobs"
+        ) from error
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be at least 1 job")
+    return number

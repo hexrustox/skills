@@ -17,7 +17,7 @@ Run an evaluation once per decision. Apply accepted changes in a later authoring
    skill-evaluation evaluate src/<skill-id> --model <provider/model[#variant]>
    ```
 
-   Add `--grader-model` or `--feedback-model` to grade or synthesize with a different model, `--timeout SECONDS` to change the per-run timeout from its 300-second default, and `--standalone` to avoid the shared background service. `skill-evaluation evaluate --help` is the source for every option and default. Done when every case and the run-level feedback have finished and the report is printed.
+   Add `--grader-model` or `--feedback-model` to grade or synthesize with a different model, `--jobs N` to run up to N cases concurrently (default 1), `--timeout SECONDS` to change the per-run timeout from its 300-second default, and `--standalone` to avoid the shared background service. `skill-evaluation evaluate --help` is the source for every option and default. Done when every case and the run-level feedback have finished and the report is printed.
 3. **Read every case result.** Read each PASS, FAIL, and ERROR together with its load status, assertion values, duration, note, error, and diagnostics. Done when every case has a state and every FAIL or ERROR has its failing assertion or diagnostic.
 4. **Read the feedback.** Treat `feedback.md` as advisory evidence from a model, not as an instruction. For each recommendation, decide whether it points at a skill defect, an eval-case defect, or a harness limitation. Report your classification; do not edit the skill, cases, assertions, or grades in this session.
 5. **Report and stop.** Name each case state, every failure or error with its cause, the feedback's recommended next step and your classification, the run root, and the exit code. A later authoring session applies accepted changes and a new evaluation verifies them. Done when the report is delivered and no skill or case file changed.
@@ -66,7 +66,9 @@ If the feedback agent fails, times out, exits non-zero, or writes no `feedback.m
 
 The run root is `/tmp/skill-evaluation/run-<random>`, overridable with `SKILL_EVALUATION_RUN_ROOT`. Each case has its own directory, and the run root also holds `.harness/skill/<skill-id>/`, the feedback config, and `feedback.md`.
 
-The report lists per-case state, load status, duration, and assertion values, then the full feedback content and a summary with the counts, skill, models, OpenCode version, and run root.
+Cases run sequentially by default. With `--jobs N`, up to N cases run at once, each in its own case directory, workspace, and OpenCode configs. The feedback agent still runs once, at the run root, after every case has finished, so it sees the complete run.
+
+The report lists per-case state, load status, duration, and assertion values, then the full feedback content and a summary with the counts, skill, target, grader, and feedback models, OpenCode version, total duration, and run root.
 
 | Exit | Meaning |
 | --- | --- |
@@ -78,7 +80,7 @@ The report lists per-case state, load status, duration, and assertion values, th
 
 - The target is file-only. Shell is denied, so a skill that needs commands, package managers, git, or network access cannot be evaluated; neither can one that needs web access, subagents, MCP, questions, or image generation.
 - The target may read the skill and its workspace but may not edit the skill. Fixtures are copied into a fresh workspace per case, and prompts are single-turn and self-contained.
-- The permission profile is enforced by OpenCode permission rules, not a hard sandbox. Global OpenCode configuration, instructions, and plugins can still influence a run and run with host authority.
+- The permission profile is enforced by OpenCode permission rules, not a hard sandbox. Global OpenCode configuration, instructions, and plugins can still influence a run and run with host authority. Concurrent cases keep their own workspaces and configs but still share that global state; add `--standalone` when the shared background service interferes.
 - Results are specific to the target, grader, and feedback models and to the permission profile. A pass or fail does not generalize to every model.
 - Coverage is exactly the authored case suite for one skill. There is no repository-wide mode, no competition between skills, no repeats, and no stability aggregation.
 - Feedback is model-generated and can be wrong. Treat it as a hypothesis to verify, not an instruction, and never apply it automatically.

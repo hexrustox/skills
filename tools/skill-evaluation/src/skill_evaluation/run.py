@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -92,6 +93,7 @@ class EvaluationReport:
     grader_model: str
     feedback_model: str
     opencode_version: str
+    duration: float
     results: tuple[CaseResult, ...]
     feedback: FeedbackReport
 
@@ -135,26 +137,25 @@ def evaluate_cases(
     grader_model: str | None = None,
     feedback_model: str | None = None,
     timeout: float = DEFAULT_TIMEOUT,
+    jobs: int = 1,
     standalone: bool = False,
 ) -> EvaluationReport:
     """Run every case, grade it, then synthesize one run-level feedback file."""
+    started = time.monotonic()
     resolved_grader_model = grader_model if grader_model is not None else model
     resolved_feedback_model = (
         feedback_model if feedback_model is not None else resolved_grader_model
     )
     opencode_version = read_opencode_version()
     run_root = create_run_root()
-    results = tuple(
-        _evaluate_case(
-            suite,
-            case,
-            run_root,
-            model,
-            resolved_grader_model,
-            timeout,
-            standalone,
-        )
-        for case in suite.cases
+    results = _run_cases(
+        suite,
+        run_root,
+        model,
+        resolved_grader_model,
+        timeout,
+        jobs,
+        standalone,
     )
     feedback = run_feedback(
         suite,
@@ -173,9 +174,39 @@ def evaluate_cases(
         grader_model=resolved_grader_model,
         feedback_model=resolved_feedback_model,
         opencode_version=opencode_version,
+        duration=time.monotonic() - started,
         results=results,
         feedback=feedback,
     )
+
+
+def _run_cases(
+    suite: EvalSuite,
+    run_root: Path,
+    model: str,
+    grader_model: str,
+    timeout: float,
+    jobs: int,
+    standalone: bool,
+) -> tuple[CaseResult, ...]:
+    def run_one(case: EvalCase) -> CaseResult:
+        return _evaluate_case(
+            suite,
+            case,
+            run_root,
+            model,
+            grader_model,
+            timeout,
+            standalone,
+        )
+
+    if jobs == 1:
+        return tuple(run_one(case) for case in suite.cases)
+    with ThreadPoolExecutor(
+        max_workers=jobs, thread_name_prefix="skill-evaluation"
+    ) as executor:
+        # map keeps the report in suite order rather than completion order.
+        return tuple(executor.map(run_one, suite.cases))
 
 
 def _evaluate_case(
@@ -367,6 +398,7 @@ def format_report(report: EvaluationReport) -> str:
             f"  Grader model: {report.grader_model}",
             f"  Feedback model: {report.feedback_model}",
             f"  OpenCode version: {report.opencode_version}",
+            f"  Total duration: {report.duration:.2f}s",
             f"  Run root: {report.run_root}",
         ]
     )

@@ -15,6 +15,7 @@ from typing import Any
 from support import (
     DEFAULT_FEEDBACK_TEXT,
     install_fake_opencode,
+    max_concurrency,
     run_cli,
     skill_call_stdout,
     text_stdout,
@@ -48,6 +49,7 @@ class EvaluateTestCase(unittest.TestCase):
         self.env["FAKE_OPENCODE_MARKER"] = str(self.marker)
         self.env["FAKE_OPENCODE_SPEC"] = str(self.fake_responses_path)
         self.env["FAKE_OPENCODE_CAPTURE_DIR"] = str(self.capture)
+        self.env["FAKE_OPENCODE_TIMELINE"] = str(self.temp / "timeline.jsonl")
         self.write_fake_responses()
 
     def write_case(
@@ -110,9 +112,9 @@ class EvaluateTestCase(unittest.TestCase):
         )
         return self.fake_responses_path
 
-    def loaded_response(self) -> dict[str, Any]:
+    def loaded_response(self, output: str = "Done.\n") -> dict[str, Any]:
         return {
-            "stdout": text_stdout("Done.\n") + skill_call_stdout("my-skill"),
+            "stdout": text_stdout(output) + skill_call_stdout("my-skill"),
             "exit": 0,
         }
 
@@ -191,6 +193,14 @@ class EvaluateTestCase(unittest.TestCase):
     def calls_for(self, role: str) -> list[dict[str, Any]]:
         return [call for call in self.calls() if call["role"] == role]
 
+    def timeline(self) -> list[dict[str, Any]]:
+        path = self.temp / "timeline.jsonl"
+        return [
+            json.loads(line)
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+
     def grader_invocation(
         self, identifier: str = "summarize-invoice"
     ) -> dict[str, Any]:
@@ -229,6 +239,8 @@ class EvaluateInvocationTest(EvaluateTestCase):
         self.assertIn("--feedback-model", result.stdout)
         self.assertIn("--timeout", result.stdout)
         self.assertIn("default 300", result.stdout)
+        self.assertIn("--jobs", result.stdout)
+        self.assertIn("default 1", result.stdout)
         self.assertIn("--standalone", result.stdout)
 
     def test_nonpositive_timeout_exits_2_without_launching_opencode(self) -> None:
@@ -239,6 +251,17 @@ class EvaluateInvocationTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("positive number of seconds", result.stderr)
         self.assertFalse(self.marker.exists(), "invalid timeout launched OpenCode")
+
+    def test_invalid_jobs_exits_2_without_launching_opencode(self) -> None:
+        self.write_case()
+
+        for value in ("0", "-1", "two"):
+            with self.subTest(value=value):
+                result = self.evaluate("--jobs", value)
+
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn("jobs", result.stderr)
+                self.assertFalse(self.marker.exists(), "invalid jobs launched OpenCode")
 
     def test_model_is_required(self) -> None:
         result = self.run_cli("evaluate", self.skill)
@@ -1441,7 +1464,9 @@ class EvaluateGradeTest(EvaluateTestCase):
         self.assertIn("Assertion output-states-total: true", result.stdout)
         self.assertIn("Model: test/model", result.stdout)
         self.assertIn("Grader model: test/model", result.stdout)
+        self.assertIn("Feedback model: test/model", result.stdout)
         self.assertIn("OpenCode version: fake-opencode 9.9.9", result.stdout)
+        self.assertRegex(result.stdout, r"Total duration: \d+\.\d+s")
         self.assertIn(f"Run root: {self.run_directories()[0]}", result.stdout)
 
 
@@ -1746,3 +1771,153 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("ERROR summarize-invoice", result.stdout)
         self.assertEqual(len(self.calls_for("feedback")), 1)
+
+
+class EvaluateConcurrencyTest(EvaluateTestCase):
+    def concurrent_response(self, output: str = "Done.\n") -> dict[str, Any]:
+        return {
+            **self.loaded_response(output),
+            "barrier": {"name": "target-overlap", "count": 2, "timeout": 10},
+            "sleep": 0.2,
+        }
+
+    def test_jobs_runs_cases_concurrently_up_to_the_requested_limit(self) -> None:
+        for identifier in ("first-case", "second-case", "third-case", "fourth-case"):
+            self.write_case(identifier, prompt=f"Summarize {identifier}.")
+        self.write_fake_responses(default=self.concurrent_response())
+
+        result = self.evaluate("--jobs", "2")
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(len(self.calls_for("target")), 4)
+        self.assertEqual(len(self.calls_for("grader")), 4)
+        self.assertEqual(max_concurrency(self.timeline()), 2)
+        for call in (
+            self.calls_for("target")
+            + self.calls_for("grader")
+            + self.calls_for("feedback")
+        ):
+            with self.subTest(role=call["role"], case_id=call["case_id"]):
+                arguments = call["arguments"]
+                self.assertEqual(
+                    arguments[arguments.index("--model") + 1], "test/model"
+                )
+        self.assertIn("Model: test/model", result.stdout)
+        self.assertIn("Grader model: test/model", result.stdout)
+        self.assertIn("Feedback model: test/model", result.stdout)
+        self.assertRegex(result.stdout, r"Total duration: \d+\.\d+s")
+
+    def test_jobs_defaults_to_one(self) -> None:
+        self.write_case("first-case")
+        self.write_case("second-case", prompt="Summarize the second invoice.")
+        self.write_fake_responses(default={**self.loaded_response(), "sleep": 0.3})
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(max_concurrency(self.timeline()), 1)
+
+    def test_concurrent_cases_keep_artifacts_and_workspaces_isolated(self) -> None:
+        first = self.write_case(
+            "first-case",
+            prompt="Summarize the first invoice.",
+            files={"input.txt": "input.txt", "marker.txt": "first/marker.txt"},
+        )
+        self.write_fixture(first, "input.txt", "first input\n")
+        self.write_fixture(first, "marker.txt", "first only\n")
+        second = self.write_case(
+            "second-case",
+            prompt="Summarize the second invoice.",
+            files={"input.txt": "input.txt", "marker.txt": "second/marker.txt"},
+        )
+        self.write_fixture(second, "input.txt", "second input\n")
+        self.write_fixture(second, "marker.txt", "second only\n")
+        self.write_fake_responses(
+            responses={
+                "first-case": self.concurrent_response("First answer.\n"),
+                "second-case": self.concurrent_response("Second answer.\n"),
+            }
+        )
+
+        result = self.evaluate("--jobs", "2")
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(
+            self.workspace_files("first-case"),
+            [
+                ".opencode/opencode.json",
+                ".opencode/skills/my-skill/SKILL.md",
+                "first/marker.txt",
+                "input.txt",
+            ],
+        )
+        self.assertEqual(
+            self.workspace_files("second-case"),
+            [
+                ".opencode/opencode.json",
+                ".opencode/skills/my-skill/SKILL.md",
+                "input.txt",
+                "second/marker.txt",
+            ],
+        )
+        self.assertEqual(
+            (self.workspace("first-case") / "input.txt").read_text(encoding="utf-8"),
+            "first input\n",
+        )
+        self.assertEqual(
+            (self.workspace("second-case") / "input.txt").read_text(encoding="utf-8"),
+            "second input\n",
+        )
+        for identifier, prompt, output in (
+            ("first-case", "Summarize the first invoice.", "First answer.\n"),
+            ("second-case", "Summarize the second invoice.", "Second answer.\n"),
+        ):
+            with self.subTest(identifier=identifier):
+                directory = self.case_directory(identifier)
+                self.assertEqual(
+                    (directory / "prompt.md").read_text(encoding="utf-8"), prompt
+                )
+                self.assertEqual(
+                    (directory / "output.md").read_text(encoding="utf-8"), output
+                )
+                self.assertEqual(
+                    (directory / "eval.json").read_text(encoding="utf-8"),
+                    (self.skill / "tests" / identifier / "eval.json").read_text(
+                        encoding="utf-8"
+                    ),
+                )
+                self.assertEqual(
+                    self.invocation(identifier)["cwd"],
+                    str(self.workspace(identifier)),
+                )
+                self.assertEqual(
+                    self.grader_invocation(identifier)["cwd"],
+                    str(self.case_directory(identifier)),
+                )
+
+        first_config = json.loads(
+            (self.workspace("first-case") / ".opencode" / "opencode.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        second_config = json.loads(
+            (self.workspace("second-case") / ".opencode" / "opencode.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        first_agent = next(iter(first_config["agents"]))
+        second_agent = next(iter(second_config["agents"]))
+        self.assertNotEqual(first_agent, second_agent)
+
+    def test_feedback_runs_once_after_all_concurrent_cases(self) -> None:
+        for identifier in ("first-case", "second-case", "third-case"):
+            self.write_case(identifier, prompt=f"Summarize {identifier}.")
+        self.write_fake_responses(default={**self.loaded_response(), "sleep": 0.1})
+
+        result = self.evaluate("--jobs", "3")
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(len(self.calls_for("target")), 3)
+        self.assertEqual(len(self.calls_for("grader")), 3)
+        self.assertEqual(len(self.calls_for("feedback")), 1)
+        self.assertEqual(self.calls()[-1]["role"], "feedback")
