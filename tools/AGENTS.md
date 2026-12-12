@@ -14,4 +14,4 @@ uv run ty check
 
 ## Packages
 
-Before changing a package, read its `AGENTS.md`. `description-trigger/AGENTS.md` covers install, run, unit tests, and the real smoke test.
+Before changing a package, read its `AGENTS.md`. `description-trigger/AGENTS.md` covers install, run, unit tests, and the real smoke test. `skill-evaluation/AGENTS.md` covers install, run, unit tests, and validation.

@@ -11,6 +11,7 @@ Run these only when the user asks; routine skill edits stay focused on the reque
 
 - **Author or update description-trigger cases:** read `docs/agents/description-trigger/authoring.md`.
 - **Evaluate a skill's description:** read `docs/agents/description-trigger/evaluation.md`.
+- **Author or update skill output eval cases:** read `docs/agents/skill-evaluation/authoring.md`.
 
 ## Agent skills
 
