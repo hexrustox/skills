@@ -90,19 +90,12 @@ class ValidateTestCase(unittest.TestCase):
     ) -> subprocess.CompletedProcess[str]:
         return run_cli(*arguments, cwd=self.temp, env=env)
 
-    def assert_rejected(self, *message_parts: str) -> None:
-        result = self.run_cli("validate", self.skill)
-
-        self.assertEqual(result.returncode, 2, result.stdout)
-        for part in message_parts:
-            self.assertIn(part, result.stderr)
-
-    def assert_skill_rejected(
+    def assert_rejected(
         self,
-        skill: Path,
         *message_parts: str,
+        skill: Path | None = None,
     ) -> None:
-        result = self.run_cli("validate", skill)
+        result = self.run_cli("validate", skill or self.skill)
 
         self.assertEqual(result.returncode, 2, result.stdout)
         for part in message_parts:
@@ -200,8 +193,8 @@ class ValidateSuiteRejectionTest(ValidateTestCase):
     def test_missing_skill_directory_is_rejected(self) -> None:
         missing = self.temp / "repo" / "src" / "missing-skill"
 
-        self.assert_skill_rejected(
-            missing, "skill directory not found", "missing-skill"
+        self.assert_rejected(
+            "skill directory not found", "missing-skill", skill=missing
         )
 
     def test_missing_skill_manifest_is_rejected(self) -> None:
@@ -421,11 +414,11 @@ class ValidateFixtureRejectionTest(ValidateTestCase):
             "files/input.txt",
         )
 
-    def test_missing_fixture_directory_is_rejected(self) -> None:
-        self.assert_fixture_rejected(
-            {"input.txt": "input.txt"},
-            "fixture source not found",
-        )
+    def test_fixture_directory_without_the_mapped_source_is_rejected(self) -> None:
+        case = self.write_case(files={"input.txt": "input.txt"})
+        self.write_fixture(case, "unused.txt")
+
+        self.assert_rejected("fixture source not found", "files/input.txt")
 
     def test_fixture_source_directory_is_rejected(self) -> None:
         case = self.write_case(files={"nested": "nested"})
@@ -679,3 +672,64 @@ class ValidateAssertionRejectionTest(ValidateTestCase):
                     "output-states-total",
                     "must not be empty",
                 )
+
+
+class ValidateSymlinkRejectionTest(ValidateTestCase):
+    def test_symlinked_tests_directory_is_rejected(self) -> None:
+        real = self.temp / "real-tests"
+        (self.skill / "tests").rename(real)
+        os.symlink(real, self.skill / "tests")
+
+        self.assert_rejected("tests", "symlink")
+
+    def test_symlinked_case_directory_is_rejected(self) -> None:
+        outside = self.temp / "outside-case"
+        outside.mkdir()
+        (outside / "eval.json").write_text(
+            json.dumps({"prompt": "Summarize input.txt.", "files": {}}),
+            encoding="utf-8",
+        )
+        (outside / "assertion.json").write_text(
+            json.dumps({"output-mentions-total": "The output states the total."}),
+            encoding="utf-8",
+        )
+        os.symlink(outside, self.skill / "tests" / "linked-case")
+
+        self.assert_rejected("linked-case", "symlink")
+
+    def test_symlinked_eval_file_is_rejected(self) -> None:
+        case = self.write_case()
+        real = self.temp / "real-eval.json"
+        real.write_text(
+            json.dumps({"prompt": "Summarize input.txt.", "files": {}}),
+            encoding="utf-8",
+        )
+        (case / "eval.json").unlink()
+        os.symlink(real, case / "eval.json")
+
+        self.assert_rejected("eval.json", "symlink")
+
+    def test_symlinked_assertion_file_is_rejected(self) -> None:
+        case = self.write_case()
+        real = self.temp / "real-assertion.json"
+        real.write_text(
+            json.dumps({"output-mentions-total": "The output states the total."}),
+            encoding="utf-8",
+        )
+        (case / "assertion.json").unlink()
+        os.symlink(real, case / "assertion.json")
+
+        self.assert_rejected("assertion.json", "symlink")
+
+
+class ValidateNulPathRejectionTest(ValidateTestCase):
+    def test_nul_byte_fixture_paths_are_rejected(self) -> None:
+        for file_map in (
+            {"input.txt": "bad\u0000destination"},
+            {"bad\u0000source": "input.txt"},
+        ):
+            with self.subTest(file_map=file_map):
+                self.clear_cases()
+                self.write_case(self.next_case_id(), files=file_map)
+
+                self.assert_rejected("NUL")

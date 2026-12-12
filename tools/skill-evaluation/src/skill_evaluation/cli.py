@@ -13,7 +13,7 @@ def main(argv: list[str] | None = None) -> int:
     """Run the command-line interface."""
     parser = argparse.ArgumentParser(
         prog="skill-evaluation",
-        description="Author and run skill output evaluations.",
+        description="Validate skill output evaluation cases.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 

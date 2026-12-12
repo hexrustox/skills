@@ -1,6 +1,6 @@
 # skill-evaluation
 
-Standard-library Python CLI that authors and runs skill output evaluations. It has no runtime dependencies; `uv_build` is build-time only. The package is a member of the `tools/` uv workspace; `../uv.lock` is the only lock file.
+Standard-library Python CLI that validates skill output evaluation cases. It has no runtime dependencies; `uv_build` is build-time only. The package is a member of the `tools/` uv workspace; `../uv.lock` is the only lock file.
 
 Run the commands below from this directory.
 

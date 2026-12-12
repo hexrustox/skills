@@ -8,6 +8,8 @@ Read only `src/<skill-id>/SPEC.md`. Do not read `SKILL.md`, any `references/` or
 
 If `SPEC.md` is missing, or `## Trigger`, `## Job`, and `## Non-goals` cannot support at least one observable claim, report the gap and stop. Do not invent requirements, edit the SPEC, or fall back to the skill.
 
+Validation also requires `SKILL.md`. If it is missing, report the gap and stop; creating it is a separate skill-authoring task.
+
 ## Layout
 
 Cases live under the skill's `tests/` directory, one directory per case:

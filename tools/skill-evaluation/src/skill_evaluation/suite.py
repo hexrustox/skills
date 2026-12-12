@@ -16,7 +16,7 @@ ASSERTION_FILE = "assertion.json"
 FIXTURE_DIR = "files"
 CASE_ENTRIES = frozenset({EVAL_FILE, ASSERTION_FILE, FIXTURE_DIR})
 EVAL_FIELDS = frozenset({"prompt", "files"})
-CASE_ID_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+KEBAB_CASE_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 RESERVED_DESTINATIONS = frozenset(
     {"opencode.json", "opencode.jsonc", "AGENTS.md", "CLAUDE.md"}
 )
@@ -46,6 +46,14 @@ class Fixture:
 
 
 @dataclass(frozen=True)
+class Assertion:
+    """One named, observable claim about the produced result."""
+
+    name: str
+    claim: str
+
+
+@dataclass(frozen=True)
 class EvalCase:
     """One prompt, its fixtures, and its observable assertions."""
 
@@ -53,7 +61,7 @@ class EvalCase:
     path: Path
     prompt: str
     fixtures: tuple[Fixture, ...]
-    assertions: tuple[tuple[str, str], ...]
+    assertions: tuple[Assertion, ...]
 
     @property
     def assertion_count(self) -> int:
@@ -83,7 +91,11 @@ class EvalSuite:
 
 
 def load_suite(skill_dir: Path, *, require_spec: bool = True) -> EvalSuite:
-    """Read and validate one skill's eval cases."""
+    """Read and validate one skill's eval cases.
+
+    Evaluation preflight passes ``require_spec=False`` because the SPEC is an
+    authoring contract, not a runtime resource.
+    """
     skill = skill_dir.expanduser().resolve()
     if not skill.is_dir():
         raise SuiteError(f"skill directory not found: {skill}")
@@ -94,6 +106,8 @@ def load_suite(skill_dir: Path, *, require_spec: bool = True) -> EvalSuite:
     tests = skill / TESTS_DIR
     if tests.exists() and not tests.is_dir():
         raise SuiteError(f"{TESTS_DIR} must be a directory: {tests}")
+    if tests.is_symlink():
+        raise SuiteError(f"{TESTS_DIR} must not be a symlink: {tests}")
     case_directories = (
         sorted(
             (entry for entry in tests.iterdir() if entry.is_dir()),
@@ -120,8 +134,11 @@ def _require_skill_file(skill: Path, name: str) -> None:
 
 
 def _load_case(path: Path) -> EvalCase:
+    if path.is_symlink():
+        raise SuiteError(f"case directory must not be a symlink: {path}")
+
     identifier = path.name
-    if not CASE_ID_PATTERN.fullmatch(identifier):
+    if not KEBAB_CASE_PATTERN.fullmatch(identifier):
         raise SuiteError(
             f"case directory name {identifier!r} is not lowercase kebab-case: {path}"
         )
@@ -132,10 +149,8 @@ def _load_case(path: Path) -> EvalCase:
 
     eval_path = path / EVAL_FILE
     assertion_path = path / ASSERTION_FILE
-    if not eval_path.is_file():
-        raise SuiteError(f"case {identifier!r} is missing {EVAL_FILE}")
-    if not assertion_path.is_file():
-        raise SuiteError(f"case {identifier!r} is missing {ASSERTION_FILE}")
+    _require_case_file(eval_path, EVAL_FILE, identifier)
+    _require_case_file(assertion_path, ASSERTION_FILE, identifier)
 
     fixtures_dir = _fixtures_directory(path, identifier)
     prompt, file_map = _read_eval(eval_path, identifier)
@@ -148,6 +163,13 @@ def _load_case(path: Path) -> EvalCase:
         fixtures=fixtures,
         assertions=assertions,
     )
+
+
+def _require_case_file(path: Path, name: str, identifier: str) -> None:
+    if path.is_symlink():
+        raise SuiteError(f"case {identifier!r} {name} must not be a symlink: {path}")
+    if not path.is_file():
+        raise SuiteError(f"case {identifier!r} is missing {name}")
 
 
 def _fixtures_directory(case: Path, identifier: str) -> Path | None:
@@ -203,7 +225,7 @@ def _read_fixtures(
     identifier: str,
 ) -> tuple[Fixture, ...]:
     fixtures: list[Fixture] = []
-    destinations: dict[str, str] = {}
+    destinations: set[str] = set()
     for source, destination in file_map.items():
         _require_relative_path(source, identifier, "source")
         if not isinstance(destination, str):
@@ -218,12 +240,17 @@ def _read_fixtures(
             )
         _require_distinct_destination(destination, destinations, identifier)
         _require_source_file(source, fixtures_dir, identifier)
-        destinations[destination] = source
+        destinations.add(destination)
         fixtures.append(Fixture(source=source, destination=destination))
     return tuple(fixtures)
 
 
 def _require_relative_path(value: str, identifier: str, kind: str) -> None:
+    if "\0" in value:
+        raise SuiteError(
+            f"case {identifier!r} {EVAL_FILE} fixture {kind} {value!r} must not "
+            "contain a NUL byte"
+        )
     canonical = bool(value) and not value.startswith("/")
     if canonical:
         canonical = all(part not in {"", ".", ".."} for part in value.split("/"))
@@ -244,7 +271,7 @@ def _is_reserved_destination(destination: str) -> bool:
 
 def _require_distinct_destination(
     destination: str,
-    destinations: dict[str, str],
+    destinations: set[str],
     identifier: str,
 ) -> None:
     for existing in destinations:
@@ -287,7 +314,7 @@ def _require_source_file(
         )
 
 
-def _read_assertions(path: Path, identifier: str) -> tuple[tuple[str, str], ...]:
+def _read_assertions(path: Path, identifier: str) -> tuple[Assertion, ...]:
     document = _read_json(path, identifier)
     if not isinstance(document, dict):
         raise SuiteError(
@@ -298,9 +325,9 @@ def _read_assertions(path: Path, identifier: str) -> tuple[tuple[str, str], ...]
             f"case {identifier!r} {ASSERTION_FILE} must have at least one assertion"
         )
 
-    assertions: list[tuple[str, str]] = []
+    assertions: list[Assertion] = []
     for name, claim in document.items():
-        if not CASE_ID_PATTERN.fullmatch(name):
+        if not KEBAB_CASE_PATTERN.fullmatch(name):
             raise SuiteError(
                 f"case {identifier!r} assertion name {name!r} is not "
                 "lowercase kebab-case"
@@ -311,7 +338,7 @@ def _read_assertions(path: Path, identifier: str) -> tuple[tuple[str, str], ...]
             raise SuiteError(
                 f"case {identifier!r} assertion {name!r} must not be empty"
             )
-        assertions.append((name, claim))
+        assertions.append(Assertion(name=name, claim=claim))
     return tuple(assertions)
 
 
