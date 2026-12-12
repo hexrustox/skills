@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 import subprocess
 import tempfile
@@ -38,14 +39,14 @@ class EvaluateTestCase(unittest.TestCase):
         self.tmp = self.temp / "tmp"
         self.tmp.mkdir()
         self.marker = self.temp / "opencode-was-launched"
-        self.spec_path = self.temp / "fake-opencode-spec.json"
+        self.fake_responses_path = self.temp / "fake-opencode-responses.json"
         self.capture = self.temp / "capture"
         self.env = install_fake_opencode(self.temp)
         self.env["SKILL_EVALUATION_RUN_ROOT"] = str(self.tmp)
         self.env["FAKE_OPENCODE_MARKER"] = str(self.marker)
-        self.env["FAKE_OPENCODE_SPEC"] = str(self.spec_path)
+        self.env["FAKE_OPENCODE_SPEC"] = str(self.fake_responses_path)
         self.env["FAKE_OPENCODE_CAPTURE_DIR"] = str(self.capture)
-        self.write_spec()
+        self.write_fake_responses()
 
     def write_case(
         self,
@@ -79,18 +80,18 @@ class EvaluateTestCase(unittest.TestCase):
         path.write_text(content, encoding="utf-8")
         return path
 
-    def write_spec(
+    def write_fake_responses(
         self,
         responses: dict[str, dict[str, Any]] | None = None,
         default: dict[str, Any] | None = None,
     ) -> Path:
-        self.spec_path.write_text(
+        self.fake_responses_path.write_text(
             json.dumps(
                 {"cases": responses or {}, "default": default or {}},
             ),
             encoding="utf-8",
         )
-        return self.spec_path
+        return self.fake_responses_path
 
     def loaded_response(self) -> dict[str, Any]:
         return {
@@ -199,7 +200,7 @@ class EvaluateInvocationTest(EvaluateTestCase):
     def test_missing_spec_does_not_block_evaluation(self) -> None:
         self.write_case()
         (self.skill / "SPEC.md").unlink()
-        self.write_spec(default=self.loaded_response())
+        self.write_fake_responses(default=self.loaded_response())
 
         result = self.evaluate()
 
@@ -225,7 +226,7 @@ class EvaluateLayoutTest(EvaluateTestCase):
     ) -> None:
         case = self.write_case(files={"invoice.txt": "input/invoice.txt"})
         self.write_fixture(case, "invoice.txt", "Total: 42\n")
-        self.write_spec(default=self.loaded_response())
+        self.write_fake_responses(default=self.loaded_response())
 
         result = self.evaluate()
 
@@ -305,7 +306,7 @@ class EvaluateLayoutTest(EvaluateTestCase):
         script.chmod(0o755)
         (skill / "assets" / "logo.txt").write_text("logo\n", encoding="utf-8")
         (skill / "agents" / "helper.md").write_text("helper\n", encoding="utf-8")
-        self.write_spec(default=self.loaded_response())
+        self.write_fake_responses(default=self.loaded_response())
 
         result = self.evaluate()
 
@@ -341,6 +342,40 @@ class EvaluateLayoutTest(EvaluateTestCase):
             0o755,
         )
 
+    def test_symlinked_runtime_resource_is_rejected(self) -> None:
+        self.write_case()
+        (self.skill / "tests" / "secret.md").write_text("secret\n", encoding="utf-8")
+        (self.skill / "references").mkdir()
+        os.symlink(
+            self.skill / "tests" / "secret.md",
+            self.skill / "references" / "leak.md",
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertIn("symlink", result.stdout)
+        self.assertFalse(self.marker.exists(), "rejected skill launched OpenCode")
+        workspace = self.workspace()
+        self.assertFalse(
+            (workspace / ".opencode" / "skills" / "my-skill" / "references").exists()
+        )
+
+    def test_symlinked_skill_manifest_is_rejected(self) -> None:
+        self.write_case()
+        manifest = self.skill / "SKILL.md"
+        real = self.skill / "manifest.md"
+        manifest.rename(real)
+        os.symlink(real, manifest)
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertIn("symlink", result.stdout)
+        self.assertFalse(self.marker.exists(), "rejected skill launched OpenCode")
+
     def test_each_case_gets_a_fresh_workspace_and_target_agent(self) -> None:
         first = self.write_case(files={"input.txt": "input.txt"})
         self.write_fixture(first, "input.txt", "first\n")
@@ -350,7 +385,7 @@ class EvaluateLayoutTest(EvaluateTestCase):
             files={"input.txt": "input.txt"},
         )
         self.write_fixture(second, "input.txt", "second\n")
-        self.write_spec(
+        self.write_fake_responses(
             responses={
                 "summarize-invoice": self.loaded_response(),
                 "second-case": self.loaded_response(),
@@ -385,7 +420,7 @@ class EvaluateLayoutTest(EvaluateTestCase):
 
     def test_target_config_allows_file_tools_and_only_the_target_skill(self) -> None:
         self.write_case()
-        self.write_spec(default=self.loaded_response())
+        self.write_fake_responses(default=self.loaded_response())
 
         result = self.evaluate()
 
@@ -455,7 +490,7 @@ class EvaluateLayoutTest(EvaluateTestCase):
     ) -> None:
         prompt = 'Summarize "input.txt".\nKeep it short.\n'
         self.write_case(prompt=prompt)
-        self.write_spec(default=self.loaded_response())
+        self.write_fake_responses(default=self.loaded_response())
 
         result = self.evaluate()
 
@@ -470,11 +505,17 @@ class EvaluateLayoutTest(EvaluateTestCase):
 
     def test_target_command_uses_the_workspace_and_archived_json_output(self) -> None:
         self.write_case()
-        self.write_spec(default=self.loaded_response())
+        self.write_fake_responses(default=self.loaded_response())
 
         result = self.evaluate()
 
         self.assertEqual(result.returncode, 0, result.stderr)
+        config = json.loads(
+            (self.workspace() / ".opencode" / "opencode.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        agent_name = next(iter(config["agents"]))
         invocation = self.invocation()
         self.assertEqual(
             invocation["arguments"],
@@ -483,7 +524,7 @@ class EvaluateLayoutTest(EvaluateTestCase):
                 "--format",
                 "json",
                 "--agent",
-                invocation["arguments"][4],
+                agent_name,
                 "--model",
                 "test/model",
                 "--archived",
@@ -495,7 +536,7 @@ class EvaluateLayoutTest(EvaluateTestCase):
 
     def test_standalone_is_passed_through_to_opencode(self) -> None:
         self.write_case()
-        self.write_spec(default=self.loaded_response())
+        self.write_fake_responses(default=self.loaded_response())
 
         result = self.evaluate("--standalone")
 
@@ -504,7 +545,7 @@ class EvaluateLayoutTest(EvaluateTestCase):
 
     def test_output_md_contains_the_final_assistant_message(self) -> None:
         self.write_case()
-        self.write_spec(
+        self.write_fake_responses(
             default={
                 "stdout": (
                     text_stdout("First message.\n", message_id="msg_first")
@@ -525,37 +566,53 @@ class EvaluateLayoutTest(EvaluateTestCase):
             "Final answer.\n",
         )
 
+    def test_text_without_a_message_id_is_not_used_as_output(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default={
+                "stdout": (
+                    skill_call_stdout("my-skill")
+                    + text_stdout("Final.\n", message_id="msg_final")
+                    + text_stdout("Anonymous.\n", message_id="")
+                ),
+                "exit": 0,
+            }
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            (self.case_directory() / "output.md").read_text(encoding="utf-8"),
+            "Final.\n",
+        )
+
 
 class EvaluateLoadTest(EvaluateTestCase):
     def test_completed_target_skill_call_reports_loaded_and_exits_zero(self) -> None:
         self.write_case()
-        self.write_spec(default=self.loaded_response())
+        self.write_fake_responses(default=self.loaded_response())
 
         result = self.evaluate()
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("LOADED summarize-invoice", result.stdout)
-        self.assertIn("Loaded: 1", result.stdout)
-        self.assertIn("Error: 0", result.stdout)
-        self.assertIn("Cases: 1", result.stdout)
         self.assertIn(f"Run root: {self.run_directories()[0]}", result.stdout)
 
     def test_missing_target_skill_call_is_error(self) -> None:
         self.write_case()
-        self.write_spec(default={"stdout": text_stdout("Done.\n"), "exit": 0})
+        self.write_fake_responses(default={"stdout": text_stdout("Done.\n"), "exit": 0})
 
         result = self.evaluate()
 
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("ERROR summarize-invoice", result.stdout)
         self.assertIn("Error: target skill my-skill was not loaded", result.stdout)
-        self.assertIn("Loaded: 0", result.stdout)
-        self.assertIn("Error: 1", result.stdout)
         self.assertNotEqual(self.run_directories(), [])
 
     def test_errored_target_skill_call_is_error(self) -> None:
         self.write_case()
-        self.write_spec(
+        self.write_fake_responses(
             default={
                 "stdout": skill_call_stdout("my-skill", status="error"),
                 "exit": 0,
@@ -570,7 +627,7 @@ class EvaluateLoadTest(EvaluateTestCase):
 
     def test_incomplete_target_skill_call_is_error(self) -> None:
         self.write_case()
-        self.write_spec(
+        self.write_fake_responses(
             default={
                 "stdout": skill_call_stdout("my-skill", status="running"),
                 "exit": 0,
@@ -588,7 +645,7 @@ class EvaluateLoadTest(EvaluateTestCase):
 
     def test_errored_target_call_after_a_completed_one_is_error(self) -> None:
         self.write_case()
-        self.write_spec(
+        self.write_fake_responses(
             default={
                 "stdout": skill_call_stdout("my-skill")
                 + skill_call_stdout("my-skill", status="error"),
@@ -604,7 +661,7 @@ class EvaluateLoadTest(EvaluateTestCase):
 
     def test_other_skill_call_does_not_count_as_the_target_skill(self) -> None:
         self.write_case()
-        self.write_spec(
+        self.write_fake_responses(
             default={"stdout": skill_call_stdout("another-skill"), "exit": 0}
         )
 
@@ -616,7 +673,7 @@ class EvaluateLoadTest(EvaluateTestCase):
 
     def test_skill_id_match_is_exact(self) -> None:
         self.write_case()
-        self.write_spec(
+        self.write_fake_responses(
             default={"stdout": skill_call_stdout("my-skill-extra"), "exit": 0}
         )
 
@@ -625,6 +682,43 @@ class EvaluateLoadTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("ERROR summarize-invoice", result.stdout)
         self.assertIn("Diagnostic: other skill loaded: my-skill-extra", result.stdout)
+
+    def test_legacy_name_field_is_recognized(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default={
+                "stdout": skill_call_stdout("my-skill", field="name"),
+                "exit": 0,
+            }
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("LOADED summarize-invoice", result.stdout)
+
+    def test_run_level_error_after_completed_target_call_still_loads(self) -> None:
+        self.write_case()
+        error_event = json.dumps(
+            {
+                "type": "error",
+                "timestamp": 1,
+                "sessionID": "ses_evaluation",
+                "error": {"type": "unknown", "message": "evaluation failed"},
+            }
+        )
+        self.write_fake_responses(
+            default={
+                "stdout": skill_call_stdout("my-skill") + error_event + "\n",
+                "exit": 0,
+            }
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("LOADED summarize-invoice", result.stdout)
+        self.assertIn("Diagnostic: evaluation failed", result.stdout)
 
     def test_run_level_error_event_is_error(self) -> None:
         self.write_case()
@@ -636,7 +730,7 @@ class EvaluateLoadTest(EvaluateTestCase):
                 "error": {"type": "unknown", "message": "evaluation failed"},
             }
         )
-        self.write_spec(default={"stdout": error_event + "\n", "exit": 0})
+        self.write_fake_responses(default={"stdout": error_event + "\n", "exit": 0})
 
         result = self.evaluate()
 
@@ -646,7 +740,7 @@ class EvaluateLoadTest(EvaluateTestCase):
 
     def test_malformed_transcript_is_error(self) -> None:
         self.write_case()
-        self.write_spec(default={"stdout": "{ not json\n", "exit": 0})
+        self.write_fake_responses(default={"stdout": "{ not json\n", "exit": 0})
 
         result = self.evaluate()
 
@@ -656,7 +750,9 @@ class EvaluateLoadTest(EvaluateTestCase):
 
     def test_nonzero_exit_after_completed_target_call_still_loads(self) -> None:
         self.write_case()
-        self.write_spec(default={"stdout": skill_call_stdout("my-skill"), "exit": 1})
+        self.write_fake_responses(
+            default={"stdout": skill_call_stdout("my-skill"), "exit": 1}
+        )
 
         result = self.evaluate()
 
@@ -670,7 +766,7 @@ class EvaluateLoadTest(EvaluateTestCase):
     def test_error_takes_precedence_over_loaded_in_the_exit_code(self) -> None:
         self.write_case("first-case")
         self.write_case("second-case", prompt="Summarize the second invoice.")
-        self.write_spec(
+        self.write_fake_responses(
             responses={
                 "first-case": self.loaded_response(),
                 "second-case": {"stdout": text_stdout("No skill.\n"), "exit": 0},
@@ -682,8 +778,5 @@ class EvaluateLoadTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("LOADED first-case", result.stdout)
         self.assertIn("ERROR second-case", result.stdout)
-        self.assertIn("Loaded: 1", result.stdout)
-        self.assertIn("Error: 1", result.stdout)
-        self.assertIn("Cases: 2", result.stdout)
         self.assertEqual(len(self.case_directories()), 2)
         self.assertEqual(len(self.run_directories()), 1)

@@ -15,7 +15,6 @@ FAKE_OPENCODE_SCRIPT = """\
 import json
 import os
 import sys
-import time
 from pathlib import Path
 
 
@@ -23,9 +22,6 @@ arguments = sys.argv[1:]
 marker = os.environ.get("FAKE_OPENCODE_MARKER")
 if marker:
     Path(marker).touch()
-if arguments == ["--version"]:
-    print(os.environ.get("FAKE_OPENCODE_VERSION", "fake-opencode 9.9.9"))
-    raise SystemExit(0)
 
 cwd = Path.cwd()
 prompt = sys.stdin.read()
@@ -54,9 +50,6 @@ sys.stdout.write(response.get("stdout", ""))
 sys.stderr.write(response.get("stderr", ""))
 sys.stdout.flush()
 sys.stderr.flush()
-sleep = response.get("sleep")
-if sleep:
-    time.sleep(float(sleep))
 raise SystemExit(response.get("exit", 0))
 """
 
@@ -135,11 +128,7 @@ def run_cli(
     )
 
 
-def install_fake_opencode(
-    directory: Path,
-    *,
-    version: str = "fake-opencode 9.9.9",
-) -> dict[str, str]:
+def install_fake_opencode(directory: Path) -> dict[str, str]:
     """Put a model-free OpenCode replacement first on PATH."""
     bin_directory = directory / "bin"
     bin_directory.mkdir(exist_ok=True)
@@ -152,7 +141,6 @@ def install_fake_opencode(
     return {
         **os.environ,
         "PATH": f"{bin_directory}{os.pathsep}{os.environ.get('PATH', '')}",
-        "FAKE_OPENCODE_VERSION": version,
     }
 
 

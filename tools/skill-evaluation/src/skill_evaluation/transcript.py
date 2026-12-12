@@ -23,31 +23,19 @@ class LoadResult:
 def interpret_transcript(text: str, returncode: int, skill_id: str) -> LoadResult:
     """Decide whether the target skill was loaded by a completed call.
 
-    Errors are decisive: a run-level error or a target-call error is a load
-    error even when another target call completed. Pending and running updates
-    only matter when no target call reaches a terminal status. Any missing,
-    errored, or incomplete target call is an error; calls to other skills are
-    diagnostics and never stand in for the target.
+    A completed target-skill call means loaded. A missing, errored, or
+    incomplete target-skill call is a load error. Run-level errors and
+    malformed lines only decide the result when no target call completed; after
+    a completed call they remain diagnostics.
     """
+    events, malformed = _json_events(text)
     completed_target = False
     target_error: str | None = None
     incomplete_target = False
     run_errors: list[str] = []
     other_skills: dict[str, str] = {}
-    malformed = False
 
-    for line in text.splitlines():
-        if not line.strip():
-            continue
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            malformed = True
-            continue
-        if not isinstance(event, dict):
-            malformed = True
-            continue
-
+    for event in events:
         event_type = event.get("type")
         if not isinstance(event_type, str) or not event_type:
             malformed = True
@@ -98,12 +86,6 @@ def interpret_transcript(text: str, returncode: int, skill_id: str) -> LoadResul
     ]
     diagnostics = tuple(other_diagnostics + run_errors)
 
-    if run_errors:
-        return LoadResult(
-            loaded=False,
-            error="; ".join(run_errors),
-            diagnostics=diagnostics,
-        )
     if target_error is not None:
         return LoadResult(
             loaded=False,
@@ -121,6 +103,12 @@ def interpret_transcript(text: str, returncode: int, skill_id: str) -> LoadResul
         return LoadResult(
             loaded=False,
             error="target skill call did not reach a terminal status",
+            diagnostics=diagnostics,
+        )
+    if run_errors:
+        return LoadResult(
+            loaded=False,
+            error="; ".join(run_errors),
             diagnostics=diagnostics,
         )
     if returncode != 0:
@@ -144,28 +132,42 @@ def interpret_transcript(text: str, returncode: int, skill_id: str) -> LoadResul
 
 def extract_final_output(text: str) -> str:
     """Return the text of the last assistant message in a JSON transcript."""
+    events, _ = _json_events(text)
     messages: dict[str, list[str]] = {}
+    for event in events:
+        if event.get("type") != "text":
+            continue
+        part = event.get("part")
+        if not isinstance(part, dict) or part.get("type") != "text":
+            continue
+        message_id = part.get("messageID")
+        if not isinstance(message_id, str) or not message_id:
+            continue
+        chunk = part.get("text")
+        if not isinstance(chunk, str):
+            continue
+        messages.setdefault(message_id, []).append(chunk)
+    if not messages:
+        return ""
+    return "".join(next(reversed(messages.values())))
+
+
+def _json_events(text: str) -> tuple[list[dict[str, Any]], bool]:
+    events: list[dict[str, Any]] = []
+    malformed = False
     for line in text.splitlines():
         if not line.strip():
             continue
         try:
             event = json.loads(line)
         except json.JSONDecodeError:
+            malformed = True
             continue
-        if not isinstance(event, dict) or event.get("type") != "text":
+        if not isinstance(event, dict):
+            malformed = True
             continue
-        part = event.get("part")
-        if not isinstance(part, dict) or part.get("type") != "text":
-            continue
-        chunk = part.get("text")
-        if not isinstance(chunk, str):
-            continue
-        message_id = part.get("messageID")
-        key = message_id if isinstance(message_id, str) else ""
-        messages.setdefault(key, []).append(chunk)
-    if not messages:
-        return ""
-    return "".join(next(reversed(messages.values())))
+        events.append(event)
+    return events, malformed
 
 
 def _other_skill_diagnostic(skill: str, status: str) -> str:
