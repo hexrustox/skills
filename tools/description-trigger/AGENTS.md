@@ -20,6 +20,8 @@ description-trigger --help
 
 `--help` is the source for every subcommand, option, and default. Both `validate` and `evaluate` read `<skill-dir>/tests/description-trigger.json` unless `--cases` overrides it. Development fallback: `uv run description-trigger --help`.
 
+Each evaluation creates `/tmp/skill-description-trigger/run-<random>` and one probe directory per case inside it. Repeats after the first add `-2`, `-3`, and so on. `DESCRIPTION_TRIGGER_PROBE_ROOT` overrides the root. A fully passing run removes its empty run directory unless `--keep` is used.
+
 ## Unit tests
 
 ```sh
@@ -41,7 +43,7 @@ description-trigger evaluate smoke/demo-text-audit \
   --keep
 ```
 
-The smoke test passes on exit 0. On exit 1, inspect the mismatch: a model-behavior mismatch still passes the smoke test, while a probe or parser defect fails it. Exit 2 means the smoke test failed: the invocation, smoke fixture, or OpenCode setup is invalid, or a probe is undecided. Confirm the summary reports the OpenCode version and requested model. Inspect the kept positive and negative transcripts, then remove the probe directories.
+The smoke test passes on exit 0. On exit 1, inspect the mismatch: a model-behavior mismatch still passes the smoke test, while a probe or parser defect fails it. Exit 2 means the smoke test failed: the invocation, smoke fixture, or OpenCode setup is invalid, or a probe is undecided. Confirm the summary reports the OpenCode version and requested model. Inspect the kept positive and negative transcripts under `/tmp/skill-description-trigger/run-<random>/<case-id>`, then remove the run directory.
 
 ## Workspace verify
 

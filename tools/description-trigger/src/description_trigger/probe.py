@@ -20,6 +20,7 @@ STDERR_NAME = "stderr.txt"
 PROBE_AGENT_PREFIX = "description-trigger-probe"
 PROBE_ROOT = Path("/tmp") / "skill-description-trigger"
 PROBE_ROOT_ENV = "DESCRIPTION_TRIGGER_PROBE_ROOT"
+RUN_PREFIX = "run-"
 TERMINATION_GRACE_SECONDS = 1.0
 
 
@@ -100,17 +101,28 @@ def read_opencode_version() -> str:
     return version
 
 
-def create_probe(skill_dir: Path, skill_id: str) -> Probe:
-    """Create a fresh project containing only the target skill."""
+def create_run_root() -> Path:
+    """Create the shared directory for one evaluation invocation."""
     root = Path(os.environ.get(PROBE_ROOT_ENV, str(PROBE_ROOT)))
     try:
         root.mkdir(parents=True, exist_ok=True)
-        directory = Path(tempfile.mkdtemp(dir=root))
+        return Path(tempfile.mkdtemp(prefix=RUN_PREFIX, dir=root))
     except OSError as error:
         raise ProbeError(
-            f"could not create a probe directory in {root}: {error}"
+            f"could not create a run directory in {root}: {error}"
         ) from error
+
+
+def create_probe(skill_dir: Path, skill_id: str, directory: Path) -> Probe:
+    """Create a fresh project containing only the target skill."""
     agent_name = f"{PROBE_AGENT_PREFIX}-{uuid.uuid4().hex}"
+    try:
+        directory.mkdir(parents=True)
+    except OSError as error:
+        raise ProbeError(
+            f"could not create probe directory {directory}: {error}"
+        ) from error
+
     probe = Probe(
         directory=directory,
         agent_name=agent_name,

@@ -137,8 +137,16 @@ class EvaluateTestCase(unittest.TestCase):
     ) -> subprocess.CompletedProcess[str]:
         return run_cli(*arguments, cwd=self.temp, env=env or self.env)
 
-    def probe_directories(self) -> list[Path]:
+    def run_directories(self) -> list[Path]:
         return sorted(path for path in self.tmp.iterdir() if path.is_dir())
+
+    def probe_directories(self) -> list[Path]:
+        return sorted(
+            probe
+            for run in self.run_directories()
+            for probe in run.iterdir()
+            if probe.is_dir()
+        )
 
     def probe_config(self, probe: Path) -> dict[str, Any]:
         return json.loads(
@@ -191,6 +199,22 @@ class EvaluateInvocationTest(EvaluateTestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f"Case file: {cases}", result.stdout)
+
+    def test_unusable_probe_root_exits_2_without_launching_a_probe(self) -> None:
+        root_file = self.temp / "probe-root"
+        root_file.write_text("not a directory", encoding="utf-8")
+        events = self.temp / "events.jsonl"
+        env = {
+            **self.env,
+            "DESCRIPTION_TRIGGER_PROBE_ROOT": str(root_file),
+            "FAKE_OPENCODE_EVENT_LOG": str(events),
+        }
+
+        result = self.run_cli("evaluate", self.skill, "--model", "test/model", env=env)
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("could not create a run directory", result.stderr)
+        self.assertFalse(events.exists(), "invalid probe root launched a probe")
 
     def test_keep_and_standalone_are_documented_options(self) -> None:
         result = self.run_cli("evaluate", "--help")
@@ -250,6 +274,66 @@ class EvaluateInvocationTest(EvaluateTestCase):
         self.assertIn("--jobs", result.stderr)
         self.assertIn("integer", result.stderr)
         self.assertFalse(self.marker.exists(), "invalid jobs launched OpenCode")
+
+
+class EvaluateLayoutTest(EvaluateTestCase):
+    def test_run_directory_contains_one_directory_per_case(self) -> None:
+        self.trigger_expected_cases()
+
+        result = self.evaluate("--keep")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        run_directories = self.run_directories()
+        self.assertEqual(len(run_directories), 1)
+        self.assertRegex(run_directories[0].name, r"^run-[a-z0-9_]+$")
+        self.assertEqual(
+            sorted(path.name for path in run_directories[0].iterdir() if path.is_dir()),
+            sorted(self.cases),
+        )
+        self.assertEqual(result.stdout.count("Probe directory:"), 1)
+        self.assertIn(f"Probe directory: {run_directories[0]}", result.stdout)
+
+    def test_repeat_directories_add_a_numeric_suffix(self) -> None:
+        self.trigger_expected_cases()
+
+        result = self.evaluate("--repeats", "2", "--keep")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        run_directories = self.run_directories()
+        self.assertEqual(len(run_directories), 1)
+        expected = [
+            name for case_id in self.cases for name in (case_id, f"{case_id}-2")
+        ]
+        self.assertEqual(
+            sorted(path.name for path in run_directories[0].iterdir() if path.is_dir()),
+            sorted(expected),
+        )
+
+    def test_failing_run_keeps_the_run_directory(self) -> None:
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 1, result.stdout)
+        run_directories = self.run_directories()
+        self.assertEqual(len(run_directories), 1)
+        self.assertEqual(
+            sorted(path.name for path in run_directories[0].iterdir() if path.is_dir()),
+            sorted(
+                identifier for identifier, case in self.cases.items() if case["expect"]
+            ),
+        )
+
+    def test_colliding_repeat_directory_names_are_rejected(self) -> None:
+        self.cases["direct-request-2"] = self.cases.pop("indirect-request")
+        self.write_cases(self.cases)
+        events = self.temp / "events.jsonl"
+        self.env["FAKE_OPENCODE_EVENT_LOG"] = str(events)
+
+        result = self.evaluate("--repeats", "2")
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("probe directory names collide", result.stderr)
+        self.assertFalse(events.exists(), "collided probe names launched OpenCode")
+        self.assertEqual(self.run_directories(), [])
 
 
 class EvaluateResultTest(EvaluateTestCase):
@@ -921,13 +1005,15 @@ class EvaluateProbeTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         probes = self.probe_directories()
         self.assertEqual(len(probes), len(self.cases))
+        run_directory = probes[0].parent
+        self.assertEqual(result.stdout.count("Probe directory:"), 1)
+        self.assertIn(f"Probe directory: {run_directory}", result.stdout)
+        self.assertNotIn("Transcript:", result.stdout)
+        self.assertNotIn("Stderr:", result.stdout)
         for probe in probes:
             self.assertTrue((probe / ".opencode" / "opencode.json").is_file())
             self.assertTrue((probe / "transcript.jsonl").is_file())
             self.assertTrue((probe / "stderr.txt").is_file())
-            self.assertIn(f"Probe directory: {probe}", result.stdout)
-            self.assertIn(f"Transcript: {probe / 'transcript.jsonl'}", result.stdout)
-            self.assertIn(f"Stderr: {probe / 'stderr.txt'}", result.stdout)
 
     def test_standalone_is_passed_through_to_opencode(self) -> None:
         self.trigger_expected_cases()
@@ -950,6 +1036,11 @@ class EvaluateProbeTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 2, result.stdout)
         probes = self.probe_directories()
         self.assertEqual(len(probes), len(self.cases))
+        run_directory = probes[0].parent
+        self.assertEqual(result.stdout.count("Probe directory:"), 1)
+        self.assertIn(f"Probe directory: {run_directory}", result.stdout)
+        self.assertNotIn("Transcript:", result.stdout)
+        self.assertNotIn("Stderr:", result.stdout)
         for probe in probes:
             self.assertTrue((probe / ".opencode" / "opencode.json").is_file())
             self.assertTrue((probe / "transcript.jsonl").is_file())
@@ -957,9 +1048,6 @@ class EvaluateProbeTest(EvaluateTestCase):
                 (probe / "stderr.txt").read_text(encoding="utf-8"),
                 "probe failed\n",
             )
-            self.assertIn(str(probe), result.stdout)
-            self.assertIn(f"Transcript: {probe / 'transcript.jsonl'}", result.stdout)
-            self.assertIn(f"Stderr: {probe / 'stderr.txt'}", result.stdout)
 
     def test_report_records_run_metadata(self) -> None:
         self.trigger_expected_cases()
@@ -972,6 +1060,8 @@ class EvaluateProbeTest(EvaluateTestCase):
         self.assertRegex(result.stdout, r"Total duration: \d+\.\d{2}s")
         self.assertIn("Skill: my-skill", result.stdout)
         self.assertIn(f"Case file: {self.default_cases}", result.stdout)
+        self.assertIn("Probe directory:", result.stdout)
+        self.assertEqual(result.stdout.count("Probe directory:"), 1)
         self.assertIn("Model: test/model", result.stdout)
         self.assertIn("OpenCode version: fake-opencode 9.9.9", result.stdout)
 
@@ -984,7 +1074,9 @@ class EvaluateCleanupTest(EvaluateTestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.probe_directories(), [])
-        self.assertNotIn("Probe directory:", result.stdout)
+        self.assertEqual(self.run_directories(), [])
+        self.assertEqual(result.stdout.count("Probe directory:"), 1)
+        self.assertIn(f"Probe directory: {self.tmp}/run-", result.stdout)
         self.assertNotIn("Transcript:", result.stdout)
         self.assertNotIn("Stderr:", result.stdout)
 
@@ -999,6 +1091,11 @@ class EvaluateCleanupTest(EvaluateTestCase):
         }
         probes = self.probe_directories()
         self.assertEqual(len(probes), len(failing_prompts))
+        run_directory = probes[0].parent
+        self.assertEqual(result.stdout.count("Probe directory:"), 1)
+        self.assertIn(f"Probe directory: {run_directory}", result.stdout)
+        self.assertNotIn("Transcript:", result.stdout)
+        self.assertNotIn("Stderr:", result.stdout)
         for probe in probes:
             prompt = (probe / "fake-prompt.txt").read_text(encoding="utf-8")
             self.assertIn(prompt, failing_prompts)
@@ -1007,9 +1104,6 @@ class EvaluateCleanupTest(EvaluateTestCase):
                 (probe / "stderr.txt").read_text(encoding="utf-8"),
                 "probe note\n",
             )
-            self.assertIn(f"Probe directory: {probe}", result.stdout)
-            self.assertIn(f"Transcript: {probe / 'transcript.jsonl'}", result.stdout)
-            self.assertIn(f"Stderr: {probe / 'stderr.txt'}", result.stdout)
 
     def test_failing_case_retains_every_repeat_directory(self) -> None:
         self.env["FAKE_OPENCODE_STATE"] = str(self.temp / "state")
@@ -1025,12 +1119,13 @@ class EvaluateCleanupTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 1, result.stdout)
         probes = self.probe_directories()
         self.assertEqual(len(probes), 2)
+        self.assertEqual(result.stdout.count("Probe directory:"), 1)
+        self.assertIn(f"Probe directory: {probes[0].parent}", result.stdout)
         for probe in probes:
             prompt = (probe / "fake-prompt.txt").read_text(encoding="utf-8")
             self.assertEqual(prompt, self.cases["direct-request"]["prompt"])
             self.assertTrue((probe / "transcript.jsonl").is_file())
             self.assertTrue((probe / "stderr.txt").is_file())
-            self.assertIn(f"Probe directory: {probe}", result.stdout)
 
 
 class EvaluateTimeoutTest(EvaluateTestCase):

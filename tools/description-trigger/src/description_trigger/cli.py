@@ -162,16 +162,20 @@ def _run_evaluate(arguments: argparse.Namespace) -> int:
         print(f"error: {error}", file=sys.stderr)
         return 2
 
-    report = evaluate_cases(
-        arguments.skill_dir,
-        case_set,
-        arguments.model,
-        opencode_version,
-        arguments.timeout,
-        repeats=arguments.repeats,
-        jobs=arguments.jobs,
-        keep=arguments.keep,
-        standalone=arguments.standalone,
-    )
+    try:
+        report = evaluate_cases(
+            arguments.skill_dir,
+            case_set,
+            arguments.model,
+            opencode_version,
+            arguments.timeout,
+            repeats=arguments.repeats,
+            jobs=arguments.jobs,
+            keep=arguments.keep,
+            standalone=arguments.standalone,
+        )
+    except ProbeError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
     print(format_report(report))
     return report.exit_code

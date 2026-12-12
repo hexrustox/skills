@@ -62,7 +62,7 @@ This is the only optimization round.
 
 ## Report and exit codes
 
-Each case line shows state, case ID, expected trigger, actual trigger (`ERROR` when undecided), optional `matched=N/M`, and duration. Kept probes print their directory, transcript, and stderr, with any note, error, or diagnostic. Passing probe directories are deleted unless `--keep`; failing and errored cases keep every repeat's directory. The summary records passed, failed, and error counts, cases, runs, duration, skill, case file, model, and OpenCode version.
+Each case line shows state, case ID, expected trigger, actual trigger (`ERROR` when undecided), optional `matched=N/M`, and duration, with any note, error, or diagnostic. The summary prints the shared probe directory once: probes live under `/tmp/skill-description-trigger/run-<random>/<case-id>`, and repeats after the first add `-2`, `-3`, and so on. Passing probe directories are deleted unless `--keep`; failing and errored cases keep every repeat's directory, and a run directory with no probes left is removed. The summary also records passed, failed, and error counts, cases, runs, duration, skill, case file, model, and OpenCode version.
 
 | Exit | Meaning |
 | --- | --- |

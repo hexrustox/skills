@@ -14,6 +14,7 @@ from description_trigger.probe import (
     Probe,
     ProbeError,
     create_probe,
+    create_run_root,
     remove_probe,
     run_probe,
 )
@@ -62,12 +63,17 @@ def _actuals(runs: tuple[RunResult, ...]) -> tuple[bool | None, ...]:
     return tuple(run.outcome.actual for run in runs)
 
 
+def _probe_directory_name(case_id: str, repeat: int) -> str:
+    return case_id if repeat == 1 else f"{case_id}-{repeat}"
+
+
 @dataclass(frozen=True)
 class EvaluationReport:
     """The complete outcome of one evaluation invocation."""
 
     skill_id: str
     case_path: Path
+    probe_directory: Path
     model: str
     opencode_version: str
     results: tuple[CaseResult, ...]
@@ -112,19 +118,35 @@ def evaluate_cases(
     """Run every case and repeat as an isolated probe and collect the results."""
     skill = skill_dir.expanduser().resolve()
     started = time.monotonic()
-    cases = [case for case in case_set.cases for _ in range(repeats)]
+    tasks = [
+        (case, repeat) for case in case_set.cases for repeat in range(1, repeats + 1)
+    ]
+    probe_names = [
+        _probe_directory_name(case.identifier, repeat) for case, repeat in tasks
+    ]
+    duplicates = sorted({name for name in probe_names if probe_names.count(name) > 1})
+    if duplicates:
+        joined = ", ".join(duplicates)
+        raise ProbeError(
+            f"probe directory names collide: {joined}; "
+            "rename case IDs so no ID is another ID plus a repeat suffix"
+        )
+
+    run_root = create_run_root()
     evaluate_run = partial(
-        _evaluate_run, skill, case_set.skill_id, model, timeout, standalone
+        _evaluate_run, skill, case_set.skill_id, run_root, model, timeout, standalone
     )
     with ThreadPoolExecutor(max_workers=jobs) as executor:
-        futures = [executor.submit(evaluate_run, case) for case in cases]
+        futures = [
+            executor.submit(evaluate_run, case, repeat) for case, repeat in tasks
+        ]
         runs = [future.result() for future in futures]
     total_duration = time.monotonic() - started
 
     runs_by_case: dict[str, list[RunResult]] = {
         case.identifier: [] for case in case_set.cases
     }
-    for case, run in zip(cases, runs):
+    for (case, _), run in zip(tasks, runs):
         runs_by_case[case.identifier].append(run)
 
     results = tuple(
@@ -133,9 +155,11 @@ def evaluate_cases(
     )
     if not keep:
         results = tuple(_discard_passing_probes(result) for result in results)
+        _discard_empty_run(run_root)
     return EvaluationReport(
         skill_id=case_set.skill_id,
         case_path=case_set.path,
+        probe_directory=run_root,
         model=model,
         opencode_version=opencode_version,
         results=results,
@@ -146,17 +170,20 @@ def evaluate_cases(
 def _evaluate_run(
     skill_dir: Path,
     skill_id: str,
+    run_root: Path,
     model: str,
     timeout: float,
     standalone: bool,
     case: Case,
+    repeat: int,
 ) -> RunResult:
     started = time.monotonic()
     probe: Probe | None = None
     outcome = TranscriptResult(actual=None)
 
     try:
-        probe = create_probe(skill_dir, skill_id)
+        directory = run_root / _probe_directory_name(case.identifier, repeat)
+        probe = create_probe(skill_dir, skill_id, directory)
         run = run_probe(probe, case.prompt, model, timeout, standalone=standalone)
         outcome = interpret_transcript(
             run.stdout,
@@ -211,6 +238,13 @@ def _discard_probe(run: RunResult) -> RunResult:
     return replace(run, probe=None)
 
 
+def _discard_empty_run(run_root: Path) -> None:
+    try:
+        run_root.rmdir()
+    except OSError:
+        pass
+
+
 def format_report(report: EvaluationReport) -> str:
     """Render the per-case results and run metadata."""
     lines: list[str] = []
@@ -235,10 +269,6 @@ def format_report(report: EvaluationReport) -> str:
                 lines.append(f"  {prefix}Error: {run.outcome.error}")
             for diagnostic in run.outcome.diagnostics:
                 lines.append(f"  {prefix}Diagnostic: {diagnostic}")
-            if run.probe is not None:
-                lines.append(f"  {prefix}Probe directory: {run.probe.directory}")
-                lines.append(f"  {prefix}Transcript: {run.probe.transcript_path}")
-                lines.append(f"  {prefix}Stderr: {run.probe.stderr_path}")
 
     lines.extend(
         [
@@ -252,6 +282,7 @@ def format_report(report: EvaluationReport) -> str:
             f"  Total duration: {report.total_duration:.2f}s",
             f"  Skill: {report.skill_id}",
             f"  Case file: {report.case_path}",
+            f"  Probe directory: {report.probe_directory}",
             f"  Model: {report.model}",
             f"  OpenCode version: {report.opencode_version}",
         ]
