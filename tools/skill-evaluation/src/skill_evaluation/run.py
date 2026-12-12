@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
+from skill_evaluation.feedback import FeedbackReport, run_feedback
 from skill_evaluation.grader import (
     GRADE_NAME,
     GRADER_STDERR_NAME,
@@ -86,8 +87,10 @@ class EvaluationReport:
     run_root: Path
     model: str
     grader_model: str
+    feedback_model: str
     opencode_version: str
     results: tuple[CaseResult, ...]
+    feedback: FeedbackReport
 
     @property
     def passed(self) -> int:
@@ -127,10 +130,14 @@ def evaluate_cases(
     model: str,
     *,
     grader_model: str | None = None,
+    feedback_model: str | None = None,
     standalone: bool = False,
 ) -> EvaluationReport:
-    """Run every case, grade it in a fresh session, and collect the results."""
+    """Run every case, grade it, then synthesize one run-level feedback file."""
     resolved_grader_model = grader_model if grader_model is not None else model
+    resolved_feedback_model = (
+        feedback_model if feedback_model is not None else resolved_grader_model
+    )
     opencode_version = read_opencode_version()
     run_root = create_run_root()
     results = tuple(
@@ -144,13 +151,23 @@ def evaluate_cases(
         )
         for case in suite.cases
     )
+    feedback = run_feedback(
+        suite,
+        run_root,
+        target_model=model,
+        grader_model=resolved_grader_model,
+        feedback_model=resolved_feedback_model,
+        standalone=standalone,
+    )
     return EvaluationReport(
         skill_id=suite.skill_id,
         run_root=run_root,
         model=model,
         grader_model=resolved_grader_model,
+        feedback_model=resolved_feedback_model,
         opencode_version=opencode_version,
         results=results,
+        feedback=feedback,
     )
 
 
@@ -281,6 +298,7 @@ def format_report(report: EvaluationReport) -> str:
                 f"  Assertion {assertion.name}: {_format_value(assertion.value)}"
             )
 
+    lines.extend(_format_feedback(report.feedback))
     lines.extend(
         [
             "",
@@ -292,11 +310,27 @@ def format_report(report: EvaluationReport) -> str:
             f"  Skill: {report.skill_id}",
             f"  Model: {report.model}",
             f"  Grader model: {report.grader_model}",
+            f"  Feedback model: {report.feedback_model}",
             f"  OpenCode version: {report.opencode_version}",
             f"  Run root: {report.run_root}",
         ]
     )
     return "\n".join(lines)
+
+
+def _format_feedback(feedback: FeedbackReport) -> list[str]:
+    lines = ["", "Feedback:"]
+    if feedback.content is None:
+        lines.append("  (no feedback.md was written)")
+    else:
+        lines.extend(feedback.content.rstrip("\n").splitlines())
+    if feedback.failed:
+        lines.extend(["", f"Feedback error: {feedback.error}"])
+        if feedback.stderr:
+            lines.append("Feedback stderr:")
+            lines.extend(feedback.stderr.rstrip("\n").splitlines())
+        lines.extend(["", "Warning: feedback failed; keeping the run root."])
+    return lines
 
 
 def _format_value(value: bool | None) -> str:

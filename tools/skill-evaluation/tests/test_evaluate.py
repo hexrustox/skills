@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from support import (
+    DEFAULT_FEEDBACK_TEXT,
     install_fake_opencode,
     run_cli,
     skill_call_stdout,
@@ -86,16 +87,24 @@ class EvaluateTestCase(unittest.TestCase):
         default: dict[str, Any] | None = None,
         graders: dict[str, dict[str, Any]] | None = None,
         default_grader: dict[str, Any] | None = None,
+        feedback: dict[str, Any] | None = None,
+        default_feedback: dict[str, Any] | None = None,
     ) -> Path:
-        self.fake_responses_path.write_text(
-            json.dumps(
-                {
-                    "cases": responses or {},
-                    "default": default or {},
-                    "graders": graders or {},
-                    "default_grader": default_grader or {},
-                },
+        document: dict[str, Any] = {
+            "cases": responses or {},
+            "default": default or {},
+            "graders": graders or {},
+            "default_grader": default_grader or {},
+            "default_feedback": (
+                default_feedback
+                if default_feedback is not None
+                else {"feedback_text": DEFAULT_FEEDBACK_TEXT}
             ),
+        }
+        if feedback is not None:
+            document["feedback"] = feedback
+        self.fake_responses_path.write_text(
+            json.dumps(document),
             encoding="utf-8",
         )
         return self.fake_responses_path
@@ -130,7 +139,7 @@ class EvaluateTestCase(unittest.TestCase):
             case
             for run in self.run_directories()
             for case in run.iterdir()
-            if case.is_dir()
+            if case.is_dir() and not case.name.startswith(".")
         )
 
     def case_directory(self, identifier: str = "summarize-invoice") -> Path:
@@ -189,6 +198,12 @@ class EvaluateTestCase(unittest.TestCase):
             )
         )
 
+    def feedback_invocation(self) -> dict[str, Any]:
+        return json.loads((self.capture / "feedback.json").read_text(encoding="utf-8"))
+
+    def feedback_stdin(self) -> str:
+        return (self.capture / "feedback.stdin.txt").read_text(encoding="utf-8")
+
 
 class EvaluateInvocationTest(EvaluateTestCase):
     def test_evaluate_help_documents_the_skill_directory_and_model(self) -> None:
@@ -199,6 +214,7 @@ class EvaluateInvocationTest(EvaluateTestCase):
         self.assertIn("skill-dir", result.stdout)
         self.assertIn("--model", result.stdout)
         self.assertIn("--grader-model", result.stdout)
+        self.assertIn("--feedback-model", result.stdout)
         self.assertIn("--standalone", result.stdout)
 
     def test_model_is_required(self) -> None:
@@ -583,6 +599,7 @@ class EvaluateLayoutTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.invocation()["arguments"][-1], "--standalone")
         self.assertEqual(self.grader_invocation()["arguments"][-1], "--standalone")
+        self.assertEqual(self.feedback_invocation()["arguments"][-1], "--standalone")
 
     def test_output_md_contains_the_final_assistant_message(self) -> None:
         self.write_case()
@@ -1188,3 +1205,271 @@ class EvaluateGradeTest(EvaluateTestCase):
         self.assertIn("Grader model: test/model", result.stdout)
         self.assertIn("OpenCode version: fake-opencode 9.9.9", result.stdout)
         self.assertIn(f"Run root: {self.run_directories()[0]}", result.stdout)
+
+
+class EvaluateFeedbackTest(EvaluateTestCase):
+    def test_one_feedback_agent_runs_after_all_cases(self) -> None:
+        self.write_case("first-case")
+        self.write_case("second-case", prompt="Second invoice.")
+        self.write_fake_responses(
+            responses={
+                "first-case": self.loaded_response(),
+                "second-case": self.loaded_response(),
+            }
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        feedback_calls = self.calls_for("feedback")
+        self.assertEqual(len(feedback_calls), 1)
+        self.assertEqual(feedback_calls[0]["cwd"], str(self.run_directories()[0]))
+        self.assertEqual(self.calls()[-1]["role"], "feedback")
+        self.assertEqual(len(self.calls_for("target")), 2)
+        self.assertEqual(len(self.calls_for("grader")), 2)
+
+    def test_feedback_config_scopes_reads_and_allows_only_the_feedback_edit(
+        self,
+    ) -> None:
+        self.write_case()
+        self.write_fake_responses(default=self.loaded_response())
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        run_root = self.run_directories()[0]
+        config = json.loads(
+            (run_root / ".opencode" / "opencode.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(len(config["agents"]), 1)
+        agent_name, definition = next(iter(config["agents"].items()))
+        self.assertTrue(agent_name.startswith("skill-evaluation-feedback-"))
+        self.assertEqual(definition["mode"], "primary")
+        self.assertNotIn("model", definition)
+        self.assertNotIn("prompt", definition)
+        self.assertNotIn("steps", definition)
+
+        permissions = definition["permissions"]
+        self.assertEqual(
+            permissions[0],
+            {"action": "*", "resource": "*", "effect": "deny"},
+        )
+        allows = {
+            (rule["action"], rule["resource"])
+            for rule in permissions
+            if rule["effect"] == "allow"
+        }
+        self.assertEqual(
+            {action for action, _ in allows},
+            {"read", "glob", "grep", "edit"},
+        )
+        self.assertIn(("read", "*"), allows)
+        self.assertIn(("read", f"{run_root}/*"), allows)
+        self.assertIn(("glob", "*"), allows)
+        self.assertIn(("grep", "*"), allows)
+        self.assertIn(("edit", "feedback.md"), allows)
+        self.assertIn(("edit", f"{run_root}/feedback.md"), allows)
+        self.assertNotIn(("edit", "*"), allows)
+
+        denies = {
+            (rule["action"], rule["resource"])
+            for rule in permissions
+            if rule["effect"] == "deny"
+        }
+        self.assertIn(("edit", "*"), denies)
+        for action in (
+            "external_directory",
+            "shell",
+            "webfetch",
+            "websearch",
+            "subagent",
+            "question",
+            "mcp",
+            "generate_image",
+            "execute",
+        ):
+            with self.subTest(action=action):
+                self.assertIn((action, "*"), denies)
+        self.assertNotIn(("skill", "my-skill"), allows)
+
+    def test_feedback_reads_a_harness_copy_of_the_skill_and_its_runtime(
+        self,
+    ) -> None:
+        self.write_case()
+        for name in ("references", "scripts", "assets", "agents"):
+            (self.skill / name).mkdir()
+        (self.skill / "references" / "guide.md").write_text("guide\n", encoding="utf-8")
+        (self.skill / "scripts" / "run.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+        (self.skill / "assets" / "logo.txt").write_text("logo\n", encoding="utf-8")
+        (self.skill / "agents" / "helper.md").write_text("helper\n", encoding="utf-8")
+        (self.skill / "notes.txt").write_text("loose\n", encoding="utf-8")
+        (self.skill / "tests" / "secret.md").write_text("case data\n", encoding="utf-8")
+        self.write_fake_responses(default=self.loaded_response())
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        run_root = self.run_directories()[0]
+        harness = run_root / ".harness" / "skill" / "my-skill"
+        harness_files = sorted(
+            path.relative_to(harness).as_posix()
+            for path in harness.rglob("*")
+            if path.is_file()
+        )
+        self.assertEqual(
+            harness_files,
+            [
+                "SKILL.md",
+                "SPEC.md",
+                "agents/helper.md",
+                "assets/logo.txt",
+                "references/guide.md",
+                "scripts/run.sh",
+            ],
+        )
+        self.assertEqual(
+            (harness / "SKILL.md").read_text(encoding="utf-8"),
+            (self.skill / "SKILL.md").read_text(encoding="utf-8"),
+        )
+        self.assertEqual(
+            (harness / "SPEC.md").read_text(encoding="utf-8"),
+            (self.skill / "SPEC.md").read_text(encoding="utf-8"),
+        )
+
+        prompt = self.feedback_stdin()
+        self.assertIn("my-skill", prompt)
+        self.assertIn("Target model: test/model", prompt)
+        self.assertIn("Grader model: test/model", prompt)
+        self.assertIn("Feedback model: test/model", prompt)
+        self.assertIn(".harness/skill/my-skill/", prompt)
+        for artifact in (
+            "prompt.md",
+            "assertion.json",
+            "grade.json",
+            "output.md",
+            "transcript.jsonl",
+            "stderr.txt",
+            "workspace/",
+        ):
+            with self.subTest(artifact=artifact):
+                self.assertIn(artifact, prompt)
+        for heading in (
+            "# Summary",
+            "# Case Evidence",
+            "# Skill Defects",
+            "# Eval Defects",
+            "# Recommended Next Step",
+        ):
+            with self.subTest(heading=heading):
+                self.assertIn(heading, prompt)
+        self.assertIn("current text", prompt.lower())
+        self.assertIn("proposed", prompt.lower())
+        self.assertIn("untrusted", prompt.lower())
+        self.assertIn("harness limitations", prompt.lower())
+        self.assertIn("feedback.md", prompt.lower())
+        self.assertIn("advisory", prompt.lower())
+        self.assertIn("shell", prompt.lower())
+        self.assertIn("external", prompt.lower())
+
+    def test_report_prints_the_complete_feedback(self) -> None:
+        self.write_case()
+        feedback_text = (
+            "# Summary\n\nAll cases passed with a caveat.\n\n"
+            "# Case Evidence\n\nsummarize-invoice: output-states-total is true.\n\n"
+            "# Skill Defects\n\nNone found in this run.\n\n"
+            "# Eval Defects\n\nNone found in this run.\n\n"
+            "# Recommended Next Step\n\nAdd a case for missing totals.\n"
+        )
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            feedback={"feedback_text": feedback_text},
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn(feedback_text.rstrip("\n"), result.stdout)
+
+    def test_feedback_model_defaults_to_the_grader_model_and_can_be_overridden(
+        self,
+    ) -> None:
+        self.write_case()
+        self.write_fake_responses(default=self.loaded_response())
+
+        default = self.evaluate()
+
+        self.assertEqual(default.returncode, 0, default.stdout)
+        self.assertEqual(self.feedback_invocation()["arguments"][6], "test/model")
+        self.assertIn("Feedback model: test/model", default.stdout)
+
+        grader_override = self.evaluate("--grader-model", "test/grader")
+
+        self.assertEqual(grader_override.returncode, 0, grader_override.stdout)
+        self.assertEqual(self.feedback_invocation()["arguments"][6], "test/grader")
+        self.assertIn("Feedback model: test/grader", grader_override.stdout)
+
+        feedback_override = self.evaluate("--feedback-model", "test/feedback")
+
+        self.assertEqual(feedback_override.returncode, 0, feedback_override.stdout)
+        self.assertEqual(self.feedback_invocation()["arguments"][6], "test/feedback")
+        self.assertIn("Feedback model: test/feedback", feedback_override.stdout)
+
+    def test_feedback_failure_prints_stderr_warns_and_keeps_the_exit_code(
+        self,
+    ) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            feedback={"stderr": "feedback exploded\n", "exit": 1},
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Feedback error: feedback agent exited with 1", result.stdout)
+        self.assertIn("feedback exploded", result.stdout)
+        self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
+        self.assertEqual(len(self.calls_for("feedback")), 1)
+        run_root = self.run_directories()[0]
+        self.assertTrue(run_root.is_dir())
+        self.assertFalse((run_root / "feedback-transcript.jsonl").exists())
+        self.assertFalse((run_root / "feedback-stderr.txt").exists())
+
+    def test_feedback_failure_does_not_change_a_failure_exit_code(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            default_grader={"grade": {"output-states-total": False}},
+            feedback={"stderr": "feedback exploded\n", "exit": 1},
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("FAIL summarize-invoice", result.stdout)
+        self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
+
+    def test_missing_feedback_file_is_a_warning_not_an_error(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            feedback={},
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Feedback error: feedback.md is missing", result.stdout)
+        self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
+
+    def test_feedback_still_runs_after_a_load_error(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default={"stdout": text_stdout("No skill.\n"), "exit": 0}
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertEqual(len(self.calls_for("feedback")), 1)

@@ -11,6 +11,28 @@ from typing import Any
 
 SCRIPT = Path(sys.executable).with_name("skill-evaluation")
 
+DEFAULT_FEEDBACK_TEXT = """\
+# Summary
+
+One case passed.
+
+# Case Evidence
+
+The case is checked in.
+
+# Skill Defects
+
+None.
+
+# Eval Defects
+
+None.
+
+# Recommended Next Step
+
+None.
+"""
+
 FAKE_OPENCODE_SCRIPT = """\
 import json
 import os
@@ -38,9 +60,18 @@ if "--agent" in arguments:
     if index + 1 < len(arguments):
         agent = arguments[index + 1]
 
-case_id = cwd.parent.name if cwd.name == "workspace" else cwd.name
-role = "target" if cwd.name == "workspace" else "grader"
-suffix = "" if role == "target" else f".{role}"
+if cwd.name == "workspace":
+    role = "target"
+    case_id = cwd.parent.name
+    suffix = ""
+elif (cwd / ".harness").is_dir():
+    role = "feedback"
+    case_id = "feedback"
+    suffix = ""
+else:
+    role = "grader"
+    case_id = cwd.name
+    suffix = ".grader"
 (capture / f"{case_id}{suffix}.json").write_text(
     json.dumps(
         {
@@ -92,6 +123,13 @@ if role == "grader":
             grade_path.write_text(
                 json.dumps({key: True for key in template}), encoding="utf-8"
             )
+elif role == "feedback":
+    response = spec.get("feedback", spec.get("default_feedback", {}))
+    feedback_path = cwd / "feedback.md"
+    if response.get("delete_feedback"):
+        feedback_path.unlink(missing_ok=True)
+    elif "feedback_text" in response:
+        feedback_path.write_text(response["feedback_text"], encoding="utf-8")
 else:
     response = spec.get("cases", {}).get(case_id, spec.get("default", {}))
 sys.stdout.write(response.get("stdout", ""))

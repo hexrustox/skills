@@ -16,6 +16,8 @@ from skill_evaluation.suite import (
     FIXTURE_DIR,
     RESERVED_DESTINATIONS,
     RESERVED_DIRECTORY,
+    SKILL_FILE,
+    SPEC_FILE,
     EvalCase,
     EvalSuite,
 )
@@ -170,12 +172,27 @@ def _copy_fixtures(case: EvalCase, workspace: Path) -> None:
 
 
 def _install_skill(skill_dir: Path, skill_id: str, workspace: Path) -> None:
-    target = workspace / SKILLS_RELATIVE_PATH / skill_id
-    target.mkdir(parents=True)
-    manifest = skill_dir / "SKILL.md"
+    copy_skill_resources(skill_dir, workspace / SKILLS_RELATIVE_PATH / skill_id)
+
+
+def copy_skill_resources(
+    skill_dir: Path,
+    destination: Path,
+    *,
+    include_spec: bool = False,
+) -> None:
+    """Copy a skill's runtime resources, optionally including its SPEC."""
+    destination.mkdir(parents=True)
+    manifest = skill_dir / SKILL_FILE
     if manifest.is_symlink():
         raise EvaluationError(f"skill manifest must not be a symlink: {manifest}")
-    shutil.copy2(manifest, target / "SKILL.md")
+    shutil.copy2(manifest, destination / SKILL_FILE)
+    if include_spec:
+        spec = skill_dir / SPEC_FILE
+        if spec.is_symlink():
+            raise EvaluationError(f"skill spec must not be a symlink: {spec}")
+        if spec.is_file():
+            shutil.copy2(spec, destination / SPEC_FILE)
     for name in RUNTIME_DIRECTORIES:
         source = skill_dir / name
         if source.is_symlink():
@@ -189,7 +206,7 @@ def _install_skill(skill_dir: Path, skill_id: str, workspace: Path) -> None:
                 f"skill runtime resource must be a directory: {source}"
             )
         _require_no_symlinks(source)
-        shutil.copytree(source, target / name)
+        shutil.copytree(source, destination / name)
 
 
 def _require_no_symlinks(directory: Path) -> None:

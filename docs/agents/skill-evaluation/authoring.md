@@ -69,6 +69,6 @@ src/<skill-id>/tests/<case-id>/
 
 ## No evaluation or skill edits
 
-Authoring stops at validation. Do not run `skill-evaluation evaluate`, inspect target output, or grade anything; evaluation is a separate workflow in a separate session.
+Authoring stops at validation. Do not run `skill-evaluation evaluate`, inspect target output, or grade anything; evaluation is a separate workflow in a separate session, covered by `docs/agents/skill-evaluation/evaluation.md`.
 
 Do not edit `SKILL.md`, `SPEC.md`, references, or any other skill file. If the SPEC is insufficient, report the gap rather than changing the skill. Changing the skill or its SPEC is a separate task.
