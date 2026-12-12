@@ -14,6 +14,10 @@ Run these only when the user asks; routine skill edits stay focused on the reque
 - **Author skill output eval cases:** read `docs/agents/skill-evaluation/authoring.md`.
 - **Evaluate a skill's output:** read `docs/agents/skill-evaluation/evaluation.md`.
 
+## Tools
+
+Python tooling lives in `tools/`; `tools/AGENTS.md` has the workspace checks, and `tools/skill-evaluation/AGENTS.md` has the skill-evaluation install, run, unit-test, real-smoke, and verify commands.
+
 ## Agent skills
 
 ### Issue tracker

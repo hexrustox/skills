@@ -2,6 +2,8 @@
 
 Write and validate output-evaluation cases for one skill at a time, from its SPEC only.
 
+Run `skill-evaluation validate` from the editable install described in `tools/skill-evaluation/AGENTS.md`.
+
 ## Input
 
 Read only `src/<skill-id>/SPEC.md`. Do not read `SKILL.md`, any `references/` or other runtime resource, any existing case under `tests/`, or the skill's implementation. The cases must measure the contract, not the current implementation.
@@ -66,6 +68,13 @@ src/<skill-id>/tests/<case-id>/
 3. **Write the cases and fixtures.** Create only the directories and files described above. Done when every case directory contains exactly `eval.json`, `assertion.json`, and optional `files/`.
 4. **Validate and stop.** From the repository root, run `skill-evaluation validate src/<skill-id>`. Fix every reported field or path and rerun on exit 2. Done when validation exits 0 and prints the summary.
 5. **Report.** Name the files created, the cases and assertion counts, the validation summary, and any SPEC gap you had to stop on. Done when the report is delivered.
+
+## Limits
+
+- Cases are single-turn and self-contained, with synthetic fixtures only.
+- Validation checks structure, paths, and the fixture map; it does not judge whether an assertion is correct, observable, or achievable.
+- The evaluation target is file-only in v1. Do not author cases that need shell commands, web access, subagents, MCP, questions, or image generation; they cannot be evaluated.
+- Coverage is exactly one skill's authored suite. There is no repository-wide evaluation mode.
 
 ## No evaluation or skill edits
 

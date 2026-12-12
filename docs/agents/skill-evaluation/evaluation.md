@@ -4,6 +4,8 @@ Run one skill's validated output-eval cases in isolated sessions, grade each res
 
 ## Before you start
 
+Run `skill-evaluation` from the editable install described in `tools/skill-evaluation/AGENTS.md`; that guide also covers the unit tests, the real smoke test, and workspace verification. The dev shell mounts `/tmp/skill-evaluation`, so kept run roots survive the container.
+
 Evaluate in a session separate from the one that authored or edited the skill or its cases. Do not edit `SKILL.md`, `SPEC.md`, the runtime resources, or anything under `tests/` in this session — not even through a subagent. Authoring and evaluation are deliberately separate so that a run cannot be steered by case edits made after seeing results.
 
 Run an evaluation once per decision. Apply accepted changes in a later authoring session, then evaluate again.

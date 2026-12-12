@@ -12,6 +12,13 @@ uv tool install --editable .
 
 The install is editable, so source edits take effect without reinstalling. Rerun only after changing the console entry point or package metadata.
 
+## Workflows
+
+Both are explicit-request workflows; do not mix them.
+
+- **Author skill output eval cases:** `docs/agents/skill-evaluation/authoring.md`.
+- **Evaluate a skill's output:** `docs/agents/skill-evaluation/evaluation.md`.
+
 ## Run
 
 ```sh
@@ -34,6 +41,86 @@ Each invocation creates `/tmp/skill-evaluation/run-<random>`; `SKILL_EVALUATION_
 uv run python -m unittest discover -s tests -v
 ```
 
+## Real smoke test
+
+Run after changing workspace setup, permission configs, transcript parsing, grading, feedback, or the report. The unit suite uses a fake `opencode`; this test launches real OpenCode, so it needs network access and a configured provider.
+
+Use a throwaway synthetic skill outside the repository. Do not commit it. From this directory:
+
+```sh
+smoke=$(mktemp -d /tmp/skill-evaluation/smoke.XXXXXX)
+skill="$smoke/capitalize-lines"
+mkdir -p "$skill/tests/capitalize-input/files"
+
+cat > "$skill/SKILL.md" <<'EOF'
+---
+name: capitalize-lines
+description: Capitalize the first letter of every line in a text report.
+---
+
+# Capitalize Lines
+
+Read the input file named in the request, capitalize the first letter of every line, and write the result to the output file named in the request. Preserve line order, punctuation, and everything after each first letter.
+EOF
+
+cat > "$skill/SPEC.md" <<'EOF'
+# capitalize-lines
+
+## Trigger
+
+Fire when the user asks to capitalize the first letter of every line in a report.
+
+## Job
+
+Read the named input file and write a copy with each line's first letter capitalized to the named output file.
+
+## Non-goals
+
+Does not change wording, punctuation, or line order, and does not summarize the report.
+EOF
+
+cat > "$skill/tests/capitalize-input/eval.json" <<'EOF'
+{
+  "prompt": "Capitalize the first letter of every line in input.txt and write the result to output.txt.",
+  "files": {"input.txt": "input.txt"}
+}
+EOF
+
+printf 'alpha beta\nsecond line\n' > "$skill/tests/capitalize-input/files/input.txt"
+
+cat > "$skill/tests/capitalize-input/assertion.json" <<'EOF'
+{
+  "output-exists": "output.txt exists in the workspace.",
+  "every-line-capitalized": "Every non-empty line in output.txt starts with an uppercase letter.",
+  "words-and-order-preserved": "output.txt contains the same words as input.txt in the same line order."
+}
+EOF
+
+skill-evaluation validate "$skill"
+```
+
+Validation must exit 0 and print `Cases: 1`.
+
+Pass this session's model unless the user names one, in `provider/model[#variant]` form:
+
+```sh
+skill-evaluation evaluate "$skill" --model <provider/model[#variant]> --keep
+```
+
+The run passes on exit 0 with `PASS capitalize-input load=LOADED`. The kept run root contains the case directory with `grade.json` set to `true` for every assertion and `grader-transcript.jsonl`, plus a run-level `feedback.md` with the five required headings; the summary reports the target model and the OpenCode version.
+
+Rerun the same command without `--keep` and confirm the report says the run root was deleted and the directory is gone.
+
+To check FAIL, add an assertion the output cannot satisfy, such as `"ends-with-zebra": "output.txt ends with the word zebra."`, and rerun. The case must be `FAIL`, the exit code 1, and the run root kept. Remove the assertion afterward.
+
+To check ERROR, rerun with `--timeout 0.001`. The target cannot finish, the case must be `ERROR`, the exit code is 2, and the run root is kept. The feedback run times out too and prints its warning; that is expected.
+
+Inspect the kept case directories for `transcript.jsonl`, `output.md`, `grade.json`, and the feedback, then remove the fixture:
+
+```sh
+rm -rf "$smoke"
+```
+
 ## Workspace verify
 
-Before finishing, run the workspace-wide ruff, formatting, and ty checks in `../AGENTS.md`.
+From `tools/`, run the ruff, formatting, and ty checks in `../AGENTS.md`, then the unit tests above.

@@ -29,15 +29,18 @@
             "opencode_data:/root/.local/share/opencode"
             "-v"
             "/tmp/skill-description-trigger:/tmp/skill-description-trigger"
+            "-v"
+            "/tmp/skill-evaluation:/tmp/skill-evaluation"
           ];
           wrappers = [
             "skills"
             "uv"
 
             "description-trigger"
+            "skill-evaluation"
           ];
           preShellHook = ''
-            mkdir -p /tmp/skill-description-trigger
+            mkdir -p /tmp/skill-description-trigger /tmp/skill-evaluation
           '';
         };
         container = pkgs.mkShellNoCC {
