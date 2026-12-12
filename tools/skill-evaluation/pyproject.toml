@@ -1,7 +1,7 @@
 [project]
 name = "skill-evaluation"
 version = "0.1.0"
-description = "Validate skill output evaluation cases."
+description = "Validate and evaluate skill output cases."
 requires-python = ">=3.11"
 dependencies = []
 

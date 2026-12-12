@@ -1,0 +1,689 @@
+"""Tests for the evaluate command, driven through the CLI."""
+
+from __future__ import annotations
+
+import json
+import stat
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+from support import (
+    install_fake_opencode,
+    run_cli,
+    skill_call_stdout,
+    text_stdout,
+)
+
+JsonPayload = str | dict[str, Any] | list[Any]
+
+
+class EvaluateTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.temp = Path(directory.name)
+        self.repo = self.temp / "repo"
+        self.skill = self.repo / "src" / "my-skill"
+        (self.skill / "tests").mkdir(parents=True)
+        (self.skill / "SKILL.md").write_text(
+            "---\nname: my-skill\ndescription: Summarize invoices.\n---\n",
+            encoding="utf-8",
+        )
+        (self.skill / "SPEC.md").write_text(
+            "# my-skill\n\nSummarize invoices.\n", encoding="utf-8"
+        )
+        self.tmp = self.temp / "tmp"
+        self.tmp.mkdir()
+        self.marker = self.temp / "opencode-was-launched"
+        self.spec_path = self.temp / "fake-opencode-spec.json"
+        self.capture = self.temp / "capture"
+        self.env = install_fake_opencode(self.temp)
+        self.env["SKILL_EVALUATION_RUN_ROOT"] = str(self.tmp)
+        self.env["FAKE_OPENCODE_MARKER"] = str(self.marker)
+        self.env["FAKE_OPENCODE_SPEC"] = str(self.spec_path)
+        self.env["FAKE_OPENCODE_CAPTURE_DIR"] = str(self.capture)
+        self.write_spec()
+
+    def write_case(
+        self,
+        identifier: str = "summarize-invoice",
+        *,
+        prompt: str = "Summarize the invoice in input.txt.",
+        files: JsonPayload | None = None,
+        assertions: JsonPayload | None = None,
+    ) -> Path:
+        case = self.skill / "tests" / identifier
+        case.mkdir(parents=True)
+        if files is None:
+            files = {}
+        if assertions is None:
+            assertions = {"output-states-total": "The output states the invoice total."}
+        (case / "eval.json").write_text(
+            json.dumps({"prompt": prompt, "files": files}),
+            encoding="utf-8",
+        )
+        (case / "assertion.json").write_text(
+            json.dumps(assertions),
+            encoding="utf-8",
+        )
+        return case
+
+    def write_fixture(
+        self, case: Path, source: str, content: str = "fixture\n"
+    ) -> Path:
+        path = case / "files" / source
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        return path
+
+    def write_spec(
+        self,
+        responses: dict[str, dict[str, Any]] | None = None,
+        default: dict[str, Any] | None = None,
+    ) -> Path:
+        self.spec_path.write_text(
+            json.dumps(
+                {"cases": responses or {}, "default": default or {}},
+            ),
+            encoding="utf-8",
+        )
+        return self.spec_path
+
+    def loaded_response(self) -> dict[str, Any]:
+        return {
+            "stdout": text_stdout("Done.\n") + skill_call_stdout("my-skill"),
+            "exit": 0,
+        }
+
+    def run_cli(
+        self,
+        *arguments: str | Path,
+        env: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        return run_cli(*arguments, cwd=self.temp, env=env or self.env)
+
+    def evaluate(self, *arguments: str | Path) -> subprocess.CompletedProcess[str]:
+        return self.run_cli(
+            "evaluate",
+            self.skill,
+            "--model",
+            "test/model",
+            *arguments,
+        )
+
+    def run_directories(self) -> list[Path]:
+        return sorted(path for path in self.tmp.iterdir() if path.is_dir())
+
+    def case_directories(self) -> list[Path]:
+        return sorted(
+            case
+            for run in self.run_directories()
+            for case in run.iterdir()
+            if case.is_dir()
+        )
+
+    def case_directory(self, identifier: str = "summarize-invoice") -> Path:
+        case = self.run_directories()[0] / identifier
+        self.assertTrue(case.is_dir(), f"missing case directory {case}")
+        return case
+
+    def workspace(self, identifier: str = "summarize-invoice") -> Path:
+        return self.case_directory(identifier) / "workspace"
+
+    def workspace_files(self, identifier: str = "summarize-invoice") -> list[str]:
+        workspace = self.workspace(identifier)
+        return sorted(
+            path.relative_to(workspace).as_posix()
+            for path in workspace.rglob("*")
+            if path.is_file()
+        )
+
+    def invocation(self, identifier: str = "summarize-invoice") -> dict[str, Any]:
+        return json.loads(
+            (self.capture / f"{identifier}.json").read_text(encoding="utf-8")
+        )
+
+    def stdin(self, identifier: str = "summarize-invoice") -> str:
+        return (self.capture / f"{identifier}.stdin.txt").read_text(encoding="utf-8")
+
+
+class EvaluateInvocationTest(EvaluateTestCase):
+    def test_evaluate_help_documents_the_skill_directory_and_model(self) -> None:
+        result = self.run_cli("evaluate", "--help")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("usage: skill-evaluation evaluate", result.stdout)
+        self.assertIn("skill-dir", result.stdout)
+        self.assertIn("--model", result.stdout)
+        self.assertIn("--standalone", result.stdout)
+
+    def test_model_is_required(self) -> None:
+        result = self.run_cli("evaluate", self.skill)
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--model", result.stderr)
+        self.assertFalse(self.marker.exists(), "missing model launched OpenCode")
+
+    def test_invalid_case_exits_2_without_launching_opencode(self) -> None:
+        case = self.write_case()
+        (case / "eval.json").write_text("{ not json", encoding="utf-8")
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("invalid JSON", result.stderr)
+        self.assertFalse(self.marker.exists(), "preflight launched OpenCode")
+        self.assertEqual(self.run_directories(), [])
+
+    def test_no_cases_exits_2_without_launching_opencode(self) -> None:
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("no eval cases", result.stderr)
+        self.assertFalse(self.marker.exists(), "preflight launched OpenCode")
+        self.assertEqual(self.run_directories(), [])
+
+    def test_missing_skill_manifest_exits_2_without_launching_opencode(self) -> None:
+        (self.skill / "SKILL.md").unlink()
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("SKILL.md", result.stderr)
+        self.assertFalse(self.marker.exists(), "preflight launched OpenCode")
+        self.assertEqual(self.run_directories(), [])
+
+    def test_missing_spec_does_not_block_evaluation(self) -> None:
+        self.write_case()
+        (self.skill / "SPEC.md").unlink()
+        self.write_spec(default=self.loaded_response())
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("LOADED summarize-invoice", result.stdout)
+
+    def test_unusable_run_root_exits_2_without_launching_opencode(self) -> None:
+        self.write_case()
+        root_file = self.temp / "run-root"
+        root_file.write_text("not a directory", encoding="utf-8")
+        env = {**self.env, "SKILL_EVALUATION_RUN_ROOT": str(root_file)}
+
+        result = self.run_cli("evaluate", self.skill, "--model", "test/model", env=env)
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("could not create a run directory", result.stderr)
+        self.assertFalse(self.marker.exists(), "invalid run root launched OpenCode")
+
+
+class EvaluateLayoutTest(EvaluateTestCase):
+    def test_case_directory_holds_config_prompt_assertions_workspace_and_results(
+        self,
+    ) -> None:
+        case = self.write_case(files={"invoice.txt": "input/invoice.txt"})
+        self.write_fixture(case, "invoice.txt", "Total: 42\n")
+        self.write_spec(default=self.loaded_response())
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        run_directories = self.run_directories()
+        self.assertEqual(len(run_directories), 1)
+        self.assertRegex(run_directories[0].name, r"^run-[a-z0-9_]+$")
+        self.assertIn(f"Run root: {run_directories[0]}", result.stdout)
+
+        directory = self.case_directory()
+        self.assertTrue((directory / "eval.json").is_file())
+        self.assertTrue((directory / "assertion.json").is_file())
+        self.assertTrue((directory / "prompt.md").is_file())
+        self.assertTrue((directory / "output.md").is_file())
+        self.assertTrue((directory / "transcript.jsonl").is_file())
+        self.assertTrue((directory / "stderr.txt").is_file())
+        self.assertTrue(
+            (directory / "workspace" / ".opencode" / "opencode.json").is_file()
+        )
+        self.assertTrue(
+            (
+                directory
+                / "workspace"
+                / ".opencode"
+                / "skills"
+                / "my-skill"
+                / "SKILL.md"
+            ).is_file()
+        )
+        self.assertEqual(
+            (directory / "eval.json").read_text(encoding="utf-8"),
+            (case / "eval.json").read_text(encoding="utf-8"),
+        )
+        self.assertEqual(
+            (directory / "assertion.json").read_text(encoding="utf-8"),
+            (case / "assertion.json").read_text(encoding="utf-8"),
+        )
+        self.assertEqual(
+            (directory / "prompt.md").read_text(encoding="utf-8"),
+            "Summarize the invoice in input.txt.",
+        )
+        self.assertEqual(
+            (directory / "output.md").read_text(encoding="utf-8"), "Done.\n"
+        )
+        self.assertEqual(
+            (directory / "transcript.jsonl").read_text(encoding="utf-8"),
+            self.loaded_response()["stdout"],
+        )
+        self.assertEqual((directory / "stderr.txt").read_text(encoding="utf-8"), "")
+
+    def test_only_mapped_fixtures_and_runtime_skill_resources_reach_the_workspace(
+        self,
+    ) -> None:
+        case = self.write_case(
+            files={
+                "input/invoice.txt": "input/invoice.txt",
+                "notes.md": "docs/notes.md",
+            }
+        )
+        invoice = self.write_fixture(case, "input/invoice.txt", "Total: 42\n")
+        notes = self.write_fixture(case, "notes.md", "Notes\n")
+        self.write_fixture(case, "unused.txt", "unused\n")
+        invoice.chmod(0o640)
+        notes.chmod(0o600)
+
+        skill = self.skill
+        (skill / "SPEC.md").write_text("contract\n", encoding="utf-8")
+        (skill / "tests" / "secret.md").write_text("case data\n", encoding="utf-8")
+        (skill / "description-trigger.json").write_text("{}", encoding="utf-8")
+        (skill / "notes.txt").write_text("loose\n", encoding="utf-8")
+        (skill / ".hidden").write_text("hidden\n", encoding="utf-8")
+        for name in ("references", "scripts", "assets", "agents"):
+            (skill / name).mkdir()
+        (skill / "references" / "guide.md").write_text("guide\n", encoding="utf-8")
+        script = skill / "scripts" / "run.sh"
+        script.write_text("#!/bin/sh\n", encoding="utf-8")
+        script.chmod(0o755)
+        (skill / "assets" / "logo.txt").write_text("logo\n", encoding="utf-8")
+        (skill / "agents" / "helper.md").write_text("helper\n", encoding="utf-8")
+        self.write_spec(default=self.loaded_response())
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            self.workspace_files(),
+            [
+                ".opencode/opencode.json",
+                ".opencode/skills/my-skill/SKILL.md",
+                ".opencode/skills/my-skill/agents/helper.md",
+                ".opencode/skills/my-skill/assets/logo.txt",
+                ".opencode/skills/my-skill/references/guide.md",
+                ".opencode/skills/my-skill/scripts/run.sh",
+                "docs/notes.md",
+                "input/invoice.txt",
+            ],
+        )
+        workspace = self.workspace()
+        self.assertEqual(
+            stat.S_IMODE((workspace / "input" / "invoice.txt").stat().st_mode),
+            0o640,
+        )
+        self.assertEqual(
+            stat.S_IMODE((workspace / "docs" / "notes.md").stat().st_mode),
+            0o600,
+        )
+        self.assertEqual(
+            stat.S_IMODE(
+                (workspace / ".opencode" / "skills" / "my-skill" / "scripts" / "run.sh")
+                .stat()
+                .st_mode
+            ),
+            0o755,
+        )
+
+    def test_each_case_gets_a_fresh_workspace_and_target_agent(self) -> None:
+        first = self.write_case(files={"input.txt": "input.txt"})
+        self.write_fixture(first, "input.txt", "first\n")
+        second = self.write_case(
+            "second-case",
+            prompt="Summarize the second invoice.",
+            files={"input.txt": "input.txt"},
+        )
+        self.write_fixture(second, "input.txt", "second\n")
+        self.write_spec(
+            responses={
+                "summarize-invoice": self.loaded_response(),
+                "second-case": self.loaded_response(),
+            }
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.case_directories()), 2)
+        self.assertEqual(len(self.run_directories()), 1)
+        self.assertEqual(
+            (self.workspace() / "input.txt").read_text(encoding="utf-8"), "first\n"
+        )
+        self.assertEqual(
+            (self.workspace("second-case") / "input.txt").read_text(encoding="utf-8"),
+            "second\n",
+        )
+        first_config = json.loads(
+            (self.workspace() / ".opencode" / "opencode.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        second_config = json.loads(
+            (self.workspace("second-case") / ".opencode" / "opencode.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        first_agent = next(iter(first_config["agents"]))
+        second_agent = next(iter(second_config["agents"]))
+        self.assertNotEqual(first_agent, second_agent)
+
+    def test_target_config_allows_file_tools_and_only_the_target_skill(self) -> None:
+        self.write_case()
+        self.write_spec(default=self.loaded_response())
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        workspace = self.workspace()
+        config = json.loads(
+            (workspace / ".opencode" / "opencode.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(len(config["agents"]), 1)
+        agent_name, definition = next(iter(config["agents"].items()))
+        self.assertEqual(definition["mode"], "primary")
+        self.assertNotIn("model", definition)
+        self.assertNotIn("prompt", definition)
+        self.assertNotIn("steps", definition)
+
+        permissions = definition["permissions"]
+        self.assertEqual(
+            permissions[0],
+            {"action": "*", "resource": "*", "effect": "deny"},
+        )
+        allows = [
+            (rule["action"], rule["resource"])
+            for rule in permissions
+            if rule["effect"] == "allow"
+        ]
+        self.assertEqual(
+            {action for action, _ in allows},
+            {"read", "glob", "grep", "edit", "skill"},
+        )
+        self.assertIn(("skill", "my-skill"), allows)
+        self.assertIn(("read", ".opencode/skills/*"), allows)
+
+        denies = {
+            (rule["action"], rule["resource"])
+            for rule in permissions
+            if rule["effect"] == "deny"
+        }
+        for action in (
+            "external_directory",
+            "shell",
+            "webfetch",
+            "websearch",
+            "subagent",
+            "question",
+            "mcp",
+            "generate_image",
+            "execute",
+        ):
+            with self.subTest(action=action):
+                self.assertIn((action, "*"), denies)
+        for path in (
+            ".opencode",
+            ".opencode/*",
+            "opencode.json",
+            "opencode.jsonc",
+            "AGENTS.md",
+            "CLAUDE.md",
+        ):
+            with self.subTest(path=path):
+                self.assertIn(("edit", path), denies)
+
+        invocation = self.invocation()
+        self.assertEqual(invocation["arguments"][4], agent_name)
+
+    def test_prompt_is_preserved_and_combined_with_the_skill_instruction_on_stdin(
+        self,
+    ) -> None:
+        prompt = 'Summarize "input.txt".\nKeep it short.\n'
+        self.write_case(prompt=prompt)
+        self.write_spec(default=self.loaded_response())
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        directory = self.case_directory()
+        self.assertEqual((directory / "prompt.md").read_text(encoding="utf-8"), prompt)
+        self.assertEqual(
+            self.stdin(),
+            "Use the skill tool to load the my-skill skill, then complete this "
+            f"request.\n\n{prompt}",
+        )
+
+    def test_target_command_uses_the_workspace_and_archived_json_output(self) -> None:
+        self.write_case()
+        self.write_spec(default=self.loaded_response())
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        invocation = self.invocation()
+        self.assertEqual(
+            invocation["arguments"],
+            [
+                "run",
+                "--format",
+                "json",
+                "--agent",
+                invocation["arguments"][4],
+                "--model",
+                "test/model",
+                "--archived",
+            ],
+        )
+        workspace = str(self.workspace())
+        self.assertEqual(invocation["cwd"], workspace)
+        self.assertEqual(invocation["pwd"], workspace)
+
+    def test_standalone_is_passed_through_to_opencode(self) -> None:
+        self.write_case()
+        self.write_spec(default=self.loaded_response())
+
+        result = self.evaluate("--standalone")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.invocation()["arguments"][-1], "--standalone")
+
+    def test_output_md_contains_the_final_assistant_message(self) -> None:
+        self.write_case()
+        self.write_spec(
+            default={
+                "stdout": (
+                    text_stdout("First message.\n", message_id="msg_first")
+                    + skill_call_stdout("my-skill")
+                    + text_stdout("Final ", message_id="msg_final")
+                    + text_stdout("answer.\n", message_id="msg_final")
+                    + text_stdout("Not shown.\n", event_type="reasoning")
+                ),
+                "exit": 0,
+            }
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            (self.case_directory() / "output.md").read_text(encoding="utf-8"),
+            "Final answer.\n",
+        )
+
+
+class EvaluateLoadTest(EvaluateTestCase):
+    def test_completed_target_skill_call_reports_loaded_and_exits_zero(self) -> None:
+        self.write_case()
+        self.write_spec(default=self.loaded_response())
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("LOADED summarize-invoice", result.stdout)
+        self.assertIn("Loaded: 1", result.stdout)
+        self.assertIn("Error: 0", result.stdout)
+        self.assertIn("Cases: 1", result.stdout)
+        self.assertIn(f"Run root: {self.run_directories()[0]}", result.stdout)
+
+    def test_missing_target_skill_call_is_error(self) -> None:
+        self.write_case()
+        self.write_spec(default={"stdout": text_stdout("Done.\n"), "exit": 0})
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertIn("Error: target skill my-skill was not loaded", result.stdout)
+        self.assertIn("Loaded: 0", result.stdout)
+        self.assertIn("Error: 1", result.stdout)
+        self.assertNotEqual(self.run_directories(), [])
+
+    def test_errored_target_skill_call_is_error(self) -> None:
+        self.write_case()
+        self.write_spec(
+            default={
+                "stdout": skill_call_stdout("my-skill", status="error"),
+                "exit": 0,
+            }
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertIn("Error: target skill call failed: denied", result.stdout)
+
+    def test_incomplete_target_skill_call_is_error(self) -> None:
+        self.write_case()
+        self.write_spec(
+            default={
+                "stdout": skill_call_stdout("my-skill", status="running"),
+                "exit": 0,
+            }
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertIn(
+            "Error: target skill call did not reach a terminal status",
+            result.stdout,
+        )
+
+    def test_errored_target_call_after_a_completed_one_is_error(self) -> None:
+        self.write_case()
+        self.write_spec(
+            default={
+                "stdout": skill_call_stdout("my-skill")
+                + skill_call_stdout("my-skill", status="error"),
+                "exit": 0,
+            }
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertIn("Error: target skill call failed: denied", result.stdout)
+
+    def test_other_skill_call_does_not_count_as_the_target_skill(self) -> None:
+        self.write_case()
+        self.write_spec(
+            default={"stdout": skill_call_stdout("another-skill"), "exit": 0}
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertIn("Diagnostic: other skill loaded: another-skill", result.stdout)
+
+    def test_skill_id_match_is_exact(self) -> None:
+        self.write_case()
+        self.write_spec(
+            default={"stdout": skill_call_stdout("my-skill-extra"), "exit": 0}
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertIn("Diagnostic: other skill loaded: my-skill-extra", result.stdout)
+
+    def test_run_level_error_event_is_error(self) -> None:
+        self.write_case()
+        error_event = json.dumps(
+            {
+                "type": "error",
+                "timestamp": 1,
+                "sessionID": "ses_evaluation",
+                "error": {"type": "unknown", "message": "evaluation failed"},
+            }
+        )
+        self.write_spec(default={"stdout": error_event + "\n", "exit": 0})
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertIn("Error: evaluation failed", result.stdout)
+
+    def test_malformed_transcript_is_error(self) -> None:
+        self.write_case()
+        self.write_spec(default={"stdout": "{ not json\n", "exit": 0})
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertIn("Error: transcript contained a malformed line", result.stdout)
+
+    def test_nonzero_exit_after_completed_target_call_still_loads(self) -> None:
+        self.write_case()
+        self.write_spec(default={"stdout": skill_call_stdout("my-skill"), "exit": 1})
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("LOADED summarize-invoice", result.stdout)
+        self.assertIn(
+            "Note: OpenCode exited with 1 after the target skill call",
+            result.stdout,
+        )
+
+    def test_error_takes_precedence_over_loaded_in_the_exit_code(self) -> None:
+        self.write_case("first-case")
+        self.write_case("second-case", prompt="Summarize the second invoice.")
+        self.write_spec(
+            responses={
+                "first-case": self.loaded_response(),
+                "second-case": {"stdout": text_stdout("No skill.\n"), "exit": 0},
+            }
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("LOADED first-case", result.stdout)
+        self.assertIn("ERROR second-case", result.stdout)
+        self.assertIn("Loaded: 1", result.stdout)
+        self.assertIn("Error: 1", result.stdout)
+        self.assertIn("Cases: 2", result.stdout)
+        self.assertEqual(len(self.case_directories()), 2)
+        self.assertEqual(len(self.run_directories()), 1)

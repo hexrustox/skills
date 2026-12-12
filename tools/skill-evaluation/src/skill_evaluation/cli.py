@@ -6,6 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from skill_evaluation.run import EvaluationError, evaluate_cases, format_report
 from skill_evaluation.suite import SuiteError, load_suite
 
 
@@ -13,7 +14,7 @@ def main(argv: list[str] | None = None) -> int:
     """Run the command-line interface."""
     parser = argparse.ArgumentParser(
         prog="skill-evaluation",
-        description="Validate skill output evaluation cases.",
+        description="Validate and evaluate skill output evaluation cases.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -29,6 +30,30 @@ def main(argv: list[str] | None = None) -> int:
         help="Skill directory to validate.",
     )
     validate.set_defaults(handler=_run_validate)
+
+    evaluate = subparsers.add_parser(
+        "evaluate",
+        help="Run one skill's eval cases against an isolated target agent.",
+        description="Run one skill's eval cases against an isolated target agent.",
+    )
+    evaluate.add_argument(
+        "skill_dir",
+        metavar="skill-dir",
+        type=Path,
+        help="Skill directory to evaluate.",
+    )
+    evaluate.add_argument(
+        "--model",
+        required=True,
+        metavar="MODEL",
+        help="Model for the target agent, as provider/model[#variant].",
+    )
+    evaluate.add_argument(
+        "--standalone",
+        action="store_true",
+        help="Pass --standalone to opencode run to avoid a shared background service.",
+    )
+    evaluate.set_defaults(handler=_run_evaluate)
 
     arguments = parser.parse_args(argv)
     return arguments.handler(arguments)
@@ -46,3 +71,24 @@ def _run_validate(arguments: argparse.Namespace) -> int:
     print(f"Assertions: {suite.assertion_count}")
     print(f"Fixtures: {suite.fixture_count}")
     return 0
+
+
+def _run_evaluate(arguments: argparse.Namespace) -> int:
+    try:
+        suite = load_suite(arguments.skill_dir, require_spec=False)
+    except SuiteError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+
+    try:
+        report = evaluate_cases(
+            suite,
+            arguments.model,
+            standalone=arguments.standalone,
+        )
+    except EvaluationError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+
+    print(format_report(report))
+    return report.exit_code
