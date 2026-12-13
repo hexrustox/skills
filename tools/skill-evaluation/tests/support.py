@@ -1,15 +1,35 @@
-"""Shared helpers for CLI subprocess tests."""
+"""Shared helpers for CLI tests."""
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
+import signal
 import subprocess
 import sys
+import threading
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any
+from unittest import mock
+
+from skill_evaluation.cli import main
+from skill_evaluation.target import read_opencode_version as _read_opencode_version
 
 SCRIPT = Path(sys.executable).with_name("skill-evaluation")
+
+_opencode_versions: dict[str, str] = {}
+
+
+def _cached_opencode_version() -> str:
+    """Probe OpenCode once per fake version instead of once per evaluate."""
+    key = os.environ.get("FAKE_OPENCODE_VERSION", "")
+    if key not in _opencode_versions:
+        _opencode_versions[key] = _read_opencode_version()
+    return _opencode_versions[key]
+
 
 DEFAULT_FEEDBACK_TEXT = """\
 # Summary
@@ -281,7 +301,79 @@ def max_concurrency(events: list[dict[str, Any]]) -> int:
     return peak
 
 
+@contextlib.contextmanager
+def _deadline(command: list[str], timeout: float | None) -> Generator[None, None, None]:
+    """Raise TimeoutExpired if an in-process command overruns."""
+    if (
+        timeout is None
+        or not hasattr(signal, "setitimer")
+        or threading.current_thread() is not threading.main_thread()
+    ):
+        yield
+        return
+
+    def expire(signum: int, frame: Any) -> None:
+        raise subprocess.TimeoutExpired(command, timeout)
+
+    previous_handler = signal.signal(signal.SIGALRM, expire)
+    previous_timer = signal.setitimer(signal.ITIMER_REAL, timeout)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, *previous_timer)
+        signal.signal(signal.SIGALRM, previous_handler)
+
+
 def run_cli(
+    *arguments: str | Path,
+    cwd: Path,
+    env: dict[str, str] | None = None,
+    timeout: float | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Run the CLI in-process and capture its output."""
+    argv = [str(argument) for argument in arguments]
+    command = [str(SCRIPT), *argv]
+    stdout = io.StringIO()
+    stderr = io.StringIO()
+    previous_cwd = os.getcwd()
+    environment = (
+        contextlib.nullcontext()
+        if env is None
+        else mock.patch.dict(os.environ, env, clear=True)
+    )
+    try:
+        os.chdir(cwd)
+        with (
+            environment,
+            _deadline(command, timeout),
+            mock.patch(
+                "skill_evaluation.run.read_opencode_version",
+                _cached_opencode_version,
+            ),
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
+        ):
+            try:
+                returncode = main(argv)
+            except SystemExit as error:
+                if error.code is None:
+                    returncode = 0
+                elif isinstance(error.code, int):
+                    returncode = error.code
+                else:
+                    print(error.code, file=sys.stderr)
+                    returncode = 1
+    finally:
+        os.chdir(previous_cwd)
+    return subprocess.CompletedProcess(
+        command,
+        returncode,
+        stdout.getvalue(),
+        stderr.getvalue(),
+    )
+
+
+def run_installed_cli(
     *arguments: str | Path,
     cwd: Path,
     env: dict[str, str] | None = None,

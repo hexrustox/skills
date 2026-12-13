@@ -10,11 +10,15 @@ import time
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from support import install_fake_opencode, run_cli, skill_call_stdout
 
 JsonPayload = str | dict[str, Any] | list[Any]
 Response = dict[str, Any] | list[dict[str, Any]]
+
+TEST_TIMEOUT = 0.2
+TEST_GRACE_SECONDS = 0.1
 
 
 def valid_cases() -> dict[str, Any]:
@@ -980,7 +984,7 @@ class EvaluateParallelTest(EvaluateTestCase):
         prompts: dict[str, Response] = {
             case["prompt"]: {
                 "stdout": (skill_call_stdout("my-skill") if case["expect"] else ""),
-                "sleep": 0.05,
+                "sleep": 0.1,
             }
             for case in self.cases.values()
         }
@@ -1002,7 +1006,7 @@ class EvaluateParallelTest(EvaluateTestCase):
         prompts: dict[str, Response] = {
             case["prompt"]: {
                 "stdout": (skill_call_stdout("my-skill") if case["expect"] else ""),
-                "sleep": 0.05,
+                "sleep": 0.1,
             }
             for case in self.cases.values()
         }
@@ -1237,6 +1241,15 @@ class EvaluateCleanupTest(EvaluateTestCase):
 
 
 class EvaluateTimeoutTest(EvaluateTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        grace = mock.patch(
+            "description_trigger.probe.TERMINATION_GRACE_SECONDS",
+            TEST_GRACE_SECONDS,
+        )
+        grace.start()
+        self.addCleanup(grace.stop)
+
     def hang(
         self,
         prompt: str,
@@ -1301,7 +1314,7 @@ class EvaluateTimeoutTest(EvaluateTestCase):
         self.hang(self.cases["direct-request"]["prompt"])
 
         started = time.monotonic()
-        result = self.evaluate("--timeout", "0.5")
+        result = self.evaluate("--timeout", str(TEST_TIMEOUT))
         elapsed = time.monotonic() - started
 
         self.assertLess(elapsed, 10)
@@ -1313,7 +1326,8 @@ class EvaluateTimeoutTest(EvaluateTestCase):
             "Error: OpenCode timed out before loading my-skill", result.stdout
         )
         self.assertIn(
-            "Diagnostic: probe timed out after 0.5s; sent SIGTERM", result.stdout
+            f"Diagnostic: probe timed out after {TEST_TIMEOUT}s; sent SIGTERM",
+            result.stdout,
         )
         probe = self.timed_probe("direct-request")
         self.assertTrue((probe / "transcript.jsonl").is_file())
@@ -1326,7 +1340,7 @@ class EvaluateTimeoutTest(EvaluateTestCase):
         )
 
         started = time.monotonic()
-        result = self.evaluate("--timeout", "0.5", "--keep")
+        result = self.evaluate("--timeout", str(TEST_TIMEOUT), "--keep")
         elapsed = time.monotonic() - started
 
         self.assertLess(elapsed, 10)
@@ -1338,7 +1352,8 @@ class EvaluateTimeoutTest(EvaluateTestCase):
             "Note: OpenCode timed out after the target skill call", result.stdout
         )
         self.assertIn(
-            "Diagnostic: probe timed out after 0.5s; sent SIGTERM", result.stdout
+            f"Diagnostic: probe timed out after {TEST_TIMEOUT}s; sent SIGTERM",
+            result.stdout,
         )
         probe = self.timed_probe("direct-request")
         self.assertTrue((probe / "transcript.jsonl").is_file())
@@ -1350,14 +1365,16 @@ class EvaluateTimeoutTest(EvaluateTestCase):
         self.hang(self.cases["direct-request"]["prompt"], ignore_sigterm=True)
 
         started = time.monotonic()
-        result = self.evaluate("--timeout", "0.5")
+        result = self.evaluate("--timeout", str(TEST_TIMEOUT))
         elapsed = time.monotonic() - started
 
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("ERROR direct-request", result.stdout)
         self.assertTrue(marker.is_file(), "SIGTERM was not delivered")
-        self.assertIn("sent SIGTERM, then SIGKILL after 1s", result.stdout)
-        self.assertGreaterEqual(elapsed, 1.4)
+        self.assertIn(
+            f"sent SIGTERM, then SIGKILL after {TEST_GRACE_SECONDS:g}s", result.stdout
+        )
+        self.assertGreaterEqual(elapsed, TEST_TIMEOUT + TEST_GRACE_SECONDS - 0.1)
         self.assertLess(elapsed, 10)
         self.assert_process_stopped(self.timed_probe("direct-request"))
 

@@ -1,15 +1,32 @@
-"""Shared helpers for CLI subprocess tests."""
+"""Shared helpers for CLI tests."""
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+from unittest import mock
+
+from description_trigger.cli import main
+from description_trigger.probe import read_opencode_version as _read_opencode_version
 
 SCRIPT = Path(sys.executable).with_name("description-trigger")
+
+_opencode_versions: dict[str, str] = {}
+
+
+def _cached_opencode_version() -> str:
+    """Probe OpenCode once per fake version instead of once per evaluate."""
+    key = os.environ.get("FAKE_OPENCODE_VERSION", "")
+    if key not in _opencode_versions:
+        _opencode_versions[key] = _read_opencode_version()
+    return _opencode_versions[key]
+
 
 FAKE_OPENCODE_SCRIPT = """\
 import fcntl
@@ -238,6 +255,53 @@ def install_fake_opencode(
 
 
 def run_cli(
+    *arguments: str | Path,
+    cwd: Path,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Run the CLI in-process and capture its output."""
+    argv = [str(argument) for argument in arguments]
+    command = [str(SCRIPT), *argv]
+    stdout = io.StringIO()
+    stderr = io.StringIO()
+    previous_cwd = os.getcwd()
+    environment = (
+        contextlib.nullcontext()
+        if env is None
+        else mock.patch.dict(os.environ, env, clear=True)
+    )
+    try:
+        os.chdir(cwd)
+        with (
+            environment,
+            mock.patch(
+                "description_trigger.cli.read_opencode_version",
+                _cached_opencode_version,
+            ),
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
+        ):
+            try:
+                returncode = main(argv)
+            except SystemExit as error:
+                if error.code is None:
+                    returncode = 0
+                elif isinstance(error.code, int):
+                    returncode = error.code
+                else:
+                    print(error.code, file=sys.stderr)
+                    returncode = 1
+    finally:
+        os.chdir(previous_cwd)
+    return subprocess.CompletedProcess(
+        command,
+        returncode,
+        stdout.getvalue(),
+        stderr.getvalue(),
+    )
+
+
+def run_installed_cli(
     *arguments: str | Path,
     cwd: Path,
     env: dict[str, str] | None = None,

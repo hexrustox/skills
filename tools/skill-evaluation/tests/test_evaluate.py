@@ -12,6 +12,7 @@ import time
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from support import (
     DEFAULT_FEEDBACK_TEXT,
@@ -23,6 +24,9 @@ from support import (
 )
 
 JsonPayload = str | dict[str, Any] | list[Any]
+
+TEST_TIMEOUT = 0.2
+TEST_GRACE_SECONDS = 0.1
 
 
 class EvaluateTestCase(unittest.TestCase):
@@ -999,17 +1003,26 @@ class EvaluateLoadTest(EvaluateTestCase):
 
 
 class EvaluateTimeoutTest(EvaluateTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        grace = mock.patch(
+            "skill_evaluation.target.TERMINATION_GRACE_SECONDS",
+            TEST_GRACE_SECONDS,
+        )
+        grace.start()
+        self.addCleanup(grace.stop)
+
     def test_target_timeout_is_error_skips_the_grader_and_still_runs_feedback(
         self,
     ) -> None:
         self.write_case()
         self.write_fake_responses(default={"sleep": 30})
 
-        result = self.evaluate("--timeout", "0.5", timeout=10)
+        result = self.evaluate("--timeout", str(TEST_TIMEOUT), timeout=10)
 
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("ERROR summarize-invoice", result.stdout)
-        self.assertIn("Error: target timed out after 0.5s", result.stdout)
+        self.assertIn(f"Error: target timed out after {TEST_TIMEOUT}s", result.stdout)
         self.assertEqual(self.calls_for("grader"), [])
         self.assertEqual(len(self.calls_for("feedback")), 1)
         self.assertFalse((self.case_directory() / "grade.json").exists())
@@ -1024,11 +1037,11 @@ class EvaluateTimeoutTest(EvaluateTestCase):
             }
         )
 
-        result = self.evaluate("--timeout", "0.5", timeout=10)
+        result = self.evaluate("--timeout", str(TEST_TIMEOUT), timeout=10)
 
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("ERROR summarize-invoice load=LOADED", result.stdout)
-        self.assertIn("Error: target timed out after 0.5s", result.stdout)
+        self.assertIn(f"Error: target timed out after {TEST_TIMEOUT}s", result.stdout)
         self.assertEqual(self.calls_for("grader"), [])
 
     def test_ignored_sigterm_is_killed_after_the_grace_period(self) -> None:
@@ -1036,25 +1049,25 @@ class EvaluateTimeoutTest(EvaluateTestCase):
         self.write_fake_responses(default={"sleep": 30, "ignore_sigterm": True})
 
         started = time.monotonic()
-        result = self.evaluate("--timeout", "0.5", timeout=10)
+        result = self.evaluate("--timeout", str(TEST_TIMEOUT), timeout=10)
         elapsed = time.monotonic() - started
 
         self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn("Error: target timed out after 0.5s", result.stdout)
+        self.assertIn(f"Error: target timed out after {TEST_TIMEOUT}s", result.stdout)
         self.assertTrue((self.capture / "summarize-invoice.sigterm.txt").is_file())
-        self.assertGreaterEqual(elapsed, 1.4)
+        self.assertGreaterEqual(elapsed, TEST_TIMEOUT + TEST_GRACE_SECONDS - 0.1)
         self.assertLess(elapsed, 5)
 
     def test_feedback_receives_the_target_timeout_diagnostic(self) -> None:
         self.write_case()
         self.write_fake_responses(default={"sleep": 30})
 
-        result = self.evaluate("--timeout", "0.5", timeout=10)
+        result = self.evaluate("--timeout", str(TEST_TIMEOUT), timeout=10)
 
         self.assertEqual(result.returncode, 2, result.stdout)
         prompt = self.feedback_stdin()
         self.assertIn("summarize-invoice: ERROR load=ERROR", prompt)
-        self.assertIn("target timed out after 0.5s", prompt)
+        self.assertIn(f"target timed out after {TEST_TIMEOUT}s", prompt)
 
     def test_grader_timeout_is_error_without_a_retry_and_still_runs_feedback(
         self,
@@ -1065,11 +1078,11 @@ class EvaluateTimeoutTest(EvaluateTestCase):
             default_grader={"sleep": 30},
         )
 
-        result = self.evaluate("--timeout", "0.5", timeout=10)
+        result = self.evaluate("--timeout", str(TEST_TIMEOUT), timeout=10)
 
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("ERROR summarize-invoice load=LOADED", result.stdout)
-        self.assertIn("Error: grader timed out after 0.5s", result.stdout)
+        self.assertIn(f"Error: grader timed out after {TEST_TIMEOUT}s", result.stdout)
         self.assertEqual(len(self.calls_for("grader")), 1)
         self.assertEqual(len(self.calls_for("feedback")), 1)
         self.assertTrue(
@@ -1084,16 +1097,16 @@ class EvaluateTimeoutTest(EvaluateTestCase):
         )
 
         started = time.monotonic()
-        result = self.evaluate("--timeout", "0.5", timeout=10)
+        result = self.evaluate("--timeout", str(TEST_TIMEOUT), timeout=10)
         elapsed = time.monotonic() - started
 
         self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn("Error: grader timed out after 0.5s", result.stdout)
+        self.assertIn(f"Error: grader timed out after {TEST_TIMEOUT}s", result.stdout)
         self.assertEqual(len(self.calls_for("grader")), 1)
         self.assertTrue(
             (self.capture / "summarize-invoice.grader.sigterm.txt").is_file()
         )
-        self.assertGreaterEqual(elapsed, 1.4)
+        self.assertGreaterEqual(elapsed, TEST_TIMEOUT + TEST_GRACE_SECONDS - 0.1)
         self.assertLess(elapsed, 5)
 
     def test_feedback_timeout_warns_and_keeps_the_case_exit_code(self) -> None:
@@ -1106,11 +1119,12 @@ class EvaluateTimeoutTest(EvaluateTestCase):
             },
         )
 
-        result = self.evaluate("--timeout", "0.5", timeout=10)
+        result = self.evaluate("--timeout", str(TEST_TIMEOUT), timeout=10)
 
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn(
-            "Feedback error: feedback agent timed out after 0.5s", result.stdout
+            f"Feedback error: feedback agent timed out after {TEST_TIMEOUT}s",
+            result.stdout,
         )
         self.assertIn("feedback still running", result.stdout)
         self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
@@ -1127,15 +1141,16 @@ class EvaluateTimeoutTest(EvaluateTestCase):
         )
 
         started = time.monotonic()
-        result = self.evaluate("--timeout", "0.5", timeout=10)
+        result = self.evaluate("--timeout", str(TEST_TIMEOUT), timeout=10)
         elapsed = time.monotonic() - started
 
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn(
-            "Feedback error: feedback agent timed out after 0.5s", result.stdout
+            f"Feedback error: feedback agent timed out after {TEST_TIMEOUT}s",
+            result.stdout,
         )
         self.assertTrue((self.capture / "feedback.sigterm.txt").is_file())
-        self.assertGreaterEqual(elapsed, 1.4)
+        self.assertGreaterEqual(elapsed, TEST_TIMEOUT + TEST_GRACE_SECONDS - 0.1)
         self.assertLess(elapsed, 5)
 
     def test_feedback_timeout_does_not_change_a_failure_exit_code(self) -> None:
@@ -1146,12 +1161,13 @@ class EvaluateTimeoutTest(EvaluateTestCase):
             feedback={"sleep": 30},
         )
 
-        result = self.evaluate("--timeout", "0.5", timeout=10)
+        result = self.evaluate("--timeout", str(TEST_TIMEOUT), timeout=10)
 
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("FAIL summarize-invoice", result.stdout)
         self.assertIn(
-            "Feedback error: feedback agent timed out after 0.5s", result.stdout
+            f"Feedback error: feedback agent timed out after {TEST_TIMEOUT}s",
+            result.stdout,
         )
         self.assertEqual(len(self.calls_for("feedback")), 1)
 
@@ -2030,7 +2046,7 @@ class EvaluateConcurrencyTest(EvaluateTestCase):
             **self.loaded_response(output),
             "stderr": stderr,
             "barrier": {"name": "target-overlap", "count": 2, "timeout": 10},
-            "sleep": 0.2,
+            "sleep": 0.1,
         }
 
     def test_jobs_runs_cases_concurrently_up_to_the_requested_limit(self) -> None:
@@ -2056,7 +2072,7 @@ class EvaluateConcurrencyTest(EvaluateTestCase):
 
     def test_jobs_defaults_to_one(self) -> None:
         self.write_cases("first-case", "second-case")
-        self.write_fake_responses(default={**self.loaded_response(), "sleep": 0.3})
+        self.write_fake_responses(default={**self.loaded_response(), "sleep": 0.1})
 
         result = self.evaluate()
 

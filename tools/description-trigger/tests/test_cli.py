@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from support import SCRIPT, run_cli
+from support import SCRIPT, run_installed_cli
 
 
 class CliSmokeTest(unittest.TestCase):
@@ -14,7 +14,7 @@ class CliSmokeTest(unittest.TestCase):
         self.assertTrue(SCRIPT.is_file(), "missing console script")
 
         with tempfile.TemporaryDirectory() as directory:
-            result = run_cli("--help", cwd=Path(directory))
+            result = run_installed_cli("--help", cwd=Path(directory))
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("usage: description-trigger", result.stdout)

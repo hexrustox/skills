@@ -12,9 +12,16 @@ uv run ruff format --check .
 uv run ty check
 ```
 
-From each changed package directory, run its unit tests:
+From this directory, run every package's unit tests in parallel:
 
 ```sh
+uv run python run_tests.py
+```
+
+Use `-j` to bound the worker count and name package directories to narrow the run, for example `uv run python run_tests.py -j 2 skill-evaluation`. For a single package with verbose output while debugging:
+
+```sh
+cd <package>
 uv run python -m unittest discover -s tests -v
 ```
 
