@@ -56,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
         "--model",
         required=True,
         metavar="MODEL",
-        help="Model for the target agent, as provider/model[#variant].",
+        help="Model for the OpenCode run under test, as provider/model[#variant].",
     )
     evaluate.add_argument(
         "--grader-model",
@@ -69,21 +69,18 @@ def main(argv: list[str] | None = None) -> int:
         help="Model for the run-level feedback agent; defaults to the grader model.",
     )
     evaluate.add_argument(
-        "--timeout",
-        type=_positive_seconds,
-        default=DEFAULT_TIMEOUT,
-        metavar="SECONDS",
-        help=(
-            "Timeout for each target, grader, and feedback run in seconds; "
-            f"default {DEFAULT_TIMEOUT:g}."
-        ),
-    )
-    evaluate.add_argument(
         "--jobs",
         type=_positive_integer,
         default=1,
         metavar="N",
-        help="Maximum cases to run concurrently; default 1.",
+        help="Maximum cases to run concurrently (default: %(default)s).",
+    )
+    evaluate.add_argument(
+        "--timeout",
+        type=_positive_seconds,
+        default=DEFAULT_TIMEOUT,
+        metavar="SECONDS",
+        help="Timeout for each OpenCode run in seconds (default: %(default)s).",
     )
     evaluate.add_argument(
         "--standalone",
@@ -93,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
     evaluate.add_argument(
         "--keep",
         action="store_true",
-        help=("Keep the run root even when every case passes and feedback succeeds."),
+        help="Keep run directories even when every case passes.",
     )
     evaluate.set_defaults(handler=_run_evaluate)
 

@@ -44,7 +44,7 @@ from skill_evaluation.transcript import (
 RUN_ROOT = Path("/tmp") / "skill-evaluation"
 RUN_ROOT_ENV = "SKILL_EVALUATION_RUN_ROOT"
 RUN_PREFIX = "run-"
-DEFAULT_TIMEOUT = 300.0
+DEFAULT_TIMEOUT = 300
 
 
 class ResultState(StrEnum):

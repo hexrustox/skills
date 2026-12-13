@@ -98,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
         "--model",
         required=True,
         metavar="MODEL",
-        help="Model to probe, as provider/model[#variant].",
+        help="Model for the OpenCode run under test, as provider/model[#variant].",
     )
     evaluate.add_argument(
         "--repeats",
@@ -131,17 +131,17 @@ def main(argv: list[str] | None = None) -> int:
         type=_timeout_seconds,
         default=DEFAULT_TIMEOUT_SECONDS,
         metavar="SECONDS",
-        help="Seconds before a probe is terminated (default: %(default)s).",
-    )
-    evaluate.add_argument(
-        "--keep",
-        action="store_true",
-        help="Keep every probe directory, including passing probes.",
+        help="Timeout for each OpenCode run in seconds (default: %(default)s).",
     )
     evaluate.add_argument(
         "--standalone",
         action="store_true",
         help="Pass --standalone to opencode run to avoid a shared background service.",
+    )
+    evaluate.add_argument(
+        "--keep",
+        action="store_true",
+        help="Keep run directories even when every case passes.",
     )
     evaluate.set_defaults(handler=_run_evaluate)
 

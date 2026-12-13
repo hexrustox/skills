@@ -208,7 +208,7 @@ def combined_prompt(skill_id: str, prompt: str) -> str:
 
 def format_seconds(value: float) -> str:
     """Render a duration without a trailing zero for whole seconds."""
-    return f"{value:g}s"
+    return f"{float(value):g}s"
 
 
 def workspace_file_digests(workspace: Path) -> dict[str, str | None]:
