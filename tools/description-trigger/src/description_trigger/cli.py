@@ -107,12 +107,24 @@ def main(argv: list[str] | None = None) -> int:
         metavar="N",
         help="Run each case N times (default: %(default)s).",
     )
-    evaluate.add_argument(
+    concurrency = evaluate.add_mutually_exclusive_group()
+    concurrency.add_argument(
         "--jobs",
         type=_positive_int,
         default=DEFAULT_JOBS,
         metavar="N",
-        help="Run up to N probes in parallel (default: %(default)s).",
+        help=(
+            "Run up to N probes in parallel (default: %(default)s); "
+            "cannot be combined with --parallel."
+        ),
+    )
+    concurrency.add_argument(
+        "--parallel",
+        action="store_true",
+        help=(
+            "Run every case and repeat at once by setting jobs to "
+            "cases * repeats; cannot be combined with --jobs."
+        ),
     )
     evaluate.add_argument(
         "--timeout",
@@ -178,6 +190,12 @@ def _run_evaluate(arguments: argparse.Namespace) -> int:
         print(f"error: {error}", file=sys.stderr)
         return 2
 
+    jobs = (
+        len(case_set.cases) * arguments.repeats
+        if arguments.parallel
+        else arguments.jobs
+    )
+
     try:
         report = evaluate_cases(
             arguments.skill_dir,
@@ -186,7 +204,7 @@ def _run_evaluate(arguments: argparse.Namespace) -> int:
             opencode_version,
             arguments.timeout,
             repeats=arguments.repeats,
-            jobs=arguments.jobs,
+            jobs=jobs,
             keep=arguments.keep,
             standalone=arguments.standalone,
         )

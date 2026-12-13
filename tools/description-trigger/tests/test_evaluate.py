@@ -296,6 +296,22 @@ class EvaluateInvocationTest(EvaluateTestCase):
         self.assertIn("--jobs", result.stdout)
         self.assertGreaterEqual(result.stdout.count("(default: 1)"), 2)
 
+    def test_parallel_is_a_documented_option(self) -> None:
+        result = self.run_cli("evaluate", "--help")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--parallel", result.stdout)
+
+    def test_parallel_conflicts_with_jobs_before_launching_opencode(self) -> None:
+        result = self.evaluate("--parallel", "--jobs", "2")
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("--parallel", result.stderr)
+        self.assertIn("--jobs", result.stderr)
+        self.assertIn("not allowed with argument", result.stderr)
+        self.assertFalse(self.marker.exists(), "conflicting flags launched OpenCode")
+        self.assertEqual(self.probe_directories(), [])
+
     def test_non_positive_repeats_is_rejected_before_launching_opencode(self) -> None:
         for value in ("0", "-1"):
             with self.subTest(value=value):
@@ -954,6 +970,33 @@ class EvaluateParallelTest(EvaluateTestCase):
             ),
             default=0,
         )
+
+    def test_parallel_runs_every_case_and_repeat_at_once(self) -> None:
+        self.cases = {
+            "direct-request": self.cases["direct-request"],
+            "adjacent-task": self.cases["adjacent-task"],
+        }
+        self.write_cases(self.cases)
+        prompts: dict[str, Response] = {
+            case["prompt"]: {
+                "stdout": (skill_call_stdout("my-skill") if case["expect"] else ""),
+                "sleep": 0.05,
+            }
+            for case in self.cases.values()
+        }
+        self.write_spec(prompts=prompts, default={"stdout": "", "exit": 0})
+        events = self.temp / "events.jsonl"
+        self.env["FAKE_OPENCODE_EVENT_LOG"] = str(events)
+        self.env["FAKE_OPENCODE_PEER_DIR"] = str(self.temp / "peers")
+        self.env["FAKE_OPENCODE_EXPECT_PEERS"] = "4"
+
+        result = self.evaluate("--repeats", "2", "--parallel")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        spans = self.probe_spans(events)
+        self.assertEqual(len(spans), 4)
+        self.assertEqual(self.max_overlap(spans), 4)
+        self.assertIn("Runs: 4", result.stdout)
 
     def test_jobs_bounds_concurrent_probes(self) -> None:
         prompts: dict[str, Response] = {
