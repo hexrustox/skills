@@ -9,14 +9,14 @@
 
 Run these only when the user asks; routine skill edits stay focused on the requested change.
 
-- **Author or update description-trigger cases:** read `docs/agents/description-trigger/authoring.md`.
-- **Evaluate a skill's description:** read `docs/agents/description-trigger/evaluation.md`.
-- **Author skill output eval cases:** read `docs/agents/skill-evaluation/authoring.md`.
-- **Evaluate a skill's output:** read `docs/agents/skill-evaluation/evaluation.md`.
+- **Author or update description-trigger cases:** read `docs/agents/skill-testing/authoring.md`, § Shared contract and § Description-trigger cases.
+- **Evaluate a skill's description:** read `docs/agents/skill-testing/evaluation.md`, § Shared protocol and § Description-trigger evaluation.
+- **Author skill output eval cases:** read `docs/agents/skill-testing/authoring.md`, § Shared contract and § Output-eval cases.
+- **Evaluate a skill's output:** read `docs/agents/skill-testing/evaluation.md`, § Shared protocol and § Output evaluation.
 
 ## Tools
 
-Python tooling lives in `tools/`; `tools/AGENTS.md` covers the workspace checks and points to each package guide.
+Python tooling lives in `tools/`; `tools/AGENTS.md` covers the workspace checks, package unit tests, and the description-trigger smoke test.
 
 ## Agent skills
 

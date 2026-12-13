@@ -1,0 +1,128 @@
+# Skill Testing Case Authoring
+
+Write and validate cases. The explicit request names the subject: output-eval cases or description-trigger cases. Read that subject's section; the shared contract applies to both.
+
+## Shared contract
+
+- Read only `src/<skill-id>/SPEC.md`. Do not read `SKILL.md`, the skill's description, any runtime resource, any existing case under `tests/`, the skill's implementation, or another skill's files. The cases must measure the contract, not the current implementation.
+- If `SPEC.md` is missing, or the SPEC sections the subject requires cannot support a case, report the gap and stop. Validation also requires `SKILL.md`; if it is missing, report the gap and stop and leave creating it to skill authoring. Do not invent requirements or fall back to the skill. The subject section lists any further eligibility checks.
+- Work one skill at a time. Cases live under `src/<skill-id>/tests/`; `<skill-id>` is the skill directory basename, not the frontmatter `name`.
+- Case IDs are lowercase kebab-case. `tests/` holds test data only: output-eval cases are directories, and description-trigger cases share one `description-trigger.json` file. Every directory under `tests/` is an output-eval case, so a malformed case cannot be skipped; loose files there are ignored by output-eval validation, so the trigger file can coexist.
+- Prompts are single-turn and self-contained: no conversation history or follow-up turns. Include the context and data the target needs.
+- Authoring stops at validation. From the repository root, run the subject's `validate` command and fix every reported field or path, rerunning after exit 2. Do not run its `evaluate` command, inspect target output, or grade anything; evaluation is a separate workflow.
+- Do not edit the skill: `SKILL.md`, `SPEC.md`, references, or any other skill file. A SPEC gap is reported, never patched; changing the skill or its SPEC is a separate task.
+- Report the files created, the case counts (and assertion counts for output-eval), the validation summary, and any gap you had to stop on. Done when the report is delivered.
+
+## Output-eval cases
+
+### Layout
+
+```text
+src/<skill-id>/tests/<case-id>/
+  eval.json
+  assertion.json
+  files/            # optional fixtures
+```
+
+`<case-id>` is the directory basename.
+
+### `eval.json`
+
+`eval.json` has exactly `prompt` and `files`:
+
+```json
+{
+  "prompt": "Summarize the invoice in input/invoice.txt and write the result to summary.md.",
+  "files": {
+    "invoice.txt": "input/invoice.txt",
+    "notes.md": "input/notes.md"
+  }
+}
+```
+
+- `prompt` is a literal request that names the fixture destinations the target should use; it has no templating.
+- `files` maps each source under `files/` to a destination in the target's workspace. Only mapped sources are copied; unlisted files under `files/` are ignored. An empty map is allowed.
+- Source and destination paths are canonical and relative: no absolute paths, no `.`, no `..`, and no empty path segments.
+- A source must exist under `files/`, be a regular file, and not be a symlink; parent directories on the mapped source path must not be symlinks either.
+- Destinations must stay inside the workspace. Root `opencode.json`, `opencode.jsonc`, `.opencode/**`, `AGENTS.md`, and `CLAUDE.md` are reserved and rejected.
+- Two destinations must not be equal or prefix-collide (`notes` and `notes/summary.md` collide).
+
+### `assertion.json`
+
+`assertion.json` is an object keyed by assertion name:
+
+```json
+{
+  "summary-states-total": "summary.md states the invoice total.",
+  "summary-names-vendor": "summary.md names the vendor."
+}
+```
+
+- Assertion names are lowercase kebab-case.
+- Each value is one atomic, non-empty, observable claim about the produced result, such as a file's content. Do not combine claims and do not assert on the process, reasoning, or transcript.
+- Every case needs at least one assertion. All assertions must be true for a case to pass.
+
+### Workflow
+
+1. **Scope the SPEC.** Done when you can state the skill's trigger situations, its job and output shape, and its non-goals.
+2. **Design the cases.** Cover the trigger situations, the job's observable outputs, and the non-goals. Use synthetic fixtures only: deterministic, minimal, and free of sensitive data. Done when every claim you intend to grade comes from the SPEC and every case has its fixture map and assertions.
+3. **Write the cases and fixtures.** Create only the directories and files described above. Done when every case directory contains exactly `eval.json`, `assertion.json`, and optional `files/`.
+4. **Validate.** Run `skill-evaluation validate src/<skill-id>`. Done when validation exits 0 and prints the summary.
+
+### Limits
+
+- Validation checks structure, paths, and the fixture map; it does not judge whether an assertion is correct, observable, or achievable.
+- The target is file-only. See `evaluation.md` § Output evaluation § Limits before designing a case that needs tools.
+
+## Description-trigger cases
+
+Write and validate cases for one model-invoked skill. `## Trigger` lists positive branches under **Fire when** and negative boundaries under **Do not fire when**; `## Non-goals` names adjacent work the skill must not claim. Both sections are required.
+
+### Case file
+
+A skill's cases live at `src/<skill-id>/tests/description-trigger.json`.
+
+The file is an object keyed by case ID. Each case has exactly `prompt` and `expect`:
+
+```json
+{
+  "direct-invoice-text": {
+    "prompt": "Pull the text out of the scanned invoice in this folder.",
+    "expect": true
+  },
+  "summarize-pdf-argument": {
+    "prompt": "Summarize the argument in this PDF.",
+    "expect": false
+  }
+}
+```
+
+- `prompt` is a non-empty string; `expect` is a JSON boolean.
+- At least three cases have `expect: true` and at least three have `expect: false`. The SPEC has no minimum number of branches; the three-positive/three-negative minimum is for the case file.
+- Unknown fields, missing fields, duplicate JSON keys, and wrong types are rejected.
+- The skill directory must exist, use a kebab-case name, contain `SKILL.md`, have a non-empty description, and remain visible to model invocation. `disable-model-invocation: true` and `metadata.opencode/autoinvoke: false` are rejected.
+
+### Prompt categories
+
+Use these six categories to cover situations the SPEC may not name.
+
+| `expect` | Category | The prompt should... |
+| --- | --- | --- |
+| `true` | Direct request | name the task or artifact the skill handles. |
+| `true` | Indirect request | describe the goal or symptom without naming the task directly. |
+| `true` | Near-miss phrasing | resemble a neighbour's task but still match this skill's promise. |
+| `false` | Adjacent task | belong to a neighbouring skill, not this one. |
+| `false` | Out-of-scope task sharing keywords | use this skill's vocabulary for a different job. |
+| `false` | Too-vague request | carry too little signal for any skill to claim it. |
+
+### Prompt rules
+
+- Write a request a user could send as-is, with no fixture files or repository paths.
+- Test description triggering, not explicit invocation: write a prompt that names the task or goal without naming or loading the skill.
+- Test one decision per prompt.
+
+### Workflow
+
+1. **Scope the SPEC.** Done when you can state every positive branch and negative boundary in `## Trigger` and the non-goals.
+2. **Generate the cases.** Create the case file, drawing on the prompt categories above. Done when every positive branch and negative boundary in `## Trigger` has at least one case.
+3. **Validate.** Run `description-trigger validate src/<skill-id>`. Done when validation exits 0.
