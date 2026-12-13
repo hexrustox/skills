@@ -98,13 +98,13 @@ def run_agent(
     model: str,
     prompt: str,
     *,
-    timeout: float,
+    timeout: float | None,
     standalone: bool,
 ) -> AgentRun:
     """Run OpenCode once in a directory and capture its streams.
 
-    On timeout, send SIGTERM to the process group, wait for the grace period,
-    then send SIGKILL.
+    When a timeout is configured and expires, send SIGTERM to the process
+    group, wait for the grace period, then send SIGKILL.
     """
     command = [
         "opencode",

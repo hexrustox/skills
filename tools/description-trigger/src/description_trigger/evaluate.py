@@ -109,7 +109,7 @@ def evaluate_cases(
     case_set: CaseSet,
     model: str,
     opencode_version: str,
-    timeout: float,
+    timeout: float | None,
     repeats: int = 1,
     jobs: int = 1,
     keep: bool = False,
@@ -172,7 +172,7 @@ def _evaluate_run(
     skill_id: str,
     run_root: Path,
     model: str,
-    timeout: float,
+    timeout: float | None,
     standalone: bool,
     case: Case,
     repeat: int,
@@ -192,6 +192,8 @@ def _evaluate_run(
             timed_out=run.timed_out,
         )
         if run.timed_out:
+            # A probe can only time out when a limit was configured.
+            assert timeout is not None
             outcome = replace(
                 outcome,
                 diagnostics=outcome.diagnostics + (run.timeout_diagnostic(timeout),),

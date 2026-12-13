@@ -162,10 +162,10 @@ def run_probe(
     probe: Probe,
     prompt: str,
     model: str,
-    timeout: float,
+    timeout: float | None,
     standalone: bool = False,
 ) -> ProbeRun:
-    """Run OpenCode once, terminating it if the timeout expires."""
+    """Run OpenCode once, terminating it if a configured timeout expires."""
     command = [
         "opencode",
         "run",

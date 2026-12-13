@@ -44,7 +44,7 @@ from skill_evaluation.transcript import (
 RUN_ROOT = Path("/tmp") / "skill-evaluation"
 RUN_ROOT_ENV = "SKILL_EVALUATION_RUN_ROOT"
 RUN_PREFIX = "run-"
-DEFAULT_TIMEOUT = 300
+DEFAULT_TIMEOUT: float | None = None
 
 
 class ResultState(StrEnum):
@@ -138,7 +138,7 @@ def evaluate_cases(
     *,
     grader_model: str | None = None,
     feedback_model: str | None = None,
-    timeout: float = DEFAULT_TIMEOUT,
+    timeout: float | None = DEFAULT_TIMEOUT,
     jobs: int = 1,
     standalone: bool = False,
     keep: bool = False,
@@ -207,7 +207,7 @@ def _run_cases(
     run_root: Path,
     model: str,
     grader_model: str,
-    timeout: float,
+    timeout: float | None,
     jobs: int,
     standalone: bool,
 ) -> tuple[CaseResult, ...]:
@@ -238,7 +238,7 @@ def _evaluate_case(
     run_root: Path,
     model: str,
     grader_model: str,
-    timeout: float,
+    timeout: float | None,
     standalone: bool,
 ) -> CaseResult:
     started = time.monotonic()
@@ -267,6 +267,8 @@ def _evaluate_case(
         return _error_result(case, started, str(error))
 
     if run.timed_out:
+        # A run can only time out when a limit was configured.
+        assert timeout is not None
         load = interpret_transcript(run.stdout, 0, suite.skill_id)
         return _error_result(
             case,
@@ -312,6 +314,8 @@ def _evaluate_case(
         return _error_result(case, started, str(error), load)
 
     if grader_run.timed_out:
+        # A run can only time out when a limit was configured.
+        assert timeout is not None
         return _error_result(
             case,
             started,

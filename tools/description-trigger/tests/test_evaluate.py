@@ -1272,12 +1272,12 @@ class EvaluateTimeoutTest(EvaluateTestCase):
         with self.assertRaises(ProcessLookupError):
             os.kill(invocation["pid"], 0)
 
-    def test_timeout_option_defaults_to_300_seconds(self) -> None:
+    def test_timeout_option_defaults_to_no_timeout(self) -> None:
         result = self.run_cli("evaluate", "--help")
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--timeout", result.stdout)
-        self.assertIn("default: 300)", result.stdout)
+        self.assertIn("default: None)", result.stdout)
 
     def test_non_positive_timeout_is_rejected(self) -> None:
         result = self.evaluate("--timeout", "0")

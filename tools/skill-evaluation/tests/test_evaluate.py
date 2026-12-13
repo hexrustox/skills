@@ -246,7 +246,7 @@ class EvaluateInvocationTest(EvaluateTestCase):
         self.assertIn("--feedback-model", help_text)
         self.assertIn("--timeout", help_text)
         self.assertIn(
-            "Timeout for each OpenCode run in seconds (default: 300).", help_text
+            "Timeout for each OpenCode run in seconds (default: None).", help_text
         )
         self.assertIn("--jobs", help_text)
         self.assertIn("Maximum cases to run concurrently (default: 1).", help_text)

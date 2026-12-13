@@ -43,7 +43,7 @@ def run_feedback(
     grader_model: str,
     feedback_model: str,
     case_summaries: tuple[str, ...],
-    timeout: float,
+    timeout: float | None,
     standalone: bool,
 ) -> FeedbackReport:
     """Run one feedback agent over the run root and read its feedback file."""
@@ -77,6 +77,8 @@ def run_feedback(
         content = None
         read_error = str(error)
     if run.timed_out:
+        # A run can only time out when a limit was configured.
+        assert timeout is not None
         error = f"feedback agent timed out after {format_seconds(timeout)}"
         if read_error is not None:
             error = f"{error}; {read_error}"

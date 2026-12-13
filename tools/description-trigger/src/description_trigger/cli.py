@@ -16,7 +16,7 @@ from description_trigger.skill import (
     validate_skill,
 )
 
-DEFAULT_TIMEOUT_SECONDS = 300
+DEFAULT_TIMEOUT_SECONDS: float | None = None
 DEFAULT_REPEATS = 1
 DEFAULT_JOBS = 1
 
