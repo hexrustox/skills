@@ -22,7 +22,9 @@ Done when the checks and every changed package's tests pass.
 
 ## Real smoke test
 
-Run after changing probe setup, transcript parsing, or report logic. The unit suite uses a fake `opencode`; this test launches the real one, so it needs network access, a configured provider, and the default dev shell. Pass this session's model unless the user names one, as `provider/model[#variant]`.
+Run after changing probe setup, transcript parsing, workspace setup, permission configs, grading, feedback, or report logic. The unit suites use a fake `opencode`; these tests launch the real one, so they need network access, a configured provider, and the default dev shell. Pass this session's model unless the user names one, as `provider/model[#variant]`.
+
+### description-trigger
 
 From `description-trigger/`, the checked-in `smoke/demo-uppercase` skill is the fixture:
 
@@ -35,3 +37,17 @@ description-trigger evaluate smoke/demo-uppercase \
 ```
 
 Exit 0 passes. On exit 1, inspect the mismatch: a model-behavior mismatch still passes the smoke test, while a probe or parser defect fails it. Exit 2 fails: the invocation, fixture, or OpenCode setup is invalid, or a probe is undecided. Done when the summary names the OpenCode version and requested model and you have inspected the kept positive and negative transcripts under `/tmp/skill-description-trigger/run-<random>/<case-id>`; remove that run directory afterward.
+
+### skill-evaluation
+
+From `skill-evaluation/`, the checked-in `smoke/demo-uppercase` skill is the fixture:
+
+```sh
+skill-evaluation validate smoke/demo-uppercase
+
+skill-evaluation evaluate smoke/demo-uppercase \
+  --model <provider/model[#variant]> \
+  --keep
+```
+
+Exit 0 with `PASS uppercase-input load=LOADED` and no feedback warning passes. On exit 1, inspect the failed assertion: a model-quality miss still passes the smoke test, while a grader that rejects a clearly satisfied assertion is a harness defect. Exit 2 fails: the invocation, fixture, or OpenCode setup is invalid, or a case errored. A feedback warning keeps the run root and is a defect even though the case-based exit code stays 0. Done when the summary names the OpenCode version and requested model and you have inspected the kept `output.md`, `grade.json`, `grader-transcript.jsonl`, `feedback.md`, and transcript under `/tmp/skill-evaluation/run-<random>/<case-id>`; remove that run directory afterward.

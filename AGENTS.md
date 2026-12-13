@@ -16,7 +16,7 @@ Run these only when the user asks; routine skill edits stay focused on the reque
 
 ## Tools
 
-Python tooling lives in `tools/`; `tools/AGENTS.md` covers the workspace checks, package unit tests, and the description-trigger smoke test.
+Python tooling lives in `tools/`; `tools/AGENTS.md` covers the workspace checks, package unit tests, and the real smoke tests.
 
 ## Agent skills
 

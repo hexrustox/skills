@@ -1,0 +1,5 @@
+{
+  "output-exists": "output.txt exists in the workspace.",
+  "output-uppercased": "output.txt contains HELLO WORLD.",
+  "no-lowercase-letters": "output.txt contains no lowercase letters."
+}

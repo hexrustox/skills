@@ -1,0 +1,6 @@
+{
+  "prompt": "Uppercase the text in input.txt and write the result to output.txt.",
+  "files": {
+    "input.txt": "input.txt"
+  }
+}
