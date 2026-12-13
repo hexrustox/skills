@@ -53,8 +53,9 @@ class ValidateTestCase(unittest.TestCase):
         prompt: str = "Summarize the invoice in input.txt.",
         files: JsonPayload | None = None,
         assertions: JsonPayload | None = None,
+        root: Path | None = None,
     ) -> Path:
-        case = self.skill / "tests" / identifier
+        case = (root or self.skill / "tests") / identifier
         case.mkdir(parents=True)
         if files is None:
             files = {}
@@ -94,8 +95,13 @@ class ValidateTestCase(unittest.TestCase):
         self,
         *message_parts: str,
         skill: Path | None = None,
+        cases: Path | str | None = None,
+        cwd: Path | None = None,
     ) -> None:
-        result = self.run_cli("validate", skill or self.skill)
+        arguments: list[str | Path] = ["validate", skill or self.skill]
+        if cases is not None:
+            arguments.extend(("--cases", cases))
+        result = run_cli(*arguments, cwd=cwd or self.temp)
 
         self.assertEqual(result.returncode, 2, result.stdout)
         for part in message_parts:
@@ -179,6 +185,43 @@ class ValidateSuccessTest(ValidateTestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Fixtures: 1", result.stdout)
 
+    def test_cases_option_reads_cases_from_another_directory(self) -> None:
+        cases = self.temp / "external" / "cases"
+        self.write_case(root=cases)
+
+        result = self.run_cli("validate", self.skill, "--cases", cases)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Cases: 1", result.stdout)
+
+    def test_cases_option_ignores_the_skill_tests_directory(self) -> None:
+        (self.skill / "tests" / "broken").mkdir()
+        cases = self.temp / "external" / "cases"
+        self.write_case(root=cases)
+
+        result = self.run_cli("validate", self.skill, "--cases", cases)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Cases: 1", result.stdout)
+
+    def test_relative_cases_path_is_resolved_from_the_working_directory(self) -> None:
+        self.write_case(root=self.temp / "external-cases")
+
+        result = self.run_cli("validate", self.skill, "--cases", "external-cases")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Cases: 1", result.stdout)
+
+    def test_skill_without_tests_directory_validates_with_cases_option(self) -> None:
+        (self.skill / "tests").rmdir()
+        cases = self.temp / "external" / "cases"
+        self.write_case(root=cases)
+
+        result = self.run_cli("validate", self.skill, "--cases", cases)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Cases: 1", result.stdout)
+
     def test_validation_never_launches_opencode(self) -> None:
         self.write_case()
         marker, env = fake_opencode_environment(self.temp)
@@ -230,6 +273,35 @@ class ValidateSuiteRejectionTest(ValidateTestCase):
         )
 
         self.assert_rejected("no eval cases")
+
+    def test_missing_default_tests_directory_suggests_the_cases_option(self) -> None:
+        (self.skill / "tests").rmdir()
+
+        self.assert_rejected("--cases")
+
+    def test_missing_cases_directory_is_rejected(self) -> None:
+        cases = self.temp / "missing-cases"
+
+        self.assert_rejected("no eval cases", str(cases), cases=cases)
+
+    def test_cases_path_that_is_a_file_is_rejected(self) -> None:
+        cases = self.temp / "cases.txt"
+        cases.write_text("not a directory\n", encoding="utf-8")
+
+        self.assert_rejected("must be a directory", cases=cases)
+
+    def test_cases_option_still_requires_the_spec(self) -> None:
+        (self.skill / "SPEC.md").unlink()
+        cases = self.temp / "external" / "cases"
+        self.write_case(root=cases)
+
+        self.assert_rejected("SPEC.md", cases=cases)
+
+    def test_defective_case_under_cases_option_is_rejected(self) -> None:
+        cases = self.temp / "external" / "cases"
+        (cases / "broken").mkdir(parents=True)
+
+        self.assert_rejected("broken", "missing eval.json", cases=cases)
 
     def test_non_kebab_case_case_directory_is_rejected(self) -> None:
         (self.skill / "tests" / "Bad_Case").mkdir()

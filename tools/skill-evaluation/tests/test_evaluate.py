@@ -60,8 +60,9 @@ class EvaluateTestCase(unittest.TestCase):
         prompt: str = "Summarize the invoice in input.txt.",
         files: JsonPayload | None = None,
         assertions: JsonPayload | None = None,
+        root: Path | None = None,
     ) -> Path:
-        case = self.skill / "tests" / identifier
+        case = (root or self.skill / "tests") / identifier
         case.mkdir(parents=True)
         if files is None:
             files = {}
@@ -248,6 +249,7 @@ class EvaluateInvocationTest(EvaluateTestCase):
         self.assertIn("default 1", result.stdout)
         self.assertIn("--standalone", result.stdout)
         self.assertIn("--keep", result.stdout)
+        self.assertIn("--cases", result.stdout)
         self.assertNotIn("--repeats", result.stdout)
 
     def test_nonpositive_timeout_exits_2_without_launching_opencode(self) -> None:
@@ -315,6 +317,49 @@ class EvaluateInvocationTest(EvaluateTestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("PASS summarize-invoice load=LOADED", result.stdout)
+
+    def test_explicit_cases_directory_is_used(self) -> None:
+        cases = self.temp / "external" / "cases"
+        self.write_case(root=cases)
+        self.write_fake_responses(default=self.loaded_response())
+
+        result = self.evaluate("--cases", cases)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("PASS summarize-invoice load=LOADED", result.stdout)
+        self.assertTrue(self.case_directory().is_dir())
+
+    def test_explicit_cases_directory_ignores_the_skill_tests(self) -> None:
+        (self.skill / "tests" / "broken").mkdir()
+        cases = self.temp / "external" / "cases"
+        self.write_case(root=cases)
+        self.write_fake_responses(default=self.loaded_response())
+
+        result = self.evaluate("--cases", cases)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("PASS summarize-invoice load=LOADED", result.stdout)
+
+    def test_skill_without_tests_directory_evaluates_with_cases_option(self) -> None:
+        (self.skill / "tests").rmdir()
+        cases = self.temp / "external" / "cases"
+        self.write_case(root=cases)
+        self.write_fake_responses(default=self.loaded_response())
+
+        result = self.evaluate("--cases", cases)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("PASS summarize-invoice load=LOADED", result.stdout)
+
+    def test_missing_cases_directory_exits_2_without_launching_opencode(self) -> None:
+        cases = self.temp / "missing-cases"
+
+        result = self.evaluate("--cases", cases)
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("no eval cases", result.stderr)
+        self.assertFalse(self.marker.exists(), "preflight launched OpenCode")
+        self.assertEqual(self.run_directories(), [])
 
     def test_unusable_run_root_exits_2_without_launching_opencode(self) -> None:
         self.write_case()

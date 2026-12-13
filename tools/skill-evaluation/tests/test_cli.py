@@ -27,6 +27,7 @@ class CliSmokeTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("usage: skill-evaluation validate", result.stdout)
         self.assertIn("skill-dir", result.stdout)
+        self.assertIn("--cases", result.stdout)
 
     def test_missing_subcommand_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

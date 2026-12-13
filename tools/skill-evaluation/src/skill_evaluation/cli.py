@@ -37,6 +37,7 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="Skill directory to validate.",
     )
+    _add_cases_argument(validate, "Case directory to validate")
     validate.set_defaults(handler=_run_validate)
 
     evaluate = subparsers.add_parser(
@@ -50,6 +51,7 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="Skill directory to evaluate.",
     )
+    _add_cases_argument(evaluate, "Case directory to evaluate")
     evaluate.add_argument(
         "--model",
         required=True,
@@ -99,9 +101,19 @@ def main(argv: list[str] | None = None) -> int:
     return arguments.handler(arguments)
 
 
+def _add_cases_argument(parser: argparse.ArgumentParser, action: str) -> None:
+    parser.add_argument(
+        "--cases",
+        dest="cases_dir",
+        metavar="PATH",
+        type=Path,
+        help=f"{action} instead of the default derived from the skill directory.",
+    )
+
+
 def _run_validate(arguments: argparse.Namespace) -> int:
     try:
-        suite = load_suite(arguments.skill_dir)
+        suite = load_suite(arguments.skill_dir, arguments.cases_dir)
     except SuiteError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
@@ -115,7 +127,11 @@ def _run_validate(arguments: argparse.Namespace) -> int:
 
 def _run_evaluate(arguments: argparse.Namespace) -> int:
     try:
-        suite = load_suite(arguments.skill_dir, require_spec=False)
+        suite = load_suite(
+            arguments.skill_dir,
+            arguments.cases_dir,
+            require_spec=False,
+        )
     except SuiteError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

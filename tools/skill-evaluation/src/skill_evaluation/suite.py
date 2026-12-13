@@ -74,7 +74,7 @@ class EvalSuite:
 
     skill_id: str
     skill_dir: Path
-    tests_dir: Path
+    cases_dir: Path
     cases: tuple[EvalCase, ...]
 
     @property
@@ -90,9 +90,15 @@ class EvalSuite:
         return sum(len(case.fixtures) for case in self.cases)
 
 
-def load_suite(skill_dir: Path, *, require_spec: bool = True) -> EvalSuite:
+def load_suite(
+    skill_dir: Path,
+    cases_dir: Path | None = None,
+    *,
+    require_spec: bool = True,
+) -> EvalSuite:
     """Read and validate one skill's eval cases.
 
+    ``cases_dir`` overrides the default ``tests`` directory beside the skill.
     Evaluation preflight passes ``require_spec=False`` because the SPEC is an
     authoring contract, not a runtime resource.
     """
@@ -103,27 +109,34 @@ def load_suite(skill_dir: Path, *, require_spec: bool = True) -> EvalSuite:
     if require_spec:
         _require_skill_file(skill, SPEC_FILE)
 
-    tests = skill / TESTS_DIR
-    if tests.exists() and not tests.is_dir():
-        raise SuiteError(f"{TESTS_DIR} must be a directory: {tests}")
-    if tests.is_symlink():
-        raise SuiteError(f"{TESTS_DIR} must not be a symlink: {tests}")
+    explicit_cases = cases_dir is not None
+    cases_root = (
+        cases_dir.expanduser().resolve() if cases_dir is not None else skill / TESTS_DIR
+    )
+    label = "cases directory" if explicit_cases else TESTS_DIR
+    if cases_root.exists() and not cases_root.is_dir():
+        raise SuiteError(f"{label} must be a directory: {cases_root}")
+    if cases_root.is_symlink():
+        raise SuiteError(f"{label} must not be a symlink: {cases_root}")
     case_directories = (
         sorted(
-            (entry for entry in tests.iterdir() if entry.is_dir()),
+            (entry for entry in cases_root.iterdir() if entry.is_dir()),
             key=lambda entry: entry.name,
         )
-        if tests.is_dir()
+        if cases_root.is_dir()
         else []
     )
     if not case_directories:
-        raise SuiteError(f"no eval cases under {tests}")
+        message = f"no eval cases under {cases_root}"
+        if not explicit_cases:
+            message += " (pass --cases PATH to use a different location)"
+        raise SuiteError(message)
 
     cases = tuple(_load_case(case) for case in case_directories)
     return EvalSuite(
         skill_id=skill.name,
         skill_dir=skill,
-        tests_dir=tests,
+        cases_dir=cases_root,
         cases=cases,
     )
 
