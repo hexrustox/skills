@@ -30,15 +30,14 @@ uv run python -m unittest discover -s tests -v
 
 ## Real smoke test
 
-Run after changing probe setup, transcript parsing, or report logic. This test uses the synthetic `smoke/demo-text-audit` skill and launches real OpenCode, so it needs network access and a configured provider; the unit suite never launches OpenCode.
+Run after changing probe setup, transcript parsing, or report logic. This test uses the synthetic `smoke/demo-uppercase` skill and launches real OpenCode, so it needs network access and a configured provider; the unit suite never launches OpenCode.
 
 Pass this session's model unless the user names one, in `provider/model[#variant]` form:
 
 ```sh
-description-trigger validate smoke/demo-text-audit --cases smoke/description-trigger.json
+description-trigger validate smoke/demo-uppercase
 
-description-trigger evaluate smoke/demo-text-audit \
-  --cases smoke/description-trigger.json \
+description-trigger evaluate smoke/demo-uppercase \
   --model <provider/model[#variant]> \
   --keep
 ```
