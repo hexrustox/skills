@@ -181,13 +181,78 @@ class EvaluateInvocationTest(EvaluateTestCase):
         self.assertFalse(self.marker.exists(), "preflight launched OpenCode")
         self.assertEqual(self.probe_directories(), [])
 
-    def test_ineligible_skill_exits_2_without_launching_opencode(self) -> None:
+    def test_skill_without_manifest_is_evaluated(self) -> None:
         (self.skill / "SKILL.md").unlink()
 
         result = self.evaluate()
 
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("FAIL", result.stdout)
+        self.assertTrue(self.marker.exists(), "evaluation skipped the probes")
+
+    def test_hidden_skill_is_evaluated(self) -> None:
+        self.write_skill(
+            frontmatter=(
+                "name: my-skill\n"
+                "description: Summarize documents and pull out the key points.\n"
+                "disable-model-invocation: true"
+            )
+        )
+        self.trigger_expected_cases()
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.marker.exists(), "evaluation skipped the probes")
+
+    def test_case_file_below_coverage_minimum_is_evaluated(self) -> None:
+        self.cases = {
+            "direct-request": {
+                "prompt": "Summarize this document for me.",
+                "expect": True,
+            },
+            "adjacent-task": {
+                "prompt": "Translate this document into French.",
+                "expect": False,
+            },
+        }
+        self.write_cases(self.cases)
+        self.trigger_expected_cases()
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Cases: 2", result.stdout)
+
+    def test_empty_case_file_exits_2_without_launching_opencode(self) -> None:
+        self.write_cases({})
+
+        result = self.evaluate()
+
         self.assertEqual(result.returncode, 2)
-        self.assertIn("SKILL.md", result.stderr)
+        self.assertIn("no cases", result.stderr)
+        self.assertFalse(self.marker.exists(), "preflight launched OpenCode")
+        self.assertEqual(self.probe_directories(), [])
+
+    def test_invalid_case_schema_exits_2_without_launching_opencode(self) -> None:
+        self.cases["direct-request"]["expect"] = "true"
+        self.write_cases(self.cases)
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("must be a JSON boolean", result.stderr)
+        self.assertFalse(self.marker.exists(), "preflight launched OpenCode")
+        self.assertEqual(self.probe_directories(), [])
+
+    def test_missing_skill_directory_exits_2_without_launching_opencode(self) -> None:
+        cases = self.write_cases(self.cases, self.temp / "outside" / "cases.json")
+        self.skill.rename(self.temp / "gone")
+
+        result = self.evaluate("--cases", cases)
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("skill directory not found", result.stderr)
         self.assertFalse(self.marker.exists(), "preflight launched OpenCode")
         self.assertEqual(self.probe_directories(), [])
 

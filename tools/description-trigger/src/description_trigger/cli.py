@@ -10,7 +10,11 @@ from pathlib import Path
 from description_trigger.cases import CaseFileError, CaseSet, load_case_set
 from description_trigger.evaluate import evaluate_cases, format_report
 from description_trigger.probe import ProbeError, read_opencode_version
-from description_trigger.skill import SkillError, validate_skill
+from description_trigger.skill import (
+    SkillError,
+    resolve_skill_directory,
+    validate_skill,
+)
 
 DEFAULT_TIMEOUT_SECONDS = 300
 DEFAULT_REPEATS = 1
@@ -72,7 +76,10 @@ def main(argv: list[str] | None = None) -> int:
     evaluate = subparsers.add_parser(
         "evaluate",
         help="Run one isolated probe per trigger case.",
-        description="Run one isolated OpenCode probe per trigger case.",
+        description=(
+            "Run one isolated OpenCode probe per trigger case without the "
+            "authoring eligibility and coverage checks."
+        ),
     )
     evaluate.add_argument(
         "skill_dir",
@@ -130,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
     return arguments.handler(arguments)
 
 
-def _preflight(arguments: argparse.Namespace) -> CaseSet | None:
+def _validate_preflight(arguments: argparse.Namespace) -> CaseSet | None:
     try:
         validate_skill(arguments.skill_dir)
         return load_case_set(arguments.skill_dir, arguments.cases_path)
@@ -139,8 +146,17 @@ def _preflight(arguments: argparse.Namespace) -> CaseSet | None:
         return None
 
 
+def _evaluate_preflight(arguments: argparse.Namespace) -> CaseSet | None:
+    try:
+        skill = resolve_skill_directory(arguments.skill_dir)
+        return load_case_set(skill, arguments.cases_path, require_coverage=False)
+    except (CaseFileError, SkillError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return None
+
+
 def _run_validate(arguments: argparse.Namespace) -> int:
-    case_set = _preflight(arguments)
+    case_set = _validate_preflight(arguments)
     if case_set is None:
         return 2
 
@@ -152,7 +168,7 @@ def _run_validate(arguments: argparse.Namespace) -> int:
 
 
 def _run_evaluate(arguments: argparse.Namespace) -> int:
-    case_set = _preflight(arguments)
+    case_set = _evaluate_preflight(arguments)
     if case_set is None:
         return 2
 

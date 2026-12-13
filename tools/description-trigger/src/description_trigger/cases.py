@@ -58,8 +58,18 @@ def resolve_case_path(skill_dir: Path, cases_path: Path | None) -> Path:
     return skill / "tests" / CASE_FILE_NAME
 
 
-def load_case_set(skill_dir: Path, cases_path: Path | None) -> CaseSet:
-    """Read and validate one skill's case file."""
+def load_case_set(
+    skill_dir: Path,
+    cases_path: Path | None,
+    *,
+    require_coverage: bool = True,
+) -> CaseSet:
+    """Read and validate one skill's case file.
+
+    Evaluation passes ``require_coverage=False`` because the coverage minimums
+    are an authoring contract. The case schema and ID rules still apply so every
+    case can be run as a probe.
+    """
     skill = skill_dir.expanduser().resolve()
     path = resolve_case_path(skill, cases_path)
     if not path.is_file():
@@ -85,7 +95,7 @@ def load_case_set(skill_dir: Path, cases_path: Path | None) -> CaseSet:
     return CaseSet(
         skill_id=skill.name,
         path=path,
-        cases=_validate_document(document),
+        cases=_validate_document(document, require_coverage=require_coverage),
     )
 
 
@@ -98,7 +108,11 @@ def _object_without_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def _validate_document(document: Any) -> tuple[Case, ...]:
+def _validate_document(
+    document: Any,
+    *,
+    require_coverage: bool,
+) -> tuple[Case, ...]:
     if not isinstance(document, dict):
         raise CaseFileError("case file must contain a JSON object keyed by case ID")
 
@@ -136,9 +150,13 @@ def _validate_document(document: Any) -> tuple[Case, ...]:
             )
         )
 
-    positive, negative = _counts(tuple(cases))
-    _require_minimum(MIN_POSITIVE, positive, "expect: true")
-    _require_minimum(MIN_NEGATIVE, negative, "expect: false")
+    if not cases:
+        raise CaseFileError("case file has no cases")
+
+    if require_coverage:
+        positive, negative = _counts(tuple(cases))
+        _require_minimum(MIN_POSITIVE, positive, "expect: true")
+        _require_minimum(MIN_NEGATIVE, negative, "expect: false")
     return tuple(cases)
 
 

@@ -41,11 +41,17 @@ class SkillError(Exception):
     """Raised when a skill cannot be advertised for model invocation."""
 
 
-def validate_skill(skill_dir: Path) -> None:
-    """Reject skills OpenCode cannot offer to the model."""
+def resolve_skill_directory(skill_dir: Path) -> Path:
+    """Return the resolved skill directory or reject an unusable path."""
     path = skill_dir.expanduser().resolve()
     if not path.is_dir():
         raise SkillError(f"skill directory not found: {path}")
+    return path
+
+
+def validate_skill(skill_dir: Path) -> None:
+    """Reject skills OpenCode cannot offer to the model."""
+    path = resolve_skill_directory(skill_dir)
     if not SKILL_DIRECTORY_PATTERN.fullmatch(path.name):
         raise SkillError(
             f"skill directory name {path.name!r} is not lowercase kebab-case"

@@ -1,6 +1,6 @@
 # Description-Trigger Evaluation
 
-Run isolated probes against a validated case file to test whether a skill's description triggers at the right moments.
+Run isolated probes against a case file to test whether a skill's description triggers at the right moments.
 
 ## Before you start
 
@@ -68,7 +68,7 @@ Each case line shows state, case ID, expected trigger, actual trigger (`ERROR` w
 | --- | --- |
 | 0 | Every case passed. |
 | 1 | At least one case failed and none errored. |
-| 2 | At least one case errored, or the invocation, skill, or case file is invalid. |
+| 2 | At least one case errored, or the invocation, skill directory, or case file is unusable. |
 
 ## Limits
 
@@ -78,4 +78,5 @@ Each case line shows state, case ID, expected trigger, actual trigger (`ERROR` w
 - Results are model-specific: a pass or fail applies to the `--model` you passed, not to every model.
 - Prompts are single-turn and self-contained; there are no fixtures, multi-turn conversations, or repository setup.
 - Coverage is exactly the authored case file; skills without one are not audited.
+- Evaluation applies the authored case file as-is: it does not enforce skill eligibility or the three-positive/three-negative coverage minimum. Run `validate` for those authoring checks.
 - The probe denies all actions except loading the target skill, but global OpenCode configuration, instructions, and plugins can still influence a run.
