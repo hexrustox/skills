@@ -7,7 +7,6 @@ import uuid
 from pathlib import Path
 
 from skill_evaluation.suite import (
-    EVAL_FILE,
     RESERVED_DIRECTORY,
     Assertion,
     EvalCase,
@@ -28,7 +27,6 @@ GRADE_NAME = "grade.json"
 GRADER_TRANSCRIPT_NAME = "grader-transcript.jsonl"
 GRADER_STDERR_NAME = "grader-stderr.txt"
 READ_DENIED_PATHS = (
-    EVAL_FILE,
     TRANSCRIPT_NAME,
     STDERR_NAME,
     "../*",

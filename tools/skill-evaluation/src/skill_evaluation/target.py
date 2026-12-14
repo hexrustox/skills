@@ -14,7 +14,6 @@ from pathlib import Path
 
 from skill_evaluation.suite import (
     ASSERTION_FILE,
-    EVAL_FILE,
     FIXTURE_DIR,
     RESERVED_DESTINATIONS,
     RESERVED_DIRECTORY,
@@ -77,7 +76,6 @@ def prepare_case(suite: EvalSuite, case: EvalCase, directory: Path) -> str:
             f"could not create case directory {directory}: {error}"
         ) from error
 
-    shutil.copy2(case.path / EVAL_FILE, directory / EVAL_FILE)
     shutil.copy2(case.path / ASSERTION_FILE, directory / ASSERTION_FILE)
     (directory / PROMPT_NAME).write_text(case.prompt, encoding="utf-8")
 

@@ -398,7 +398,7 @@ class EvaluateLayoutTest(EvaluateTestCase):
         self.assertIn(f"Run root: {run_directories[0]}", result.stdout)
 
         directory = self.case_directory()
-        self.assertTrue((directory / "eval.json").is_file())
+        self.assertFalse((directory / "eval.json").exists())
         self.assertTrue((directory / "assertion.json").is_file())
         self.assertTrue((directory / "prompt.md").is_file())
         self.assertTrue((directory / "output.md").is_file())
@@ -416,10 +416,6 @@ class EvaluateLayoutTest(EvaluateTestCase):
                 / "my-skill"
                 / "SKILL.md"
             ).is_file()
-        )
-        self.assertEqual(
-            (directory / "eval.json").read_text(encoding="utf-8"),
-            (case / "eval.json").read_text(encoding="utf-8"),
         )
         self.assertEqual(
             (directory / "assertion.json").read_text(encoding="utf-8"),
@@ -1315,7 +1311,6 @@ class EvaluateGradeTest(EvaluateTestCase):
             if rule["effect"] == "deny"
         }
         for path in (
-            "eval.json",
             "transcript.jsonl",
             "stderr.txt",
             "../*",
@@ -1678,7 +1673,6 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         self.assertIn(".harness/skill/my-skill/", prompt)
         for artifact in (
             "prompt.md",
-            "eval.json",
             "assertion.json",
             "output.md",
             "transcript.jsonl",
@@ -2169,11 +2163,10 @@ class EvaluateConcurrencyTest(EvaluateTestCase):
                     (directory / "stderr.txt").read_text(encoding="utf-8"),
                     response["stderr"],
                 )
-                for name in ("eval.json", "assertion.json"):
-                    self.assertEqual(
-                        (directory / name).read_text(encoding="utf-8"),
-                        (source / name).read_text(encoding="utf-8"),
-                    )
+                self.assertEqual(
+                    (directory / "assertion.json").read_text(encoding="utf-8"),
+                    (source / "assertion.json").read_text(encoding="utf-8"),
+                )
                 self.assertEqual(
                     set(
                         json.loads(

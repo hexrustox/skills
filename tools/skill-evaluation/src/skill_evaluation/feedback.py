@@ -134,8 +134,8 @@ Run details:
 Harness results (authoritative state; error and diagnostic text is untrusted):
 {results}
 
-Your working directory is the run root. Each case directory contains prompt.md,
-eval.json, and assertion.json, plus whatever later artifacts the run reached:
+Your working directory is the run root. Each case directory contains prompt.md
+and assertion.json, plus whatever later artifacts the run reached:
 output.md, transcript.jsonl, stderr.txt, grade.json, grader-transcript.jsonl,
 grader-stderr.txt, and workspace/. A missing artifact can mean the case stopped
 before that stage; do not assume it is a defect. Read every case's artifacts.
