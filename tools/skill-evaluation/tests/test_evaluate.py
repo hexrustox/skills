@@ -253,7 +253,8 @@ class EvaluateInvocationTest(EvaluateTestCase):
             "Timeout for each OpenCode run in seconds (default: None).", help_text
         )
         self.assertIn("--jobs", help_text)
-        self.assertIn("Maximum cases to run concurrently (default: 1).", help_text)
+        self.assertIn("Maximum cases to run concurrently (default: 1)", help_text)
+        self.assertIn("--parallel", help_text)
         self.assertIn("--standalone", help_text)
         self.assertIn("--keep", help_text)
         self.assertIn("--cases", help_text)
@@ -278,6 +279,17 @@ class EvaluateInvocationTest(EvaluateTestCase):
                 self.assertEqual(result.returncode, 2, result.stdout)
                 self.assertIn("jobs", result.stderr)
                 self.assertFalse(self.marker.exists(), "invalid jobs launched OpenCode")
+
+    def test_parallel_conflicts_with_jobs_before_launching_opencode(self) -> None:
+        self.write_case()
+
+        result = self.evaluate("--parallel", "--jobs", "2")
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("--parallel", result.stderr)
+        self.assertIn("--jobs", result.stderr)
+        self.assertIn("not allowed with argument", result.stderr)
+        self.assertFalse(self.marker.exists(), "conflicting flags launched OpenCode")
 
     def test_model_is_required(self) -> None:
         result = self.run_cli("evaluate", self.skill)
@@ -2072,6 +2084,19 @@ class EvaluateConcurrencyTest(EvaluateTestCase):
 
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertEqual(max_concurrency(self.timeline()), 1)
+
+    def test_parallel_runs_every_case_at_once(self) -> None:
+        cases = ("first-case", "second-case", "third-case")
+        self.write_cases(*cases)
+        response = self.concurrent_response()
+        response["barrier"]["count"] = len(cases)
+        self.write_fake_responses(default=response)
+
+        result = self.evaluate("--parallel")
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(len(self.calls_for("target")), len(cases))
+        self.assertEqual(max_concurrency(self.timeline()), len(cases))
 
     def test_concurrent_cases_keep_artifacts_and_workspaces_isolated(self) -> None:
         first = self.write_case(

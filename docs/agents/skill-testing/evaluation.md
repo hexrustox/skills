@@ -7,7 +7,7 @@ Run one skill's authored cases in isolation, read every result, and report. The 
 - **Session:** Start in a session that has not authored or edited the skill or its cases, not even through a subagent. Evaluate one skill and one authored suite at a time.
 - **Cadence:** Run once per decision. The subject section says whether accepted changes may be applied in-session; a new evaluation in a new session verifies them, never a rerun after an edit.
 - **Model:** Pass the target as `provider/model` or `provider/model#variant`. Use the session model unless the user names one. If you cannot name it, read `info.model` from `opencode session export "$OPENCODE_SESSION_ID"`. The subject section covers any additional model options and defaults.
-- **Run:** From the repository root. Both subjects accept `--timeout SECONDS` (bounds each run), `--jobs N` (bounds concurrency), `--standalone` (avoids the shared background service), and `--keep` (retains passing artifacts); `--help` is the source for defaults and every other option. The subject section gives the command, its subject-specific options, and any interactions.
+- **Run:** From the repository root. Both subjects accept `--timeout SECONDS` (bounds each run), `--jobs N` (bounds concurrency), `--parallel` (runs everything at once; cannot be combined with `--jobs`), `--standalone` (avoids the shared background service), and `--keep` (retains passing artifacts); `--help` is the source for defaults and every other option. The subject section gives the command, its subject-specific options, and any interactions.
 - **Exit codes:**
 
   | Exit | Meaning |
@@ -74,7 +74,7 @@ This workflow may apply approved edits after the run.
    description-trigger evaluate src/<skill-id> --model <provider/model[#variant]>
    ```
 
-   Add `--repeats N` for a stability read, or `--parallel` to run every case and repeat at once; `--parallel` cannot be combined with `--jobs`. Done when every probe has finished and the report is printed.
+   Add `--repeats N` for a stability read. Done when every probe has finished and the report is printed.
 3. **Read every result.** Read each PASS, FAIL, and ERROR with the rules below. Done when every case has a state and every FAIL or ERROR has its actual value and diagnostic.
 4. **Optimize each FAIL.** Skip this step when every case passed. If any result is ERROR, stop and report the errors; the actual trigger is unknown, so a new evaluation is needed. For each FAIL, classify it and draft one targeted change with the rules below. Present the current text, proposed text, failing case IDs, and risk to passing cases; ask the user to approve or reject each proposal. Done when every FAIL has a classification, every proposal shows current and proposed text, and the user has decided every proposal.
 5. **Apply approved changes and report.** Apply only accepted proposals with the smallest edit. If a case file changed, run `description-trigger validate src/<skill-id>` and fix validation errors. Report the probe run summary, each failure's classification and decision, the files changed, and the follow-up evaluation needed. Done when approved edits are applied or deferred and the report is delivered.
