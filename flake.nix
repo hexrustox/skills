@@ -33,11 +33,9 @@
             "/tmp/skill-evaluation:/tmp/skill-evaluation"
           ];
           wrappers = [
-            "skills"
-            "uv"
-
             "description-trigger"
             "skill-evaluation"
+            "uv"
           ];
           preShellHook = ''
             mkdir -p /tmp/skill-description-trigger /tmp/skill-evaluation
@@ -46,10 +44,9 @@
         container = pkgs.mkShellNoCC {
           packages = with pkgs; [
             git
+            opencode
             skills
             uv
-
-            opencode
           ];
           shellHook = ''
             export PATH="$HOME/.local/bin:$PATH"
