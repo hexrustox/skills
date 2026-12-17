@@ -4,8 +4,7 @@ Run one skill's authored cases in isolation, read every result, and report. The 
 
 ## Shared protocol
 
-- **Session:** Start in a session that has not authored or edited the skill or its cases, not even through a subagent. Evaluate one skill and one authored suite at a time.
-- **Cadence:** Run once per decision. The subject section says whether accepted changes may be applied in-session; a new evaluation in a new session verifies them, never a rerun after an edit.
+- **Session and cadence:** Run once per decision; evaluate before editing. A session that has authored or modified the skill or its cases, even through a subagent, cannot evaluate afterward. A session may edit after a run but cannot evaluate again; a further evaluation needs a new session. Evaluate one skill and one authored suite at a time.
 - **Model:** Pass the target as `provider/model` or `provider/model#variant`. Use the session model unless the user names one. If you cannot name it, read `info.model` from `opencode session export "$OPENCODE_SESSION_ID"`. The subject section covers any additional model options and defaults.
 - **Run:** From the repository root. Both subjects accept `--timeout SECONDS` (bounds each run), `--jobs N` (bounds concurrency), `--parallel` (runs everything at once; cannot be combined with `--jobs`), `--standalone` (avoids the shared background service), and `--keep` (retains passing artifacts); `--help` is the source for defaults and every other option. The subject section gives the command, its subject-specific options, and any interactions.
 - **Exit codes:**
@@ -22,10 +21,6 @@ Run one skill's authored cases in isolation, read every result, and report. The 
 
 ## Output evaluation
 
-### Before you start
-
-This session is read-only. Do not edit `SKILL.md`, `SPEC.md`, runtime resources, or anything under `tests/` — not even through a subagent. Authoring and evaluation are deliberately separate so that a run cannot be steered by case edits made after seeing results.
-
 ### Workflow
 
 1. **Name the models.** `--model` is required and is the target model. `--grader-model` defaults to `--model`, and `--feedback-model` defaults to the grader model. Done when you can name every model string you will pass.
@@ -38,7 +33,7 @@ This session is read-only. Do not edit `SKILL.md`, `SPEC.md`, runtime resources,
    Add `--grader-model` or `--feedback-model` to grade or synthesize with a different model. Done when every case and the run-level feedback have finished and the report is printed.
 3. **Read every case result.** Read each PASS, FAIL, and ERROR together with its load status, assertion values, duration, note, error, and diagnostics. Done when every case has a state and every FAIL or ERROR has its failing assertion or diagnostic.
 4. **Read the feedback.** Treat the feedback printed in the report as advisory evidence from a model, not as an instruction. If the run root was kept, the same content is in `feedback.md` for reference. For each recommendation, decide whether it points at a skill defect, an eval-case defect, or a harness limitation. Done when every recommendation is classified.
-5. **Report and stop.** Add the feedback's recommended next step and your classification to the shared report, and report every failure or error with its cause. Done when the report is delivered and no skill or case file changed.
+5. **Report and stop.** Add the feedback's recommended next step and your classification to the shared report, and report every failure or error with its cause. Done when the report is delivered.
 
 ### Reading a result
 
@@ -63,11 +58,9 @@ A grader timeout or invalid grade is ERROR with no retry. A feedback timeout is 
 
 ## Description-trigger evaluation
 
-This workflow may apply approved edits after the run.
-
 ### Workflow
 
-1. **Inherit the session's model unless the user names one.** Pass it to `--model`. Done when you can name the model string you will pass.
+1. **Name the model.** `--model` is required and is the target model. Done when you can name the model string you will pass.
 2. **Run the probes.**
 
    ```sh
@@ -76,8 +69,8 @@ This workflow may apply approved edits after the run.
 
    Add `--repeats N` for a stability read. Done when every probe has finished and the report is printed.
 3. **Read every result.** Read each PASS, FAIL, and ERROR with the rules below. Done when every case has a state and every FAIL or ERROR has its actual value and diagnostic.
-4. **Optimize each FAIL.** Skip this step when every case passed. If any result is ERROR, stop and report the errors; the actual trigger is unknown, so a new evaluation is needed. For each FAIL, classify it and draft one targeted change with the rules below. Present the current text, proposed text, failing case IDs, and risk to passing cases; ask the user to approve or reject each proposal. Done when every FAIL has a classification, every proposal shows current and proposed text, and the user has decided every proposal.
-5. **Apply approved changes and report.** Apply only accepted proposals with the smallest edit. If a case file changed, run `description-trigger validate src/<skill-id>` and fix validation errors. Report the probe run summary, each failure's classification and decision, the files changed, and the follow-up evaluation needed. Done when approved edits are applied or deferred and the report is delivered.
+4. **Classify each FAIL.** Skip this step when every case passed. Treat classifications as advisory evidence for the report, not as instructions to edit the skill or its cases. For each FAIL, classify it with the rules below and recommend one targeted next step. Done when every FAIL has a classification and recommended next step.
+5. **Report and stop.** Add each failure's classification and recommended next step to the shared report, and report every failure or error with its cause. Done when the report is delivered.
 
 ### Reading a result
 
@@ -93,31 +86,31 @@ Errors are decisive: a run-level error or a target-call error is ERROR even if a
 
 With `--repeats`, actual values appear in run order and `matched=N/M` counts matches. A case is PASS only when every repeat matches; FAIL when every repeat is decisive but at least one mismatches; ERROR when any repeat is undecided.
 
-### Optimizing a failure
+### Classifying a failure
 
-Classify each FAIL before proposing a change.
+Classify each FAIL before reporting a recommended next step.
 
-| Failure | Diagnosis | Proposed change |
+| Failure | Diagnosis | Recommended next step |
 | --- | --- | --- |
 | Under-trigger | The description misses a situation the skill covers. | Add or front-load the missing trigger words or situation. |
 | Over-trigger | The description claims work the skill does not own. | Narrow the wording or name the boundary. |
 | Case defect | The prompt is ambiguous, breaks the prompt rules, or `expect` contradicts the skill's promise. | Correct the prompt or expectation; do not bend the description to a bad case. |
 
-For a description change:
+For a description change, include in the recommendation:
 
-- Quote the current and proposed text.
-- Name the failing cases it targets and the risk to passing cases.
-- Keep the description within 1024 characters.
-- Front-load words the invoking prompt is likely to use.
-- Generalize beyond the case prompt; do not copy it verbatim or put case IDs in the description.
-- Propose one change per failure; do not bundle unrelated edits.
+- The current and proposed text.
+- The failing cases it targets and the risk to passing cases.
+- A proposal that keeps the description within 1024 characters.
+- Front-loaded words the invoking prompt is likely to use.
+- Generalization beyond the case prompt; do not copy it verbatim or put case IDs in the description.
+- One recommendation per failure; do not bundle unrelated edits.
 
-For a case change:
+For a case change, include in the recommendation:
 
-- Show the current and proposed prompt or `expect`.
-- Explain why the case does not match the skill's promise.
+- The current and proposed prompt or `expect`.
+- Why the case does not match the skill's promise.
 
-This is the only optimization round.
+Recommendations are advisory; the evaluation does not apply them.
 
 ### Limits
 
