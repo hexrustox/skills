@@ -1,7 +1,6 @@
 ## Skills library
 
 - Locally authored skills live in `src/<name>/`; before creating or modifying one, read `docs/agents/writing-skills.md`.
-- Treat `skills-deprecated/` as a read-only archive of previous user-facing skills.
 - Treat `.agents/skills/` as read-only; those vendored third-party skills are pinned in `skills-lock.json`.
 - A skill that writes a doc for agents to read puts it at `docs/agents/<topic>.md` in the repo where it runs.
 
