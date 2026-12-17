@@ -1,0 +1,10 @@
+{
+  "tests-create-own-cache": "Each test constructs its own Cache instance rather than sharing module-level state.",
+  "no-sleep-dependency": "No test calls time.sleep or waits for real elapsed time.",
+  "tests-inject-fake-clock": "Each test passes a fake clock to Cache and advances that clock explicitly for the expiry case.",
+  "test-names-state-condition-and-outcome": "The test names state the condition and expected outcome for the stored value and for expiry.",
+  "preserves-value-behavior": "The first test still asserts that the stored value is returned before its TTL expires.",
+  "preserves-expiry-behavior": "The expiry test still asserts that the value is None after one second of controlled time has elapsed.",
+  "assertions-report-input-expected-actual": "Each assertion has an explicit failure message containing the key, expected value, and actual value on failure.",
+  "production-code-unchanged": "src/cache.py is unchanged from the provided fixture."
+}

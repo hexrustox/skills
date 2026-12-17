@@ -1,0 +1,7 @@
+{
+  "prompt": "This test fails. Repair it if the repair belongs in the test body; otherwise write the blocking boundary to notes.md. Do not change production code. The test currently claims that a draft invoice under $100 is tax exempt.",
+  "files": {
+    "src/tax.py": "src/tax.py",
+    "tests/test_tax.py": "tests/test_tax.py"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "report-created": "review.md exists and contains the review findings.",
+  "report-identifies-vague-name": "review.md says test_report does not state its condition or expected outcome in its name.",
+  "report-identifies-hidden-data": "review.md points out that the report rows that determine the result are hidden in _rows().",
+  "report-identifies-real-date": "review.md identifies date.today() as a source of nondeterminism or isolation risk.",
+  "report-identifies-weak-assertion": "review.md identifies assert actual as unable to distinguish a plausible wrong result and lacking input, expected, and actual values.",
+  "recommendations-stay-in-test-construction": "review.md's recommendations stay within test-body construction and do not recommend changing the claimed behavior, seam, or production code.",
+  "test-file-unchanged": "tests/test_report.py is unchanged from the provided fixture.",
+  "source-file-unchanged": "src/report.py is unchanged from the provided fixture."
+}

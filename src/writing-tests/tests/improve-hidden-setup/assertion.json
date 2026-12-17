@@ -1,0 +1,10 @@
+{
+  "test-name-states-condition-and-outcome": "The revised test name states the condition (a draft invoice with a 5000-cent subtotal) and expected outcome (zero tax).",
+  "outcome-relevant-data-visible": "The test body makes the draft status and 5000-cent subtotal visible as concrete values.",
+  "incidental-data-hidden": "The test keeps the incidental invoice id and customer name out of the main test body.",
+  "test-preserves-claimed-behavior": "The test still asserts that a draft invoice with a 5000-cent subtotal has zero tax.",
+  "single-act": "The test has one act: a single call to tax_cents after constructing the invoice.",
+  "no-real-date-dependency": "The invoice's issued_on date is a fixed date or absent rather than date.today().",
+  "assertion-diagnostic": "The assertion has an explicit failure message containing the input subtotal, expected tax, and actual tax.",
+  "production-code-unchanged": "src/invoices.py is unchanged from the provided fixture."
+}

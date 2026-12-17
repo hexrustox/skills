@@ -1,0 +1,7 @@
+{
+  "prompt": "Revise tests/test_cache.py so each test creates or controls the state and time it depends on, and no test depends on shared state or real elapsed time. Preserve the behavior each test claims to prove: a stored value is returned before expiry, and a value expires after its one-second TTL. Save the revised tests to tests/test_cache.py and do not change src/cache.py.",
+  "files": {
+    "src/cache.py": "src/cache.py",
+    "tests/test_cache.py": "tests/test_cache.py"
+  }
+}

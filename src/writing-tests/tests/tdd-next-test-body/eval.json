@@ -1,0 +1,6 @@
+{
+  "prompt": "Write the next test body in tests/test_orders.py for the chosen behavior and seam in src/orders.py. Behavior: a gold member's order placed before 2026-01-01 receives a 10% discount at checkout. The seam is OrderService's constructor parameters: inject a fake OrderRepository and a fixed clock rather than using the real repository or system time. This is a TDD step before checkout is implemented, so write the test to run against the unimplemented behavior without changing src/orders.py.",
+  "files": {
+    "src/orders.py": "src/orders.py"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "test-name-states-condition-and-outcome": "The test name states the condition (a gold member before 2026-01-01) and the expected outcome (a 10% discount).",
+  "test-shows-relevant-order-data": "The test makes the order's subtotal, customer id, and placed-on date visible as concrete values.",
+  "test-uses-fake-repository-and-fixed-clock": "The test injects a fake OrderRepository and a fixed clock into OrderService instead of using the real repository or system clock.",
+  "test-has-one-act": "The test performs one act: a single call to OrderService.checkout.",
+  "test-asserts-discounted-total": "The test asserts that the order's subtotal changes from 10000 cents to 9000 cents.",
+  "test-failure-message-reports-input-expected-actual": "The discount assertion has an explicit failure message containing the input subtotal, expected discounted total, and actual discounted total.",
+  "production-code-unchanged": "src/orders.py is unchanged from the provided fixture."
+}
