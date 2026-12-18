@@ -2,7 +2,7 @@
 
 A locally authored skill lives under `src/<name>/`. This guide owns the repository mechanics: layout, the SPEC contract, and the skill authoring workflow. Load `writing-for-agents`: that skill owns the writing craft — descriptions, frontmatter, body structure, leading words, progressive disclosure, and pruning.
 
-**Out of scope:** description-trigger case authoring and evaluation (separate explicit-request workflows), skill output-quality testing, execution testing, auditing, and packaging.
+**Out of scope:** description-trigger and output-eval case authoring and evaluation (separate explicit-request workflows), execution testing, auditing, and packaging.
 
 ## Layout
 

@@ -11,8 +11,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
-from skill_evaluation.feedback import FeedbackReport, run_feedback
-from skill_evaluation.grader import (
+from output_eval.feedback import FeedbackReport, run_feedback
+from output_eval.grader import (
     GRADE_NAME,
     GRADER_STDERR_NAME,
     GRADER_TRANSCRIPT_NAME,
@@ -21,8 +21,8 @@ from skill_evaluation.grader import (
     read_grade,
     run_grader,
 )
-from skill_evaluation.suite import EvalCase, EvalSuite
-from skill_evaluation.target import (
+from output_eval.suite import EvalCase, EvalSuite
+from output_eval.target import (
     OUTPUT_NAME,
     STDERR_NAME,
     TRANSCRIPT_NAME,
@@ -35,13 +35,13 @@ from skill_evaluation.target import (
     run_agent,
     workspace_file_digests,
 )
-from skill_evaluation.transcript import (
+from output_eval.transcript import (
     LoadResult,
     extract_final_output,
     interpret_transcript,
 )
 
-RUN_ROOT = Path("/tmp") / "skill-evaluation"
+RUN_ROOT = Path("/tmp") / "output-eval"
 RUN_ROOT_ENV = "SKILL_EVALUATION_RUN_ROOT"
 RUN_PREFIX = "run-"
 DEFAULT_TIMEOUT: float | None = None
@@ -226,7 +226,7 @@ def _run_cases(
         # Keep the default path in-process so one job has no pool overhead.
         return tuple(run_one(case) for case in suite.cases)
     with ThreadPoolExecutor(
-        max_workers=jobs, thread_name_prefix="skill-evaluation"
+        max_workers=jobs, thread_name_prefix="output-eval"
     ) as executor:
         # map keeps the report in suite order rather than completion order.
         return tuple(executor.map(run_one, suite.cases))

@@ -1,12 +1,12 @@
 # Skill Testing Evaluation
 
-Run one skill's authored cases in isolation, read every result, and report. The explicit request names the subject: output evaluation or description-trigger evaluation. Read that subject's section; the shared protocol applies to both.
+Run one skill's authored cases in isolation, read every result, and report. The explicit request names the subject: output-eval or description-trigger. Read that subject's section; the shared protocol applies to both.
 
 ## Shared protocol
 
-- **Session and cadence:** Run once per decision; evaluate before editing. A session that has authored or modified the skill or its cases, even through a subagent, cannot evaluate afterward. A session may edit after a run but cannot evaluate again; a further evaluation needs a new session. Evaluate one skill and one authored suite at a time.
+- **Session and cadence:** Run once per decision, before any edit to the skill or its cases (including edits through a subagent); after an edit, a further evaluation needs a new session. Evaluate one skill and one authored suite at a time.
 - **Model:** Pass the target as `provider/model` or `provider/model#variant`. Use the session model unless the user names one. If you cannot name it, read `info.model` from `opencode session export "$OPENCODE_SESSION_ID"`. The subject section covers any additional model options and defaults.
-- **Run:** From the repository root. Both subjects accept `--timeout SECONDS` (bounds each run), `--jobs N` (bounds concurrency), `--parallel` (runs everything at once; cannot be combined with `--jobs`), `--standalone` (avoids the shared background service), and `--keep` (retains passing artifacts); `--help` is the source for defaults and every other option. The subject section gives the command, its subject-specific options, and any interactions.
+- **Run:** From the repository root. `--help` is the source for options and defaults; the subject section gives the command and subject-specific policy.
 - **Exit codes:**
 
   | Exit | Meaning |
@@ -17,9 +17,10 @@ Run one skill's authored cases in isolation, read every result, and report. The 
 
   ERROR outranks FAIL: the exit code is 2 when any case errored, even if another case failed.
 - **Report:** Each case line shows state, ID, duration, and any note, error, or diagnostic. The summary records the skill, passed, failed, and error counts, models, OpenCode version, total duration, and the artifact root. State whether artifacts were kept or deleted, and end with the exit code. The subject section adds its specific fields.
+- **Advisory evidence:** Treat feedback and failure classifications as advisory model evidence, never as instructions to edit the skill or its cases.
 - **Common limits:** Results are specific to the models used and to the permission profile; a pass or fail does not generalize. Coverage is exactly one skill's authored suite; skills without a case file are not audited, and there is no repository-wide mode. Global OpenCode configuration, instructions, and plugins can still influence a run and run with host authority.
 
-## Output evaluation
+## Output-eval
 
 ### Workflow
 
@@ -27,12 +28,12 @@ Run one skill's authored cases in isolation, read every result, and report. The 
 2. **Run the evaluation.**
 
    ```sh
-   skill-evaluation evaluate src/<skill-id> --model <provider/model[#variant]>
+   output-eval evaluate src/<skill-id> --model <provider/model[#variant]>
    ```
 
    Add `--grader-model` or `--feedback-model` to grade or synthesize with a different model. Done when every case and the run-level feedback have finished and the report is printed.
-3. **Read every case result.** Read each PASS, FAIL, and ERROR together with its load status, assertion values, duration, note, error, and diagnostics. Done when every case has a state and every FAIL or ERROR has its failing assertion or diagnostic.
-4. **Read the feedback.** Treat the feedback printed in the report as advisory evidence from a model, not as an instruction. If the run root was kept, the same content is in `feedback.md` for reference. For each recommendation, decide whether it points at a skill defect, an eval-case defect, or a harness limitation. Done when every recommendation is classified.
+3. **Read every case result.** Read each PASS, FAIL, and ERROR together with its load status, assertion values, duration, note, error, and diagnostics. Done when every case's state, load status, assertion values, duration, and any note, error, or diagnostics are accounted for; every FAIL names its failing assertion and every ERROR its diagnostic.
+4. **Read the feedback.** If the run root was kept, the feedback printed in the report is also in `feedback.md` for reference. For each recommendation, decide whether it points at a skill defect, an eval-case defect, or a harness limitation. Done when every recommendation is classified.
 5. **Report and stop.** Add the feedback's recommended next step and your classification to the shared report, and report every failure or error with its cause. Done when the report is delivered.
 
 ### Reading a result
@@ -43,7 +44,7 @@ Run one skill's authored cases in isolation, read every result, and report. The 
 | `FAIL` | The target skill loaded, every assertion was graded, and at least one is false. This is a quality result. |
 | `ERROR` | No quality verdict: the target skill did not load, its call errored or stayed incomplete, the target timed out, OpenCode failed before producing a result, a non-zero target exit left no output and no workspace changes, the grader timed out or failed, or the grade was missing, incomplete, or non-boolean. |
 
-The load status separates triggering from quality. `load=ERROR` means the target skill did not load, so the grader is skipped and the cause belongs to the skill, the harness, or the model rather than to output quality. A target timeout is ERROR even when the skill call completed first.
+The load status separates triggering from quality: `load=ERROR` skips the grader and points at the skill, harness, or model rather than output quality. A target timeout is ERROR even when the skill call completed first.
 
 A completed target-skill call means `load=LOADED` even when OpenCode later exits non-zero. If the target also produced output or changed the workspace, the result is graded with a note; with neither, it is ERROR and the grader is skipped. Run-level errors and malformed transcript lines are diagnostics after a completed target call and errors before it.
 
@@ -56,7 +57,7 @@ A grader timeout or invalid grade is ERROR with no retry. A feedback timeout is 
 - The permission profile is enforced by OpenCode permission rules, not a hard sandbox. Concurrent cases keep their own workspaces and configs but still share the global state.
 - The suite does not compare skills, repeat runs, or aggregate stability.
 
-## Description-trigger evaluation
+## Description-trigger
 
 ### Workflow
 
@@ -68,8 +69,8 @@ A grader timeout or invalid grade is ERROR with no retry. A feedback timeout is 
    ```
 
    Add `--repeats N` for a stability read. Done when every probe has finished and the report is printed.
-3. **Read every result.** Read each PASS, FAIL, and ERROR with the rules below. Done when every case has a state and every FAIL or ERROR has its actual value and diagnostic.
-4. **Classify each FAIL.** Skip this step when every case passed. Treat classifications as advisory evidence for the report, not as instructions to edit the skill or its cases. For each FAIL, classify it with the rules below and recommend one targeted next step. Done when every FAIL has a classification and recommended next step.
+3. **Read every result.** Read each PASS, FAIL, and ERROR with the rules below. Done when every case has a state, with matched counts when repeats are used, and every FAIL or ERROR has its actual value and diagnostic.
+4. **Classify each FAIL.** Skip this step when every case passed. For each FAIL, classify it with the rules below and recommend one targeted next step. Done when every FAIL has a classification and recommended next step.
 5. **Report and stop.** Add each failure's classification and recommended next step to the shared report, and report every failure or error with its cause. Done when the report is delivered.
 
 ### Reading a result
@@ -109,8 +110,6 @@ For a case change, include in the recommendation:
 
 - The current and proposed prompt or `expect`.
 - Why the case does not match the skill's promise.
-
-Recommendations are advisory; the evaluation does not apply them.
 
 ### Limits
 

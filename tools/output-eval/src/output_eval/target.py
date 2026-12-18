@@ -12,7 +12,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from skill_evaluation.suite import (
+from output_eval.suite import (
     ASSERTION_FILE,
     FIXTURE_DIR,
     RESERVED_DESTINATIONS,
@@ -23,7 +23,7 @@ from skill_evaluation.suite import (
     EvalSuite,
 )
 
-TARGET_AGENT_PREFIX = "skill-evaluation-target"
+TARGET_AGENT_PREFIX = "output-eval-target"
 CONFIG_RELATIVE_PATH = Path(".opencode") / "opencode.json"
 SKILLS_RELATIVE_PATH = Path(".opencode") / "skills"
 RUNTIME_DIRECTORIES = ("references", "scripts", "assets", "agents")

@@ -30,15 +30,15 @@
             "-v"
             "/tmp/skill-description-trigger:/tmp/skill-description-trigger"
             "-v"
-            "/tmp/skill-evaluation:/tmp/skill-evaluation"
+            "/tmp/output-eval:/tmp/output-eval"
           ];
           wrappers = [
             "description-trigger"
-            "skill-evaluation"
+            "output-eval"
             "uv"
           ];
           preShellHook = ''
-            mkdir -p /tmp/skill-description-trigger /tmp/skill-evaluation
+            mkdir -p /tmp/skill-description-trigger /tmp/output-eval
           '';
         };
         container = pkgs.mkShellNoCC {

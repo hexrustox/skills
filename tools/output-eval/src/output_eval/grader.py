@@ -6,12 +6,12 @@ import json
 import uuid
 from pathlib import Path
 
-from skill_evaluation.suite import (
+from output_eval.suite import (
     RESERVED_DIRECTORY,
     Assertion,
     EvalCase,
 )
-from skill_evaluation.target import (
+from output_eval.target import (
     DENIED_ACTIONS,
     STDERR_NAME,
     TRANSCRIPT_NAME,
@@ -22,7 +22,7 @@ from skill_evaluation.target import (
     write_agent_config,
 )
 
-GRADER_AGENT_PREFIX = "skill-evaluation-grader"
+GRADER_AGENT_PREFIX = "output-eval-grader"
 GRADE_NAME = "grade.json"
 GRADER_TRANSCRIPT_NAME = "grader-transcript.jsonl"
 GRADER_STDERR_NAME = "grader-stderr.txt"

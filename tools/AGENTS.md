@@ -18,7 +18,7 @@ From this directory, run every package's unit tests in parallel:
 uv run python run_tests.py
 ```
 
-Use `-j` to bound the worker count and name package directories to narrow the run, for example `uv run python run_tests.py -j 2 skill-evaluation`. For a single package with verbose output while debugging:
+Use `-j` to bound the worker count and name package directories to narrow the run, for example `uv run python run_tests.py -j 2 output-eval`. For a single package with verbose output while debugging:
 
 ```sh
 cd <package>
@@ -45,16 +45,16 @@ description-trigger evaluate smoke/demo-uppercase \
 
 Exit 0 passes. On exit 1, inspect the mismatch: a model-behavior mismatch still passes the smoke test, while a probe or parser defect fails it. Exit 2 fails: the invocation, fixture, or OpenCode setup is invalid, or a probe is undecided. Done when the summary names the OpenCode version and requested model and you have inspected the kept positive and negative transcripts under `/tmp/skill-description-trigger/run-<random>/<case-id>`; remove that run directory afterward.
 
-### skill-evaluation
+### output-eval
 
-From `skill-evaluation/`, the checked-in `smoke/demo-uppercase` skill is the fixture:
+From `output-eval/`, the checked-in `smoke/demo-uppercase` skill is the fixture:
 
 ```sh
-skill-evaluation validate smoke/demo-uppercase
+output-eval validate smoke/demo-uppercase
 
-skill-evaluation evaluate smoke/demo-uppercase \
+output-eval evaluate smoke/demo-uppercase \
   --model <provider/model[#variant]> \
   --keep
 ```
 
-Exit 0 with `PASS uppercase-input load=LOADED` and no feedback warning passes. On exit 1, inspect the failed assertion: a model-quality miss still passes the smoke test, while a grader that rejects a clearly satisfied assertion is a harness defect. Exit 2 fails: the invocation, fixture, or OpenCode setup is invalid, or a case errored. A feedback warning keeps the run root and is a defect even though the case-based exit code stays 0. Done when the summary names the OpenCode version and requested model and you have inspected the kept `output.md`, `grade.json`, `grader-transcript.jsonl`, `feedback.md`, and transcript under `/tmp/skill-evaluation/run-<random>/<case-id>`; remove that run directory afterward.
+Exit 0 with `PASS uppercase-input load=LOADED` and no feedback warning passes. On exit 1, inspect the failed assertion: a model-quality miss still passes the smoke test, while a grader that rejects a clearly satisfied assertion is a harness defect. Exit 2 fails: the invocation, fixture, or OpenCode setup is invalid, or a case errored. A feedback warning keeps the run root and is a defect even though the case-based exit code stays 0. Done when the summary names the OpenCode version and requested model and you have inspected the kept `output.md`, `grade.json`, `grader-transcript.jsonl`, `feedback.md`, and transcript under `/tmp/output-eval/run-<random>/<case-id>`; remove that run directory afterward.

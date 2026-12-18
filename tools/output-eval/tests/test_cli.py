@@ -17,7 +17,7 @@ class CliSmokeTest(unittest.TestCase):
             result = run_installed_cli("--help", cwd=Path(directory))
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("usage: skill-evaluation", result.stdout)
+        self.assertIn("usage: output-eval", result.stdout)
         self.assertIn("validate", result.stdout)
 
     def test_validate_help_documents_the_skill_directory(self) -> None:
@@ -25,7 +25,7 @@ class CliSmokeTest(unittest.TestCase):
             result = run_installed_cli("validate", "--help", cwd=Path(directory))
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("usage: skill-evaluation validate", result.stdout)
+        self.assertIn("usage: output-eval validate", result.stdout)
         self.assertIn("skill-dir", result.stdout)
         self.assertIn("--cases", result.stdout)
 
@@ -34,7 +34,7 @@ class CliSmokeTest(unittest.TestCase):
             result = run_installed_cli(cwd=Path(directory))
 
         self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn("usage: skill-evaluation", result.stderr)
+        self.assertIn("usage: output-eval", result.stderr)
 
     def test_missing_skill_directory_argument_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

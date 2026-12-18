@@ -15,10 +15,10 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from skill_evaluation.cli import main
-from skill_evaluation.target import read_opencode_version as _read_opencode_version
+from output_eval.cli import main
+from output_eval.target import read_opencode_version as _read_opencode_version
 
-SCRIPT = Path(sys.executable).with_name("skill-evaluation")
+SCRIPT = Path(sys.executable).with_name("output-eval")
 
 _opencode_versions: dict[str, str] = {}
 
@@ -347,7 +347,7 @@ def run_cli(
             environment,
             _deadline(command, timeout),
             mock.patch(
-                "skill_evaluation.run.read_opencode_version",
+                "output_eval.run.read_opencode_version",
                 _cached_opencode_version,
             ),
             contextlib.redirect_stdout(stdout),

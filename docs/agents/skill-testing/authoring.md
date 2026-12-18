@@ -8,12 +8,19 @@ Write and validate cases. The explicit request names the subject: output-eval ca
 - If `SPEC.md` is missing, or the SPEC sections the subject requires cannot support a case, report the gap and stop. Validation also requires `SKILL.md`; if it is missing, report the gap and stop and leave creating it to skill authoring. Do not invent requirements or fall back to the skill. The subject section lists any further eligibility checks.
 - Work one skill at a time. Cases live under `src/<skill-id>/tests/`; `<skill-id>` is the skill directory basename, not the frontmatter `name`.
 - Case IDs are lowercase kebab-case. `tests/` holds test data only: output-eval cases are directories, and description-trigger cases share one `description-trigger.json` file. Every directory under `tests/` is an output-eval case, so a malformed case cannot be skipped; loose files there are ignored by output-eval validation, so the trigger file can coexist.
-- Prompts are literal, single-turn, self-contained requests a user could send as-is: no templating, no conversation history or follow-up turns, and one case decision per prompt. Include the context and data the target needs.
+- Prompts are literal, single-turn, self-contained requests a user could send as-is: no templating, no conversation history or follow-up turns, and one case per prompt. Include the context and data the target needs.
 - Authoring stops at validation. From the repository root, run the subject's `validate` command and fix every reported field or path, rerunning after exit 2. Do not run its `evaluate` command, inspect target output, or grade anything; evaluation is a separate workflow.
 - Do not edit the skill: `SKILL.md`, `SPEC.md`, references, or any other skill file. A SPEC gap is reported, never patched; changing the skill or its SPEC is a separate task.
 - Report the files created, the case counts (and assertion counts for output-eval), the validation summary, and any gap you had to stop on. Done when the report is delivered.
 
 ## Output-eval cases
+
+### Workflow
+
+1. **Scope the SPEC.** Done when you can state the skill's trigger situations, its job and output shape, and its non-goals.
+2. **Design the cases.** Cover the trigger situations, the job's observable outputs, and the non-goals. Use synthetic fixtures only: deterministic, minimal, and free of sensitive data. Done when every graded claim traces to the SPEC, every trigger situation, observable output, and non-goal has coverage, and every case has its fixture map and assertions.
+3. **Write the cases and fixtures.** Create only the directories and files described below. Done when every case directory contains exactly `eval.json`, `assertion.json`, and optional `files/`.
+4. **Validate.** Run `output-eval validate src/<skill-id>`. Done when validation exits 0 and prints the summary.
 
 ### Layout
 
@@ -65,23 +72,23 @@ src/<skill-id>/tests/<case-id>/
 ### Prompt rules
 
 - The prompt names the fixture destinations the target should use, matching the `files` map.
-- Keep the prompt **request-only**: state the task, its input context, and the fixture destinations as a user would ask. Requirements live in `SPEC.md` and graded claims in `assertion.json`, so the request stands on its own without either.
-
-### Workflow
-
-1. **Scope the SPEC.** Done when you can state the skill's trigger situations, its job and output shape, and its non-goals.
-2. **Design the cases.** Cover the trigger situations, the job's observable outputs, and the non-goals. Use synthetic fixtures only: deterministic, minimal, and free of sensitive data. Done when every claim you intend to grade comes from the SPEC and every case has its fixture map and assertions.
-3. **Write the cases and fixtures.** Create only the directories and files described above. Done when every case directory contains exactly `eval.json`, `assertion.json`, and optional `files/`.
-4. **Validate.** Run `skill-evaluation validate src/<skill-id>`. Done when validation exits 0 and prints the summary.
+- Keep the prompt **request-only**: state the task, its input context, and the fixture destinations. Requirements live in `SPEC.md` and graded claims in `assertion.json`, so the request stands on its own without either.
 
 ### Limits
 
 - Validation checks structure, paths, and the fixture map; it does not judge whether an assertion is correct, observable, or achievable.
-- The target is file-only. See `evaluation.md` § Output evaluation § Limits before designing a case that needs tools.
+- For cases that need tools, read `evaluation.md` § Output-eval § Limits before designing them.
 
 ## Description-trigger cases
 
 Write and validate cases for one model-invoked skill. `## Trigger` lists positive branches under **Fire when** and negative boundaries under **Do not fire when**; `## Non-goals` names adjacent work the skill must not claim. Both sections are required.
+
+### Workflow
+
+1. **Scope the SPEC.** Done when you can state every positive branch and negative boundary in `## Trigger` and the non-goals.
+2. **Design the cases.** Cover every positive branch and negative boundary in `## Trigger`, the non-goals, and the prompt categories below. Use synthetic prompts only: deterministic, minimal, and free of sensitive data. Done when every prompt and expectation comes from the SPEC, every positive branch, negative boundary, non-goal, and prompt category has a case, and the case file meets the three-positive/three-negative minimum.
+3. **Write the case file.** Create only `src/<skill-id>/tests/description-trigger.json`. Done when every case satisfies the `### Case file` constraints.
+4. **Validate.** Run `description-trigger validate src/<skill-id>`. Done when validation exits 0 and prints the summary.
 
 ### Case file
 
@@ -124,10 +131,3 @@ Use these six categories to cover situations the SPEC may not name.
 
 - Write prompts with no fixture files or repository paths.
 - Test description triggering, not explicit invocation: name the task or goal without naming or loading the skill.
-
-### Workflow
-
-1. **Scope the SPEC.** Done when you can state every positive branch and negative boundary in `## Trigger` and the non-goals.
-2. **Design the cases.** Cover every positive branch and negative boundary in `## Trigger`, the non-goals, and the prompt categories above. Use synthetic prompts only: deterministic, minimal, and free of sensitive data. Done when every prompt and expectation comes from the SPEC, every positive branch and negative boundary has at least one case, and the case file meets the three-positive/three-negative minimum.
-3. **Write the case file.** Create only `src/<skill-id>/tests/description-trigger.json`. Done when every case has exactly `prompt` and `expect`, with no unknown fields, duplicate keys, or wrong types.
-4. **Validate.** Run `description-trigger validate src/<skill-id>`. Done when validation exits 0 and prints the summary.

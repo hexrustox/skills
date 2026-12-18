@@ -6,8 +6,8 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from skill_evaluation.suite import EvalSuite
-from skill_evaluation.target import (
+from output_eval.suite import EvalSuite
+from output_eval.target import (
     DENIED_ACTIONS,
     EvaluationError,
     copy_skill_resources,
@@ -16,7 +16,7 @@ from skill_evaluation.target import (
     write_agent_config,
 )
 
-FEEDBACK_AGENT_PREFIX = "skill-evaluation-feedback"
+FEEDBACK_AGENT_PREFIX = "output-eval-feedback"
 FEEDBACK_NAME = "feedback.md"
 HARNESS_DIRECTORY = ".harness"
 HARNESS_SKILL_DIRECTORY = Path(HARNESS_DIRECTORY) / "skill"

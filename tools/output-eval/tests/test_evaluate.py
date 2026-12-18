@@ -243,7 +243,7 @@ class EvaluateInvocationTest(EvaluateTestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         help_text = " ".join(result.stdout.split())
-        self.assertIn("usage: skill-evaluation evaluate", help_text)
+        self.assertIn("usage: output-eval evaluate", help_text)
         self.assertIn("skill-dir", help_text)
         self.assertIn("--model", help_text)
         self.assertIn("--grader-model", help_text)
@@ -1014,7 +1014,7 @@ class EvaluateTimeoutTest(EvaluateTestCase):
     def setUp(self) -> None:
         super().setUp()
         grace = mock.patch(
-            "skill_evaluation.target.TERMINATION_GRACE_SECONDS",
+            "output_eval.target.TERMINATION_GRACE_SECONDS",
             TEST_GRACE_SECONDS,
         )
         grace.start()
@@ -1292,7 +1292,7 @@ class EvaluateGradeTest(EvaluateTestCase):
         )
         self.assertEqual(len(config["agents"]), 1)
         agent_name, definition = next(iter(config["agents"].items()))
-        self.assertTrue(agent_name.startswith("skill-evaluation-grader-"))
+        self.assertTrue(agent_name.startswith("output-eval-grader-"))
         self.assertEqual(definition["mode"], "primary")
         self.assertNotIn("model", definition)
         self.assertNotIn("prompt", definition)
@@ -1584,7 +1584,7 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         )
         self.assertEqual(len(config["agents"]), 1)
         agent_name, definition = next(iter(config["agents"].items()))
-        self.assertTrue(agent_name.startswith("skill-evaluation-feedback-"))
+        self.assertTrue(agent_name.startswith("output-eval-feedback-"))
         self.assertEqual(definition["mode"], "primary")
         self.assertNotIn("model", definition)
         self.assertNotIn("prompt", definition)

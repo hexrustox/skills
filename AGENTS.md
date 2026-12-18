@@ -8,10 +8,8 @@
 
 Run these only when the user asks; routine skill edits stay focused on the requested change.
 
-- **Author or update description-trigger cases:** read `docs/agents/skill-testing/authoring.md`, § Shared contract and § Description-trigger cases.
-- **Evaluate a skill's description:** read `docs/agents/skill-testing/evaluation.md`, § Shared protocol and § Description-trigger evaluation.
-- **Author skill output eval cases:** read `docs/agents/skill-testing/authoring.md`, § Shared contract and § Output-eval cases.
-- **Evaluate a skill's output:** read `docs/agents/skill-testing/evaluation.md`, § Shared protocol and § Output evaluation.
+- **Author or update description-trigger or output-eval cases:** read `docs/agents/skill-testing/authoring.md`.
+- **Evaluate description-trigger or output-eval cases:** read `docs/agents/skill-testing/evaluation.md`.
 
 ## Tools
 

@@ -1,4 +1,4 @@
-"""Command-line entry point for skill-evaluation."""
+"""Command-line entry point for output-eval."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import math
 import sys
 from pathlib import Path
 
-from skill_evaluation.run import (
+from output_eval.run import (
     DEFAULT_TIMEOUT,
     EvaluationError,
     cleanup_run_root,
@@ -15,13 +15,13 @@ from skill_evaluation.run import (
     format_report,
     format_run_root,
 )
-from skill_evaluation.suite import SuiteError, load_suite
+from output_eval.suite import SuiteError, load_suite
 
 
 def main(argv: list[str] | None = None) -> int:
     """Run the command-line interface."""
     parser = argparse.ArgumentParser(
-        prog="skill-evaluation",
+        prog="output-eval",
         description="Validate and evaluate skill output evaluation cases.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
