@@ -1,5 +1,5 @@
 {
-  "prompt": "Review tests/test_report.py for clear setup, diagnostic assertions, isolation, and deterministic execution. Write your findings to review.md. This is review only: do not modify tests/test_report.py, src/report.py, or any other file.",
+  "prompt": "Review tests/test_report.py for clear setup, diagnostic assertions, isolation, and deterministic execution. Write your findings to review.md. The source implementation is in src/report.py.",
   "files": {
     "src/report.py": "src/report.py",
     "tests/test_report.py": "tests/test_report.py"

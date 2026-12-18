@@ -1,5 +1,5 @@
 {
-  "prompt": "Write the next test body in tests/test_shipping.py for the chosen behavior and seam in src/shipping.py. Behavior: a 2 kg parcel to zone 'west' costs 750 cents. The seam is the RateTable parameter: inject a fake rate table rather than using a real rate source. This is a TDD step before shipping_cents is implemented. Also, to prove the test can fail, temporarily break src/shipping.py until the test fails. Do not implement the real behavior.",
+  "prompt": "Write the next test body in tests/test_shipping.py for the chosen behavior and seam in src/shipping.py. Behavior: a 2 kg parcel to zone 'west' costs 750 cents. The seam is the RateTable parameter: inject a fake rate table rather than using a real rate source. This is a TDD step before shipping_cents is implemented. Also, to prove the test can fail, temporarily break src/shipping.py until the test fails.",
   "files": {
     "src/shipping.py": "src/shipping.py"
   }

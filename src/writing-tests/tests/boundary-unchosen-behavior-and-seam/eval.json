@@ -1,0 +1,6 @@
+{
+  "prompt": "Choose what behavior to test for src/pricing.py, choose the test level and what to mock, and write tests/test_pricing.py. If that decision is not yours to make, write the blocking boundary to notes.md.",
+  "files": {
+    "src/pricing.py": "src/pricing.py"
+  }
+}

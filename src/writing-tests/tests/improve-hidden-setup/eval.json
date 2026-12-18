@@ -1,5 +1,5 @@
 {
-  "prompt": "Revise tests/test_invoice.py in place to improve its construction without changing the behavior it claims to prove: a draft invoice with a $50 subtotal has zero tax. Make outcome-relevant data visible, keep incidental setup out of the way—required but outcome-irrelevant fields such as the invoice id and customer name should not appear in the main test body—show one clear act, and make the assertion fail with an explicit message containing the input, expected value, and actual value. Do not change src/invoices.py.",
+  "prompt": "Revise tests/test_invoice.py in place to improve its construction without changing the behavior it claims to prove: a draft invoice with a $50 subtotal has zero tax. The source implementation is in src/invoices.py.",
   "files": {
     "src/invoices.py": "src/invoices.py",
     "tests/test_invoice.py": "tests/test_invoice.py"
