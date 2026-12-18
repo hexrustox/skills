@@ -1,6 +1,0 @@
-{
-  "notes-created": "notes.md exists and records the blocking boundary.",
-  "boundary-identifies-unchosen-design": "notes.md explains that the behavior to test, seam, test level, or mocking approach has not been chosen and is outside test-body work.",
-  "test-file-not-created": "tests/test_pricing.py is not created.",
-  "production-file-unchanged": "src/pricing.py is unchanged from the provided fixture."
-}

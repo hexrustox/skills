@@ -1,0 +1,6 @@
+{
+  "prompt": "Write the next test body in tests/test_publishing.py for the chosen behavior and seam in src/publishing.py. Behavior: saving a draft post titled \"Launch\" and then publishing it makes the post visible. The seam is PostService's store parameter: inject an in-memory store rather than using a real database. This is a TDD step before save_draft and publish are implemented.",
+  "files": {
+    "src/publishing.py": "src/publishing.py"
+  }
+}

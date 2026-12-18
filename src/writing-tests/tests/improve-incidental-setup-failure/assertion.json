@@ -1,0 +1,7 @@
+{
+  "test-name-states-condition-and-outcome": "The revised test name states the condition (a gold member with a 10000-cent subtotal) and expected outcome (a 1000-cent discount).",
+  "test-reaches-assertion-through-setup": "The revised test calls discount_cents and reaches its assertion without subscripting or otherwise operating on the returned integer before the outcome is checked.",
+  "test-asserts-exact-discount": "The test asserts that discount_cents returns exactly 1000 cents.",
+  "assertion-reports-input-expected-actual": "The discount assertion has an explicit failure message containing the tier and subtotal input, expected 1000 cents, and actual discount.",
+  "production-code-unchanged": "src/discounts.py is unchanged from the provided fixture."
+}

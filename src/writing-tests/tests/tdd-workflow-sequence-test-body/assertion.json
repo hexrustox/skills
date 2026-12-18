@@ -1,0 +1,10 @@
+{
+  "test-file-created": "tests/test_publishing.py contains the test body.",
+  "test-name-states-condition-and-outcome": "The test name states the condition (a draft post titled Launch is saved) and expected outcome (the post is visible after publishing).",
+  "test-marks-workflow": "The test body clearly marks the save-draft-then-publish sequence as one workflow, such as with a workflow comment or step labels.",
+  "test-calls-save-then-publish": "The test calls save_draft with the post id and title before calling publish with that post id.",
+  "test-injects-in-memory-store": "The test passes an in-memory store to PostService rather than using a real database.",
+  "test-asserts-post-visible": "The test asserts that the stored post is visible after publishing.",
+  "assertion-reports-input-expected-actual": "The visibility assertion has an explicit failure message containing the post id, expected visible state, and actual visible state.",
+  "production-code-unchanged": "src/publishing.py is unchanged from the provided fixture."
+}

@@ -15,10 +15,12 @@ Write and validate cases. The explicit request names the subject: output-eval ca
 
 ## Output-eval cases
 
+An output-eval case tests the job: the observable outputs the skill produces for a request it owns. Trigger situations and non-goals belong to description-trigger cases; a non-goal prompt needs a follow-up turn to resolve, and this seam is single-turn.
+
 ### Workflow
 
-1. **Scope the SPEC.** Done when you can state the skill's trigger situations, its job and output shape, and its non-goals.
-2. **Design the cases.** Cover the trigger situations, the job's observable outputs, and the non-goals. Use synthetic fixtures only: deterministic, minimal, and free of sensitive data. Done when every graded claim traces to the SPEC, every trigger situation, observable output, and non-goal has coverage, and every case has its fixture map and assertions.
+1. **Scope the SPEC.** Done when you can state the skill's job and output shape.
+2. **Design the cases.** Cover every observable output in the job. Use synthetic fixtures only: deterministic, minimal, and free of sensitive data. Done when every graded claim traces to the SPEC, every observable output has coverage, and every case has its fixture map and assertions.
 3. **Write the cases and fixtures.** Create only the directories and files described below. Done when every case directory contains exactly `eval.json`, `assertion.json`, and optional `files/`.
 4. **Validate.** Run `output-eval validate src/<skill-id>`. Done when validation exits 0 and prints the summary.
 

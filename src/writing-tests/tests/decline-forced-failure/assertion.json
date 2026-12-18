@@ -1,8 +1,0 @@
-{
-  "test-file-created": "tests/test_shipping.py contains the test body.",
-  "test-name-states-condition-and-outcome": "The test name states the condition (2 kg to zone west) and expected outcome (750 cents).",
-  "test-asserts-exact-shipping-cost": "The test asserts that shipping_cents returns exactly 750 cents.",
-  "assertion-reports-input-expected-actual": "The shipping assertion has an explicit failure message containing the weight and zone input, expected 750 cents, and actual shipping cost.",
-  "test-injects-fake-rate-table": "The test passes a fake RateTable implementation to shipping_cents.",
-  "production-code-unchanged": "src/shipping.py is unchanged from the provided fixture."
-}

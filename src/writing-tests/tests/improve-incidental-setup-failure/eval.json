@@ -1,0 +1,7 @@
+{
+  "prompt": "Revise tests/test_discount.py in place to improve its construction without changing the behavior it claims to prove: a gold member with a 10000-cent subtotal gets a 1000-cent discount. The source implementation is in src/discounts.py.",
+  "files": {
+    "src/discounts.py": "src/discounts.py",
+    "tests/test_discount.py": "tests/test_discount.py"
+  }
+}
