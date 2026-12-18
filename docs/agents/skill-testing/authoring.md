@@ -8,7 +8,7 @@ Write and validate cases. The explicit request names the subject: output-eval ca
 - If `SPEC.md` is missing, or the SPEC sections the subject requires cannot support a case, report the gap and stop. Validation also requires `SKILL.md`; if it is missing, report the gap and stop and leave creating it to skill authoring. Do not invent requirements or fall back to the skill. The subject section lists any further eligibility checks.
 - Work one skill at a time. Cases live under `src/<skill-id>/tests/`; `<skill-id>` is the skill directory basename, not the frontmatter `name`.
 - Case IDs are lowercase kebab-case. `tests/` holds test data only: output-eval cases are directories, and description-trigger cases share one `description-trigger.json` file. Every directory under `tests/` is an output-eval case, so a malformed case cannot be skipped; loose files there are ignored by output-eval validation, so the trigger file can coexist.
-- Prompts are single-turn and self-contained: no conversation history or follow-up turns. Include the context and data the target needs.
+- Prompts are literal, single-turn, self-contained requests a user could send as-is: no templating, no conversation history or follow-up turns, and one case decision per prompt. Include the context and data the target needs.
 - Authoring stops at validation. From the repository root, run the subject's `validate` command and fix every reported field or path, rerunning after exit 2. Do not run its `evaluate` command, inspect target output, or grade anything; evaluation is a separate workflow.
 - Do not edit the skill: `SKILL.md`, `SPEC.md`, references, or any other skill file. A SPEC gap is reported, never patched; changing the skill or its SPEC is a separate task.
 - Report the files created, the case counts (and assertion counts for output-eval), the validation summary, and any gap you had to stop on. Done when the report is delivered.
@@ -40,7 +40,7 @@ src/<skill-id>/tests/<case-id>/
 }
 ```
 
-- `prompt` is a literal request that names the fixture destinations the target should use; it has no templating.
+- `prompt` is the request; the prompt rules below apply.
 - `files` maps each source under `files/` to a destination in the target's workspace. Only mapped sources are copied; unlisted files under `files/` are ignored. An empty map is allowed.
 - Source and destination paths are canonical and relative: no absolute paths, no `.`, no `..`, and no empty path segments.
 - A source must exist under `files/`, be a regular file, and not be a symlink; parent directories on the mapped source path must not be symlinks either.
@@ -61,6 +61,11 @@ src/<skill-id>/tests/<case-id>/
 - Assertion names are lowercase kebab-case.
 - Each value is one atomic, non-empty, observable claim about the produced result, such as a file's content. Do not combine claims and do not assert on the process, reasoning, or transcript.
 - Every case needs at least one assertion. All assertions must be true for a case to pass.
+
+### Prompt rules
+
+- The prompt names the fixture destinations the target should use, matching the `files` map.
+- Keep the prompt **request-only**: state the task, its input context, and the fixture destinations as a user would ask. Requirements live in `SPEC.md` and graded claims in `assertion.json`, so the request stands on its own without either.
 
 ### Workflow
 
@@ -117,12 +122,12 @@ Use these six categories to cover situations the SPEC may not name.
 
 ### Prompt rules
 
-- Write a request a user could send as-is, with no fixture files or repository paths.
-- Test description triggering, not explicit invocation: write a prompt that names the task or goal without naming or loading the skill.
-- Test one decision per prompt.
+- Write prompts with no fixture files or repository paths.
+- Test description triggering, not explicit invocation: name the task or goal without naming or loading the skill.
 
 ### Workflow
 
 1. **Scope the SPEC.** Done when you can state every positive branch and negative boundary in `## Trigger` and the non-goals.
-2. **Generate the cases.** Create the case file, drawing on the prompt categories above. Done when every positive branch and negative boundary in `## Trigger` has at least one case.
-3. **Validate.** Run `description-trigger validate src/<skill-id>`. Done when validation exits 0.
+2. **Design the cases.** Cover every positive branch and negative boundary in `## Trigger`, the non-goals, and the prompt categories above. Use synthetic prompts only: deterministic, minimal, and free of sensitive data. Done when every prompt and expectation comes from the SPEC, every positive branch and negative boundary has at least one case, and the case file meets the three-positive/three-negative minimum.
+3. **Write the case file.** Create only `src/<skill-id>/tests/description-trigger.json`. Done when every case has exactly `prompt` and `expect`, with no unknown fields, duplicate keys, or wrong types.
+4. **Validate.** Run `description-trigger validate src/<skill-id>`. Done when validation exits 0 and prints the summary.
