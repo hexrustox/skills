@@ -188,7 +188,7 @@ def _evaluate_run(
         probe = create_probe(skill_dir, skill_id, directory)
         run = run_probe(probe, case.prompt, model, timeout, standalone=standalone)
         outcome = interpret_transcript(
-            run.stdout,
+            opencode_adapter.read_transcript(run.stdout, skill_id),
             run.returncode,
             skill_id,
             timed_out=run.timed_out,
