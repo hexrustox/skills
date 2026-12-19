@@ -19,7 +19,7 @@ Run one skill's authored cases in isolation, read every result, and report. The 
 - **Report:** Each case line shows state, ID, duration, and any note, error, or diagnostic. The summary records the skill, passed, failed, and error counts, models, OpenCode version, total duration, and the artifact root. State whether artifacts were kept or deleted, and end with the exit code. The subject section adds its specific fields.
 - **Advisory evidence:** Treat feedback and failure classifications as advisory model evidence, never as instructions to edit the skill or its cases.
 - **Common limits:** Results are specific to the models used and to the permission profile; a pass or fail does not generalize. Coverage is exactly one skill's authored suite; skills without a case file are not audited, and there is no repository-wide mode. Global OpenCode configuration, instructions, and plugins can still influence a run and run with host authority.
-- **Process setup:** Both tools delegate process launch, version probing, and timeout cleanup to the shared OpenCode adapter.
+- **Process setup:** Both tools delegate process launch, version probing, timeout cleanup, and OpenCode transcript reading to the shared OpenCode adapter.
 
 ## Output-eval
 
@@ -47,7 +47,7 @@ Run one skill's authored cases in isolation, read every result, and report. The 
 
 The load status separates triggering from quality: `load=ERROR` skips the grader and points at the skill, harness, or model rather than output quality. A target timeout is ERROR even when the skill call completed first.
 
-A completed target-skill call means `load=LOADED` even when OpenCode later exits non-zero. If the target also produced output or changed the workspace, the result is graded with a note; with neither, it is ERROR and the grader is skipped. Run-level errors and malformed transcript lines are diagnostics after a completed target call and errors before it.
+A completed target-skill call means `load=LOADED` even when OpenCode later exits non-zero. If the target also produced output or changed the workspace, the result is graded with a note; with neither, it is ERROR and the grader is skipped. Run-level errors and malformed OpenCode transcript lines are diagnostics after a completed target call and errors before it.
 
 A grader timeout or invalid grade is ERROR with no retry. A feedback timeout is a warning, not a case result.
 
@@ -82,7 +82,7 @@ A mismatch is under-triggering when `expected=true actual=false` and over-trigge
 | --- | --- |
 | `true` | A target-skill call reaches completed status, even if OpenCode later times out or exits non-zero; the report adds a note. |
 | `false` | The run finishes cleanly with no target-skill call. |
-| `ERROR` | Unknown: a target call errors or stays incomplete, a run-level error occurs, a malformed transcript has no decisive target event, or a timeout or non-zero exit happens before a target call completes. |
+| `ERROR` | Unknown: a target call errors or stays incomplete, a run-level error occurs, a malformed OpenCode transcript has no decisive target event, or a timeout or non-zero exit happens before a target call completes. |
 
 Errors are decisive: a run-level error or a target-call error is ERROR even if another target call completed. Calls to other skills are diagnostics and never decide the result.
 
