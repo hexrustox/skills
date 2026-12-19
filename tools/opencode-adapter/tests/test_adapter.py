@@ -16,7 +16,7 @@ from support import install_fake_opencode
 
 class PublicInterfaceTest(unittest.TestCase):
     def test_raw_launch_and_config_writing_entry_points_are_retired(self) -> None:
-        for retired in ("run", "write_agent_config", "ProcessRun"):
+        for retired in ("run", "write_agent_config"):
             with self.subTest(retired=retired):
                 self.assertFalse(hasattr(opencode_adapter, retired))
                 self.assertNotIn(retired, opencode_adapter.__all__)
@@ -28,6 +28,7 @@ class PublicInterfaceTest(unittest.TestCase):
             "OpenCodeError",
             "OtherSkillCall",
             "PermissionProfile",
+            "ProcessRun",
             "Role",
             "RoleRun",
             "Termination",

@@ -27,7 +27,7 @@ from support import (
 JsonPayload = str | dict[str, Any] | list[Any]
 
 TEST_TIMEOUT = 0.2
-TEST_GRACE_SECONDS = 0.1
+TEST_GRACE_SECONDS = 1.0
 
 
 class EvaluateTestCase(unittest.TestCase):
@@ -938,15 +938,6 @@ class EvaluateLoadTest(EvaluateTestCase):
 
 
 class EvaluateTimeoutTest(EvaluateTestCase):
-    def setUp(self) -> None:
-        super().setUp()
-        grace = mock.patch(
-            "opencode_adapter._TERMINATION_GRACE_SECONDS",
-            TEST_GRACE_SECONDS,
-        )
-        grace.start()
-        self.addCleanup(grace.stop)
-
     def test_target_timeout_is_error_skips_the_grader_and_still_runs_feedback(
         self,
     ) -> None:

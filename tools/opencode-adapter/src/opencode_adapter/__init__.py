@@ -15,6 +15,7 @@ __all__ = [
     "OpenCodeError",
     "OtherSkillCall",
     "PermissionProfile",
+    "ProcessRun",
     "Role",
     "RoleRun",
     "Termination",
@@ -299,6 +300,21 @@ class Termination(StrEnum):
 
     SIGTERM = "SIGTERM"
     SIGKILL = "SIGKILL"
+
+
+@dataclass(frozen=True)
+class ProcessRun:
+    """The captured outcome of one raw OpenCode launch."""
+
+    returncode: int
+    stdout: str
+    stderr: str
+    termination: Termination | None = None
+
+    @property
+    def timed_out(self) -> bool:
+        """Whether the process exceeded its timeout."""
+        return self.termination is not None
 
 
 @dataclass(frozen=True)

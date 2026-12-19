@@ -2,7 +2,7 @@
 
 uv workspace for this repo's standard-library Python CLIs. Keep one `uv.lock` at this root; every package shares it. After changing a console entry point or package metadata, rerun `uv tool install --editable .` in that package directory.
 
-The shared **OpenCode adapter** (`opencode-adapter`) is the sole owner of **role** preparation and **role run** execution for both tools: agent naming and configuration writing, process launch, timeout cleanup, version probing, **OpenCode transcript** reading, and **permission profile** composition. Each tool declares its **role**s — working directory, agent identity and description, and permission intent; the adapter validates and composes permission intent into OpenCode permission rules. OpenCode permission rules are not a hard sandbox: symlinks are a limitation of OpenCode permission rules, not a sandbox guarantee.
+The shared **OpenCode adapter** (`opencode-adapter`) is the sole owner of **role** preparation and **role run** execution for both tools: role naming and configuration writing, process launch, timeout cleanup, version probing, **OpenCode transcript** reading, and **permission profile** composition. Each tool declares its **role**s — working directory, role description, and permission intent; the adapter validates and composes permission intent into OpenCode permission rules. OpenCode permission rules are not a hard sandbox: symlinks are a limitation of OpenCode permission rules, not a sandbox guarantee.
 
 ## Verify
 

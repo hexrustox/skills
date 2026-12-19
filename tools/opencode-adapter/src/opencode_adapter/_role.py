@@ -10,7 +10,13 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import OpenCodeError, PermissionProfile, Termination
+from . import (
+    _TERMINATION_GRACE_SECONDS,
+    OpenCodeError,
+    PermissionProfile,
+    ProcessRun,
+    Termination,
+)
 
 
 @dataclass(frozen=True)
@@ -45,27 +51,6 @@ class RoleRun:
         if self.termination is Termination.SIGKILL:
             return f"{message}; sent SIGTERM, then SIGKILL"
         return f"{message}; sent SIGTERM"
-
-
-@dataclass(frozen=True)
-class ProcessRun:
-    """The captured outcome of one raw OpenCode process run."""
-
-    returncode: int
-    stdout: str
-    stderr: str
-    termination: Termination | None = None
-
-    @property
-    def timed_out(self) -> bool:
-        """Whether the process exceeded its timeout."""
-        return self.termination is not None
-
-
-def _termination_grace_seconds() -> float:
-    from . import _TERMINATION_GRACE_SECONDS
-
-    return _TERMINATION_GRACE_SECONDS
 
 
 def run(
@@ -117,14 +102,12 @@ def run(
         termination = Termination.SIGTERM
         _signal_process_group(process.pid, signal.SIGTERM)
         try:
-            stdout, stderr = process.communicate(timeout=_termination_grace_seconds())
+            stdout, stderr = process.communicate(timeout=_TERMINATION_GRACE_SECONDS)
         except subprocess.TimeoutExpired:
             termination = Termination.SIGKILL
             _signal_process_group(process.pid, signal.SIGKILL)
             try:
-                stdout, stderr = process.communicate(
-                    timeout=_termination_grace_seconds()
-                )
+                stdout, stderr = process.communicate(timeout=_TERMINATION_GRACE_SECONDS)
             except subprocess.TimeoutExpired:
                 # A descendant that escaped the process group can hold the
                 # capture pipes open after the direct process is gone.

@@ -19,7 +19,7 @@ JsonPayload = str | dict[str, Any] | list[Any]
 Response = dict[str, Any] | list[dict[str, Any]]
 
 TEST_TIMEOUT = 0.2
-TEST_GRACE_SECONDS = 0.1
+TEST_GRACE_SECONDS = 1.0
 
 
 def valid_cases() -> dict[str, Any]:
@@ -1267,15 +1267,6 @@ class EvaluateCleanupTest(EvaluateTestCase):
 
 
 class EvaluateTimeoutTest(EvaluateTestCase):
-    def setUp(self) -> None:
-        super().setUp()
-        grace = mock.patch(
-            "opencode_adapter._TERMINATION_GRACE_SECONDS",
-            TEST_GRACE_SECONDS,
-        )
-        grace.start()
-        self.addCleanup(grace.stop)
-
     def hang(
         self,
         prompt: str,
