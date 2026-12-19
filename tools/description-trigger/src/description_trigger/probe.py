@@ -1,7 +1,7 @@
 """Create isolated OpenCode projects and run one probe in each.
 
-The shared OpenCode process adapter owns process launch, version probing, and
-timeout cleanup; this module owns probe layout, config, and artifact writes.
+The shared OpenCode process owns process launch, version probing, and timeout
+cleanup; this module owns probe layout, config, and artifact writes.
 """
 
 from __future__ import annotations
@@ -117,7 +117,7 @@ def run_probe(
     timeout: float | None,
     standalone: bool = False,
 ) -> opencode_process.ProcessRun:
-    """Run OpenCode once through the shared process adapter and retain output."""
+    """Run OpenCode once through the shared OpenCode process and retain output."""
     try:
         run = opencode_process.run(
             probe.directory,

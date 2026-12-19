@@ -1,7 +1,7 @@
 """Prepare an isolated target workspace and run an OpenCode agent.
 
-The shared OpenCode process adapter owns process launch, version probing, and
-timeout cleanup; this module owns workspace layout and artifact inputs.
+The shared OpenCode process owns process launch, version probing, and timeout
+cleanup; this module owns workspace layout and artifact inputs.
 """
 
 from __future__ import annotations
@@ -91,7 +91,7 @@ def run_agent(
     timeout: float | None,
     standalone: bool,
 ) -> opencode_process.ProcessRun:
-    """Run OpenCode once through the shared process adapter."""
+    """Run OpenCode once through the shared OpenCode process."""
     try:
         return opencode_process.run(
             directory,

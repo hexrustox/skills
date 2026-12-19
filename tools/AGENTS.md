@@ -2,7 +2,7 @@
 
 uv workspace for this repo's standard-library Python CLIs. Keep one `uv.lock` at this root; every package shares it. The dev shell exposes the CLIs; outside it, run `uv run <tool>` from the package directory. After changing a console entry point or package metadata, rerun `uv tool install --editable .` in that package directory.
 
-The shared **OpenCode process** adapter (`opencode-process`) is the sole owner of process launch, version probing, and timeout cleanup for both tools.
+The shared **OpenCode process** (`opencode-process`) is the sole owner of process launch, version probing, and timeout cleanup for both tools.
 
 ## Verify
 
