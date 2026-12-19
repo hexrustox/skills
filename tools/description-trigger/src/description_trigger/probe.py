@@ -1,12 +1,12 @@
 """Create isolated OpenCode projects and run one probe in each.
 
-The shared OpenCode adapter owns process launch, version probing, and timeout
-cleanup; this module owns probe layout, config, and artifact writes.
+The shared OpenCode adapter owns process launch, version probing, timeout
+cleanup, and agent configuration; this module owns probe layout, permission
+policy, and artifact writes.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import tempfile
@@ -16,7 +16,6 @@ from pathlib import Path
 
 import opencode_adapter
 
-CONFIG_RELATIVE_PATH = Path(".opencode") / "opencode.json"
 SKILLS_RELATIVE_PATH = Path(".opencode") / "skills"
 TRANSCRIPT_NAME = "transcript.jsonl"
 STDERR_NAME = "stderr.txt"
@@ -40,7 +39,6 @@ class Probe:
 
     directory: Path
     agent_name: str
-    config_path: Path
     transcript_path: Path
     stderr_path: Path
 
@@ -78,7 +76,6 @@ def create_probe(skill_dir: Path, skill_id: str, directory: Path) -> Probe:
     probe = Probe(
         directory=directory,
         agent_name=agent_name,
-        config_path=directory / CONFIG_RELATIVE_PATH,
         transcript_path=directory / TRANSCRIPT_NAME,
         stderr_path=directory / STDERR_NAME,
     )
@@ -87,15 +84,21 @@ def create_probe(skill_dir: Path, skill_id: str, directory: Path) -> Probe:
     try:
         local_skill.parent.mkdir(parents=True)
         shutil.copytree(skill_dir, local_skill)
-        probe.config_path.write_text(
-            json.dumps(_probe_config(agent_name, skill_id), indent=2) + "\n",
-            encoding="utf-8",
-        )
     except OSError as error:
         raise ProbeError(
             f"could not prepare probe directory {directory}: {error}",
             probe,
         ) from error
+
+    try:
+        opencode_adapter.write_agent_config(
+            directory,
+            agent_name,
+            "Isolated description-trigger probe.",
+            _probe_profile(skill_id),
+        )
+    except opencode_adapter.OpenCodeError as error:
+        raise ProbeError(str(error), probe) from error
     return probe
 
 
@@ -142,17 +145,7 @@ def run_probe(
     return run
 
 
-def _probe_config(agent_name: str, skill_id: str) -> dict[str, object]:
-    return {
-        "$schema": "https://opencode.ai/config.json",
-        "agents": {
-            agent_name: {
-                "description": "Isolated description-trigger probe.",
-                "mode": "primary",
-                "permissions": [
-                    {"action": "*", "resource": "*", "effect": "deny"},
-                    {"action": "skill", "resource": skill_id, "effect": "allow"},
-                ],
-            }
-        },
-    }
+def _probe_profile(skill_id: str) -> opencode_adapter.PermissionProfile:
+    profile = opencode_adapter.PermissionProfile()
+    profile.allow("skill", skill_id)
+    return profile

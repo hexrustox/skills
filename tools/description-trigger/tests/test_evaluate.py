@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from opencode_adapter import OpenCodeError
 from support import install_fake_opencode, run_cli, skill_call_stdout
 
 JsonPayload = str | dict[str, Any] | list[Any]
@@ -1160,6 +1161,23 @@ class EvaluateProbeTest(EvaluateTestCase):
                 (probe / "stderr.txt").read_text(encoding="utf-8"),
                 "probe failed\n",
             )
+
+    def test_adapter_config_write_failure_becomes_a_case_error(self) -> None:
+        with mock.patch(
+            "opencode_adapter.write_agent_config",
+            side_effect=OpenCodeError(
+                "could not write OpenCode agent config in probe: blocked"
+            ),
+        ):
+            result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("ERROR direct-request", result.stdout)
+        self.assertIn(
+            "Error: could not write OpenCode agent config in probe: blocked",
+            result.stdout,
+        )
+        self.assertIn("Error: 6", result.stdout)
 
     def test_report_records_run_metadata(self) -> None:
         self.trigger_expected_cases()
