@@ -8,7 +8,6 @@ permission policy, and artifact inputs.
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import shutil
 import uuid
@@ -28,7 +27,6 @@ from output_eval.suite import (
 )
 
 TARGET_AGENT_PREFIX = "output-eval-target"
-CONFIG_RELATIVE_PATH = Path(".opencode") / "opencode.json"
 SKILLS_RELATIVE_PATH = Path(".opencode") / "skills"
 RUNTIME_DIRECTORIES = ("references", "scripts", "assets", "agents")
 WORKSPACE = "workspace"
@@ -40,19 +38,6 @@ PROTECTED_EDIT_PATHS = (
     RESERVED_DIRECTORY,
     f"{RESERVED_DIRECTORY}/*",
     *sorted(RESERVED_DESTINATIONS),
-)
-DENIED_ACTIONS = (
-    "external_directory",
-    "shell",
-    "webfetch",
-    "websearch",
-    "subagent",
-    "question",
-    "mcp",
-    "opencode_list_mcp_resources",
-    "opencode_read_mcp_resource",
-    "generate_image",
-    "execute",
 )
 
 
@@ -206,28 +191,6 @@ def _write_target_config(workspace: Path, agent_name: str, skill_id: str) -> Non
         )
     except opencode_adapter.OpenCodeError as error:
         raise EvaluationError(str(error)) from error
-
-
-def write_agent_config(
-    directory: Path,
-    agent_name: str,
-    description: str,
-    permissions: list[dict[str, str]],
-) -> None:
-    """Write the agent definition OpenCode discovers from its working directory."""
-    config_path = directory / CONFIG_RELATIVE_PATH
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    config = {
-        "$schema": "https://opencode.ai/config.json",
-        "agents": {
-            agent_name: {
-                "description": description,
-                "mode": "primary",
-                "permissions": permissions,
-            }
-        },
-    }
-    config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 
 
 def _target_permissions(

@@ -1393,7 +1393,7 @@ class EvaluateGradeTest(EvaluateTestCase):
             for rule in permissions
             if rule["effect"] == "deny"
         }
-        for path in (
+        denied_paths = (
             "transcript.jsonl",
             "stderr.txt",
             "../*",
@@ -1401,24 +1401,59 @@ class EvaluateGradeTest(EvaluateTestCase):
             ".opencode/*",
             "workspace/.opencode",
             "workspace/.opencode/*",
-        ):
+        )
+        for path in denied_paths:
             with self.subTest(path=path):
                 self.assertIn(("read", path), denies)
                 self.assertIn(("read", f"{case}/{path}"), denies)
-        for action in (
-            "external_directory",
-            "shell",
-            "webfetch",
-            "websearch",
-            "subagent",
-            "question",
-            "mcp",
-            "generate_image",
-            "execute",
-        ):
-            with self.subTest(action=action):
-                self.assertIn((action, "*"), denies)
         self.assertNotIn(("skill", "my-skill"), allows)
+
+        positions = {
+            (rule["action"], rule["resource"]): index
+            for index, rule in enumerate(permissions)
+        }
+        run_root = case.parent
+        self.assertLess(positions[("read", "*")], positions[("read", f"{run_root}/*")])
+        self.assertLess(
+            positions[("read", f"{run_root}/*")],
+            positions[("read", f"{case}/*")],
+        )
+        for path in denied_paths:
+            with self.subTest(path=path):
+                self.assertLess(positions[("read", "*")], positions[("read", path)])
+                self.assertLess(
+                    positions[("read", f"{case}/*")],
+                    positions[("read", f"{case}/{path}")],
+                )
+        self.assertLess(positions[("edit", "*")], positions[("edit", "grade.json")])
+        self.assertLess(
+            positions[("edit", "*")], positions[("edit", f"{case}/grade.json")]
+        )
+
+    def test_grader_config_write_failure_is_an_evaluation_error(self) -> None:
+        self.write_case()
+        self.write_fake_responses(default=self.loaded_response())
+        original = opencode_adapter.write_agent_config
+
+        def write_agent_config(
+            directory: Path,
+            agent_name: str,
+            description: str,
+            profile: opencode_adapter.PermissionProfile,
+        ) -> None:
+            if agent_name.startswith("output-eval-grader-"):
+                raise opencode_adapter.OpenCodeError("blocked grader config")
+            original(directory, agent_name, description, profile)
+
+        with mock.patch.object(
+            opencode_adapter, "write_agent_config", side_effect=write_agent_config
+        ):
+            result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertIn("Error: blocked grader config", result.stdout)
+        self.assertEqual(self.calls_for("grader"), [])
 
     def test_all_true_assertions_pass_and_exit_zero(self) -> None:
         self.write_case(

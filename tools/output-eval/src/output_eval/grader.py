@@ -14,13 +14,11 @@ from output_eval.suite import (
     EvalCase,
 )
 from output_eval.target import (
-    DENIED_ACTIONS,
     STDERR_NAME,
     TRANSCRIPT_NAME,
     WORKSPACE,
     EvaluationError,
     run_agent,
-    write_agent_config,
 )
 
 GRADER_AGENT_PREFIX = "output-eval-grader"
@@ -136,36 +134,33 @@ def _write_grader_config(
     run_root: Path,
     agent_name: str,
 ) -> None:
-    write_agent_config(
-        directory,
-        agent_name,
-        "Read-only skill output evaluation grader.",
-        _grader_permissions(directory, run_root),
-    )
+    try:
+        opencode_adapter.write_agent_config(
+            directory,
+            agent_name,
+            "Read-only skill output evaluation grader.",
+            _grader_permissions(directory, run_root),
+        )
+    except opencode_adapter.OpenCodeError as error:
+        raise EvaluationError(str(error)) from error
 
 
-def _grader_permissions(directory: Path, run_root: Path) -> list[dict[str, str]]:
+def _grader_permissions(
+    directory: Path, run_root: Path
+) -> opencode_adapter.PermissionProfile:
     case_path = str(directory)
     root_path = str(run_root)
     # Rules combine with the last match winning. Deny everything, re-allow the
     # case read scope, then append the narrow denials that carve the grader's
     # result out of that scope.
-    permissions = [
-        {"action": "*", "resource": "*", "effect": "deny"},
-        {"action": "read", "resource": "*", "effect": "allow"},
-        {"action": "read", "resource": f"{root_path}/*", "effect": "deny"},
-        {"action": "read", "resource": f"{case_path}/*", "effect": "allow"},
-        {"action": "glob", "resource": "*", "effect": "allow"},
-        {"action": "grep", "resource": "*", "effect": "allow"},
-        {"action": "edit", "resource": "*", "effect": "deny"},
-        {"action": "edit", "resource": GRADE_NAME, "effect": "allow"},
-        {"action": "edit", "resource": f"{case_path}/{GRADE_NAME}", "effect": "allow"},
-    ]
+    profile = opencode_adapter.PermissionProfile()
+    profile.allow("read", "*")
+    profile.deny("read", f"{root_path}/*")
+    profile.allow("read", f"{case_path}/*")
+    profile.allow("glob", "*")
+    profile.allow("grep", "*")
+    profile.deny("edit", "*")
+    profile.allow_path("edit", directory, GRADE_NAME)
     for path in READ_DENIED_PATHS:
-        permissions.append({"action": "read", "resource": path, "effect": "deny"})
-        permissions.append(
-            {"action": "read", "resource": f"{case_path}/{path}", "effect": "deny"}
-        )
-    for action in DENIED_ACTIONS:
-        permissions.append({"action": action, "resource": "*", "effect": "deny"})
-    return permissions
+        profile.deny_path("read", directory, path)
+    return profile
