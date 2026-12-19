@@ -8,6 +8,7 @@ from pathlib import Path
 
 import opencode_adapter
 
+from output_eval.layout import Artifact, RunLayout
 from output_eval.suite import EvalSuite
 from output_eval.target import (
     EvaluationError,
@@ -17,9 +18,6 @@ from output_eval.target import (
 )
 
 FEEDBACK_AGENT_PREFIX = "output-eval-feedback"
-FEEDBACK_NAME = "feedback.md"
-HARNESS_DIRECTORY = ".harness"
-HARNESS_SKILL_DIRECTORY = Path(HARNESS_DIRECTORY) / "skill"
 
 
 @dataclass(frozen=True)
@@ -37,7 +35,7 @@ class FeedbackReport:
 
 def run_feedback(
     suite: EvalSuite,
-    run_root: Path,
+    layout: RunLayout,
     *,
     target_model: str,
     grader_model: str,
@@ -48,13 +46,13 @@ def run_feedback(
 ) -> FeedbackReport:
     """Run one feedback agent over the run root and read its feedback file."""
     try:
-        agent_name = prepare_feedback(suite, run_root)
+        agent_name = prepare_feedback(suite, layout)
     except (EvaluationError, OSError) as error:
         return FeedbackReport(error=str(error))
 
     try:
         run = run_agent(
-            run_root,
+            layout.feedback_working_directory,
             agent_name,
             feedback_model,
             feedback_prompt(
@@ -72,7 +70,7 @@ def run_feedback(
 
     read_error: str | None = None
     try:
-        content = _read_feedback(run_root)
+        content = _read_feedback(layout)
     except EvaluationError as error:
         content = None
         read_error = str(error)
@@ -92,23 +90,23 @@ def run_feedback(
         return FeedbackReport(error=read_error, stderr=run.stderr)
     if content is None:
         return FeedbackReport(
-            error=f"{FEEDBACK_NAME} is missing",
+            error=f"{Artifact.FEEDBACK.value} is missing",
             stderr=run.stderr,
         )
     return FeedbackReport(content=content)
 
 
-def prepare_feedback(suite: EvalSuite, run_root: Path) -> str:
+def prepare_feedback(suite: EvalSuite, layout: RunLayout) -> str:
     """Copy the skill harness and write the feedback agent config."""
-    destination = run_root / HARNESS_SKILL_DIRECTORY / suite.skill_id
+    destination = layout.harness_skill_directory
     copy_skill_resources(suite.skill_dir, destination, include_spec=True)
     agent_name = f"{FEEDBACK_AGENT_PREFIX}-{uuid.uuid4().hex}"
     try:
         opencode_adapter.write_agent_config(
-            run_root,
+            layout.feedback_working_directory,
             agent_name,
             "Advisory skill output evaluation feedback agent.",
-            feedback_profile(run_root),
+            feedback_profile(layout.feedback_working_directory),
         )
     except opencode_adapter.OpenCodeError as error:
         raise EvaluationError(str(error)) from error
@@ -176,16 +174,16 @@ any file other than feedback.md.
 """
 
 
-def _read_feedback(run_root: Path) -> str | None:
-    path = run_root / FEEDBACK_NAME
+def _read_feedback(layout: RunLayout) -> str | None:
+    feedback_name = Artifact.FEEDBACK.value
     try:
-        return path.read_text(encoding="utf-8")
+        return layout.read(Artifact.FEEDBACK)
     except FileNotFoundError:
         return None
     except UnicodeDecodeError as error:
-        raise EvaluationError(f"{FEEDBACK_NAME} is not valid UTF-8") from error
+        raise EvaluationError(f"{feedback_name} is not valid UTF-8") from error
     except OSError as error:
-        raise EvaluationError(f"could not read {FEEDBACK_NAME}: {error}") from error
+        raise EvaluationError(f"could not read {feedback_name}: {error}") from error
 
 
 def feedback_profile(run_root: Path) -> opencode_adapter.PermissionProfile:
@@ -194,5 +192,5 @@ def feedback_profile(run_root: Path) -> opencode_adapter.PermissionProfile:
     profile.allow_directory("read", ".")
     profile.allow_action("glob")
     profile.allow_action("grep")
-    profile.allow_file("edit", FEEDBACK_NAME)
+    profile.allow_file("edit", Artifact.FEEDBACK.value)
     return profile

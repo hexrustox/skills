@@ -1,13 +1,13 @@
 """Prepare an isolated target workspace and run an OpenCode agent.
 
 The shared OpenCode adapter owns process launch, version probing, timeout
-cleanup, agent configuration, and permission-profile composition; this module
-owns workspace layout, role permission intent, and artifact inputs.
+cleanup, agent configuration, and permission-profile composition; the layout
+module owns run locations, and this module owns role permission intent and
+artifact inputs.
 """
 
 from __future__ import annotations
 
-import hashlib
 import os
 import shutil
 import uuid
@@ -15,11 +15,15 @@ from pathlib import Path
 
 import opencode_adapter
 
+from output_eval.layout import (
+    RESERVED_DESTINATIONS,
+    RESERVED_DIRECTORY,
+    Artifact,
+    CaseLayout,
+)
 from output_eval.suite import (
     ASSERTION_FILE,
     FIXTURE_DIR,
-    RESERVED_DESTINATIONS,
-    RESERVED_DIRECTORY,
     SKILL_FILE,
     SPEC_FILE,
     EvalCase,
@@ -29,11 +33,6 @@ from output_eval.suite import (
 TARGET_AGENT_PREFIX = "output-eval-target"
 SKILLS_RELATIVE_PATH = Path(".opencode") / "skills"
 RUNTIME_DIRECTORIES = ("references", "scripts", "assets", "agents")
-WORKSPACE = "workspace"
-PROMPT_NAME = "prompt.md"
-OUTPUT_NAME = "output.md"
-TRANSCRIPT_NAME = "transcript.jsonl"
-STDERR_NAME = "stderr.txt"
 PROTECTED_EDIT_PATHS = (
     RESERVED_DIRECTORY,
     *sorted(RESERVED_DESTINATIONS),
@@ -44,8 +43,9 @@ class EvaluationError(Exception):
     """Raised when an evaluation agent cannot be prepared or launched."""
 
 
-def prepare_case(suite: EvalSuite, case: EvalCase, directory: Path) -> str:
+def prepare_case(suite: EvalSuite, case: EvalCase, layout: CaseLayout) -> str:
     """Create one case's artifacts and target workspace; return its agent name."""
+    directory = layout.directory
     try:
         directory.mkdir()
     except OSError as error:
@@ -53,10 +53,13 @@ def prepare_case(suite: EvalSuite, case: EvalCase, directory: Path) -> str:
             f"could not create case directory {directory}: {error}"
         ) from error
 
-    shutil.copy2(case.path / ASSERTION_FILE, directory / ASSERTION_FILE)
-    (directory / PROMPT_NAME).write_text(case.prompt, encoding="utf-8")
+    layout.write(
+        Artifact.ASSERTION,
+        (case.path / ASSERTION_FILE).read_text(encoding="utf-8"),
+    )
+    layout.write(Artifact.PROMPT, case.prompt)
 
-    workspace = directory / WORKSPACE
+    workspace = layout.workspace
     workspace.mkdir()
     _copy_fixtures(case, workspace)
     copy_skill_resources(
@@ -109,23 +112,6 @@ def combined_prompt(skill_id: str, prompt: str) -> str:
 def format_seconds(value: float) -> str:
     """Render a duration without a trailing zero for whole seconds."""
     return f"{float(value):g}s"
-
-
-def workspace_file_digests(workspace: Path) -> dict[str, str | None]:
-    """Return a content digest for every regular file in a workspace."""
-    digests: dict[str, str | None] = {}
-    for root, directories, files in os.walk(workspace, followlinks=False):
-        directories.sort()
-        for name in sorted(files):
-            path = Path(root) / name
-            if path.is_symlink() or not path.is_file():
-                continue
-            relative = path.relative_to(workspace).as_posix()
-            try:
-                digests[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
-            except OSError:
-                digests[relative] = None
-    return digests
 
 
 def _copy_fixtures(case: EvalCase, workspace: Path) -> None:

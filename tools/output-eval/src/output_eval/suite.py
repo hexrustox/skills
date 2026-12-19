@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from output_eval.layout import is_reserved_harness_path
+
 SKILL_FILE = "SKILL.md"
 SPEC_FILE = "SPEC.md"
 TESTS_DIR = "tests"
@@ -17,10 +19,6 @@ FIXTURE_DIR = "files"
 CASE_ENTRIES = frozenset({EVAL_FILE, ASSERTION_FILE, FIXTURE_DIR})
 EVAL_FIELDS = frozenset({"prompt", "files"})
 KEBAB_CASE_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-RESERVED_DESTINATIONS = frozenset(
-    {"opencode.json", "opencode.jsonc", "AGENTS.md", "CLAUDE.md"}
-)
-RESERVED_DIRECTORY = ".opencode"
 
 
 class SuiteError(Exception):
@@ -247,7 +245,7 @@ def _read_fixtures(
                 f"{source!r} must be a string"
             )
         _require_relative_path(destination, identifier, "destination")
-        if _is_reserved_destination(destination):
+        if is_reserved_harness_path(destination):
             raise SuiteError(
                 f"case {identifier!r} fixture destination is reserved: {destination}"
             )
@@ -272,14 +270,6 @@ def _require_relative_path(value: str, identifier: str, kind: str) -> None:
             f"case {identifier!r} {EVAL_FILE} fixture {kind} {value!r} must be a "
             "canonical relative path without '.', '..', or empty segments"
         )
-
-
-def _is_reserved_destination(destination: str) -> bool:
-    if destination in RESERVED_DESTINATIONS:
-        return True
-    return destination == RESERVED_DIRECTORY or destination.startswith(
-        f"{RESERVED_DIRECTORY}/"
-    )
 
 
 def _require_distinct_destination(

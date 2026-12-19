@@ -8,28 +8,27 @@ from pathlib import Path
 
 import opencode_adapter
 
-from output_eval.suite import (
+from output_eval.layout import (
     RESERVED_DIRECTORY,
+    WORKSPACE_DIRECTORY,
+    Artifact,
+    CaseLayout,
+)
+from output_eval.suite import (
     Assertion,
     EvalCase,
 )
 from output_eval.target import (
-    STDERR_NAME,
-    TRANSCRIPT_NAME,
-    WORKSPACE,
     EvaluationError,
     run_agent,
 )
 
 GRADER_AGENT_PREFIX = "output-eval-grader"
-GRADE_NAME = "grade.json"
-GRADER_TRANSCRIPT_NAME = "grader-transcript.jsonl"
-GRADER_STDERR_NAME = "grader-stderr.txt"
 PROTECTED_READ_PATHS = (
-    TRANSCRIPT_NAME,
-    STDERR_NAME,
+    Artifact.TARGET_TRANSCRIPT.value,
+    Artifact.TARGET_STDERR.value,
     RESERVED_DIRECTORY,
-    f"{WORKSPACE}/{RESERVED_DIRECTORY}",
+    f"{WORKSPACE_DIRECTORY}/{RESERVED_DIRECTORY}",
 )
 GRADER_PROMPT = """\
 Grade the produced result for this evaluation case.
@@ -50,25 +49,23 @@ class GradeError(Exception):
 
 def prepare_grader(
     case: EvalCase,
-    directory: Path,
+    layout: CaseLayout,
 ) -> str:
     """Write the null grade template and grader config; return the agent name."""
     agent_name = f"{GRADER_AGENT_PREFIX}-{uuid.uuid4().hex}"
     template = {assertion.name: None for assertion in case.assertions}
     try:
-        (directory / GRADE_NAME).write_text(
-            json.dumps(template, indent=2) + "\n", encoding="utf-8"
-        )
-        _write_grader_config(directory, agent_name)
+        layout.write(Artifact.GRADE, json.dumps(template, indent=2) + "\n")
+        _write_grader_config(layout.directory, agent_name)
     except OSError as error:
         raise EvaluationError(
-            f"could not prepare grading in {directory}: {error}"
+            f"could not prepare grading in {layout.directory}: {error}"
         ) from error
     return agent_name
 
 
 def run_grader(
-    directory: Path,
+    layout: CaseLayout,
     agent_name: str,
     model: str,
     *,
@@ -77,7 +74,7 @@ def run_grader(
 ) -> opencode_adapter.ProcessRun:
     """Run one fresh grader session in the case directory."""
     return run_agent(
-        directory,
+        layout.directory,
         agent_name,
         model,
         GRADER_PROMPT,
@@ -86,40 +83,43 @@ def run_grader(
     )
 
 
-def read_grade(path: Path, assertions: tuple[Assertion, ...]) -> dict[str, bool]:
+def read_grade(
+    layout: CaseLayout, assertions: tuple[Assertion, ...]
+) -> dict[str, bool]:
     """Read and validate a grade against exactly the case's assertion keys."""
+    grade_name = Artifact.GRADE.value
     try:
-        text = path.read_text(encoding="utf-8")
+        text = layout.read(Artifact.GRADE)
     except FileNotFoundError as error:
-        raise GradeError(f"{GRADE_NAME} is missing") from error
+        raise GradeError(f"{grade_name} is missing") from error
     except UnicodeDecodeError as error:
-        raise GradeError(f"{GRADE_NAME} is not valid UTF-8") from error
+        raise GradeError(f"{grade_name} is not valid UTF-8") from error
     except OSError as error:
-        raise GradeError(f"could not read {GRADE_NAME}: {error}") from error
+        raise GradeError(f"could not read {grade_name}: {error}") from error
 
     try:
         document = json.loads(text)
     except json.JSONDecodeError as error:
-        raise GradeError(f"{GRADE_NAME} is not valid JSON: {error}") from error
+        raise GradeError(f"{grade_name} is not valid JSON: {error}") from error
     if not isinstance(document, dict):
-        raise GradeError(f"{GRADE_NAME} must contain a JSON object")
+        raise GradeError(f"{grade_name} must contain a JSON object")
 
     expected = {assertion.name for assertion in assertions}
     missing = expected - document.keys()
     if missing:
         names = ", ".join(sorted(missing))
-        raise GradeError(f"{GRADE_NAME} is missing assertion(s): {names}")
+        raise GradeError(f"{grade_name} is missing assertion(s): {names}")
     unknown = document.keys() - expected
     if unknown:
         names = ", ".join(sorted(unknown))
-        raise GradeError(f"{GRADE_NAME} has unknown assertion(s): {names}")
+        raise GradeError(f"{grade_name} has unknown assertion(s): {names}")
 
     values: dict[str, bool] = {}
     for assertion in assertions:
         value = document[assertion.name]
         if not isinstance(value, bool):
             raise GradeError(
-                f"{GRADE_NAME} assertion {assertion.name!r} must be a boolean"
+                f"{grade_name} assertion {assertion.name!r} must be a boolean"
             )
         values[assertion.name] = value
     return values
@@ -143,5 +143,5 @@ def grader_profile(directory: Path) -> opencode_adapter.PermissionProfile:
     profile.allow_directory("read", ".", exclude=PROTECTED_READ_PATHS)
     profile.allow_action("glob")
     profile.allow_action("grep")
-    profile.allow_file("edit", GRADE_NAME)
+    profile.allow_file("edit", Artifact.GRADE.value)
     return profile

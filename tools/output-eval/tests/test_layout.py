@@ -1,0 +1,225 @@
+"""Tests for the output-eval run layout."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from output_eval.layout import (
+    RESERVED_DESTINATIONS,
+    RESERVED_DIRECTORY,
+    Artifact,
+    RunLayout,
+    is_reserved_harness_path,
+)
+
+
+class LayoutTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.temp = Path(directory.name)
+        self.run_root = self.temp / "run-abc"
+        self.layout = RunLayout(self.run_root, "my-skill")
+
+    def case_directory(self, case_id: str = "summarize-invoice") -> Path:
+        case = self.run_root / case_id
+        case.mkdir(parents=True, exist_ok=True)
+        return case
+
+
+class RunLayoutLocationTest(LayoutTestCase):
+    def test_case_view_exposes_the_case_and_workspace_locations(self) -> None:
+        case = self.layout.case("summarize-invoice")
+
+        self.assertEqual(case.case_id, "summarize-invoice")
+        self.assertEqual(case.directory, self.run_root / "summarize-invoice")
+        self.assertEqual(case.workspace, case.directory / "workspace")
+
+    def test_layout_exposes_harness_and_role_working_directories(self) -> None:
+        self.assertEqual(self.layout.run_root, self.run_root)
+        self.assertEqual(self.layout.skill_id, "my-skill")
+        self.assertEqual(self.layout.harness_directory, self.run_root / ".harness")
+        self.assertEqual(
+            self.layout.harness_skill_directory,
+            self.run_root / ".harness" / "skill" / "my-skill",
+        )
+        self.assertEqual(
+            self.layout.target_working_directory("summarize-invoice"),
+            self.run_root / "summarize-invoice" / "workspace",
+        )
+        self.assertEqual(
+            self.layout.grader_working_directory("summarize-invoice"),
+            self.run_root / "summarize-invoice",
+        )
+        self.assertEqual(
+            self.layout.feedback_working_directory,
+            self.run_root,
+        )
+
+
+class RunLayoutArtifactTest(LayoutTestCase):
+    def test_all_nine_logical_artifacts_round_trip_at_their_disk_locations(
+        self,
+    ) -> None:
+        case_id = "summarize-invoice"
+        case_directory = self.case_directory(case_id)
+        case = self.layout.case(case_id)
+        for artifact, disk_name in (
+            (Artifact.PROMPT, "prompt.md"),
+            (Artifact.ASSERTION, "assertion.json"),
+            (Artifact.TARGET_TRANSCRIPT, "transcript.jsonl"),
+            (Artifact.TARGET_STDERR, "stderr.txt"),
+            (Artifact.OUTPUT, "output.md"),
+            (Artifact.GRADE, "grade.json"),
+            (Artifact.GRADER_TRANSCRIPT, "grader-transcript.jsonl"),
+            (Artifact.GRADER_STDERR, "grader-stderr.txt"),
+        ):
+            with self.subTest(artifact=artifact):
+                content = f"content for {artifact.name}\n"
+                case.write(artifact, content)
+                self.assertEqual(case.read(artifact), content)
+                self.assertEqual(
+                    (case_directory / disk_name).read_text(encoding="utf-8"),
+                    content,
+                )
+
+        feedback = "feedback\n"
+        self.layout.write(Artifact.FEEDBACK, feedback)
+        self.assertEqual(self.layout.read(Artifact.FEEDBACK), feedback)
+        self.assertEqual(
+            (self.run_root / "feedback.md").read_text(encoding="utf-8"),
+            feedback,
+        )
+
+    def test_missing_artifacts_raise_file_not_found_unchanged(self) -> None:
+        case = self.layout.case("summarize-invoice")
+        with self.assertRaises(FileNotFoundError):
+            case.read(Artifact.PROMPT)
+        with self.assertRaises(FileNotFoundError):
+            self.layout.read(Artifact.FEEDBACK)
+
+    def test_invalid_utf8_raises_unicode_decode_error_unchanged(self) -> None:
+        case_directory = self.case_directory()
+        (case_directory / "output.md").write_bytes(b"\xff\xfe")
+        (self.run_root / "feedback.md").write_bytes(b"\xff\xfe")
+
+        with self.assertRaises(UnicodeDecodeError):
+            self.layout.case("summarize-invoice").read(Artifact.OUTPUT)
+        with self.assertRaises(UnicodeDecodeError):
+            self.layout.read(Artifact.FEEDBACK)
+
+    def test_ordinary_os_errors_cross_the_seam_unchanged(self) -> None:
+        case_directory = self.case_directory()
+        (case_directory / "grade.json").mkdir()
+        (self.run_root / "feedback.md").mkdir()
+
+        with self.assertRaises(IsADirectoryError):
+            self.layout.case("summarize-invoice").read(Artifact.GRADE)
+        with self.assertRaises(IsADirectoryError):
+            self.layout.read(Artifact.FEEDBACK)
+        with self.assertRaises(IsADirectoryError):
+            self.layout.case("summarize-invoice").write(Artifact.GRADE, "{}")
+        with self.assertRaises(IsADirectoryError):
+            self.layout.write(Artifact.FEEDBACK, "feedback\n")
+
+
+class WorkspaceDigestTest(LayoutTestCase):
+    def test_content_changes_change_the_digest(self) -> None:
+        case = self.layout.case("summarize-invoice")
+        case.workspace.mkdir(parents=True)
+        path = case.workspace / "nested" / "result.txt"
+        path.parent.mkdir()
+        path.write_text("first\n", encoding="utf-8")
+
+        before = case.workspace_digests()
+        unchanged = case.workspace_digests()
+        path.write_text("second\n", encoding="utf-8")
+        after = case.workspace_digests()
+
+        expected = hashlib.sha256(b"first\n").hexdigest()
+        self.assertEqual(before, {"nested/result.txt": expected})
+        self.assertEqual(unchanged, before)
+        self.assertNotEqual(after, before)
+        self.assertEqual(
+            after,
+            {
+                "nested/result.txt": hashlib.sha256(b"second\n").hexdigest(),
+            },
+        )
+
+    def test_symlinks_and_non_regular_entries_are_ignored(self) -> None:
+        case = self.layout.case("summarize-invoice")
+        case.workspace.mkdir(parents=True)
+        regular = case.workspace / "regular.txt"
+        regular.write_text("regular\n", encoding="utf-8")
+        outside = self.temp / "outside.txt"
+        outside.write_text("outside\n", encoding="utf-8")
+        os.symlink(outside, case.workspace / "linked.txt")
+        outside_dir = self.temp / "outside-dir"
+        outside_dir.mkdir()
+        (outside_dir / "nested.txt").write_text("nested\n", encoding="utf-8")
+        os.symlink(outside_dir, case.workspace / "linked-dir")
+        if hasattr(os, "mkfifo"):
+            os.mkfifo(case.workspace / "pipe")
+
+        digests = case.workspace_digests()
+
+        self.assertEqual(set(digests), {"regular.txt"})
+
+
+class ReservedHarnessNameTest(unittest.TestCase):
+    def test_reserved_harness_names_cover_files_and_the_reserved_directory(
+        self,
+    ) -> None:
+        self.assertEqual(
+            RESERVED_DESTINATIONS,
+            frozenset({"opencode.json", "opencode.jsonc", "AGENTS.md", "CLAUDE.md"}),
+        )
+        self.assertEqual(RESERVED_DIRECTORY, ".opencode")
+        for destination in (
+            "opencode.json",
+            "opencode.jsonc",
+            "AGENTS.md",
+            "CLAUDE.md",
+            ".opencode",
+            ".opencode/skills/my-skill/SKILL.md",
+        ):
+            with self.subTest(destination=destination):
+                self.assertTrue(is_reserved_harness_path(destination))
+        for destination in (
+            "docs/AGENTS.md",
+            "docs/opencode.json",
+            "workspace/.opencode",
+            "notes.txt",
+        ):
+            with self.subTest(destination=destination):
+                self.assertFalse(is_reserved_harness_path(destination))
+
+
+class LayoutAdapterIndependenceTest(unittest.TestCase):
+    def test_importing_the_layout_does_not_import_the_opencode_adapter(self) -> None:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import sys; import output_eval.layout; "
+                    "raise SystemExit('opencode_adapter' in sys.modules)"
+                ),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

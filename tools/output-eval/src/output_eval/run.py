@@ -15,27 +15,20 @@ import opencode_adapter
 
 from output_eval.feedback import FeedbackReport, run_feedback
 from output_eval.grader import (
-    GRADE_NAME,
-    GRADER_STDERR_NAME,
-    GRADER_TRANSCRIPT_NAME,
     GradeError,
     prepare_grader,
     read_grade,
     run_grader,
 )
+from output_eval.layout import Artifact, RunLayout
 from output_eval.suite import EvalCase, EvalSuite
 from output_eval.target import (
-    OUTPUT_NAME,
-    STDERR_NAME,
-    TRANSCRIPT_NAME,
-    WORKSPACE,
     EvaluationError,
     combined_prompt,
     format_seconds,
     prepare_case,
     read_opencode_version,
     run_agent,
-    workspace_file_digests,
 )
 from output_eval.transcript import LoadResult, interpret_transcript
 
@@ -148,10 +141,10 @@ def evaluate_cases(
         feedback_model if feedback_model is not None else resolved_grader_model
     )
     opencode_version = read_opencode_version()
-    run_root = create_run_root()
+    layout = RunLayout(create_run_root(), suite.skill_id)
     results = _run_cases(
         suite,
-        run_root,
+        layout,
         model,
         resolved_grader_model,
         timeout,
@@ -160,7 +153,7 @@ def evaluate_cases(
     )
     feedback = run_feedback(
         suite,
-        run_root,
+        layout,
         target_model=model,
         grader_model=resolved_grader_model,
         feedback_model=resolved_feedback_model,
@@ -173,7 +166,7 @@ def evaluate_cases(
     )
     return EvaluationReport(
         skill_id=suite.skill_id,
-        run_root=run_root,
+        run_root=layout.run_root,
         model=model,
         grader_model=resolved_grader_model,
         feedback_model=resolved_feedback_model,
@@ -202,7 +195,7 @@ def cleanup_run_root(report: EvaluationReport) -> str | None:
 
 def _run_cases(
     suite: EvalSuite,
-    run_root: Path,
+    layout: RunLayout,
     model: str,
     grader_model: str,
     timeout: float | None,
@@ -213,7 +206,7 @@ def _run_cases(
         return _evaluate_case(
             suite,
             case,
-            run_root,
+            layout,
             model,
             grader_model,
             timeout,
@@ -233,24 +226,23 @@ def _run_cases(
 def _evaluate_case(
     suite: EvalSuite,
     case: EvalCase,
-    run_root: Path,
+    layout: RunLayout,
     model: str,
     grader_model: str,
     timeout: float | None,
     standalone: bool,
 ) -> CaseResult:
     started = time.monotonic()
-    directory = run_root / case.identifier
+    case_layout = layout.case(case.identifier)
     try:
-        agent_name = prepare_case(suite, case, directory)
+        agent_name = prepare_case(suite, case, case_layout)
     except (EvaluationError, OSError) as error:
         return _error_result(case, started, str(error))
 
-    workspace = directory / WORKSPACE
-    workspace_before = workspace_file_digests(workspace)
+    workspace_before = case_layout.workspace_digests()
     try:
         run = run_agent(
-            workspace,
+            layout.target_working_directory(case.identifier),
             agent_name,
             model,
             combined_prompt(suite.skill_id, case.prompt),
@@ -259,9 +251,9 @@ def _evaluate_case(
         )
         facts = opencode_adapter.read_transcript(run.stdout, suite.skill_id)
         output = facts.final_output
-        (directory / TRANSCRIPT_NAME).write_text(run.stdout, encoding="utf-8")
-        (directory / STDERR_NAME).write_text(run.stderr, encoding="utf-8")
-        (directory / OUTPUT_NAME).write_text(output, encoding="utf-8")
+        case_layout.write(Artifact.TARGET_TRANSCRIPT, run.stdout)
+        case_layout.write(Artifact.TARGET_STDERR, run.stderr)
+        case_layout.write(Artifact.OUTPUT, output)
     except (EvaluationError, OSError) as error:
         return _error_result(case, started, str(error))
 
@@ -282,7 +274,7 @@ def _evaluate_case(
             case, started, load.error or "target skill was not loaded", load
         )
 
-    workspace_changed = workspace_file_digests(workspace) != workspace_before
+    workspace_changed = case_layout.workspace_digests() != workspace_before
     if run.returncode != 0 and not output.strip() and not workspace_changed:
         return _error_result(
             case,
@@ -293,22 +285,20 @@ def _evaluate_case(
         )
 
     try:
-        grader_agent = prepare_grader(case, directory)
+        grader_agent = prepare_grader(case, case_layout)
     except (EvaluationError, OSError) as error:
         return _error_result(case, started, str(error), load)
 
     try:
         grader_run = run_grader(
-            directory,
+            case_layout,
             grader_agent,
             grader_model,
             timeout=timeout,
             standalone=standalone,
         )
-        (directory / GRADER_TRANSCRIPT_NAME).write_text(
-            grader_run.stdout, encoding="utf-8"
-        )
-        (directory / GRADER_STDERR_NAME).write_text(grader_run.stderr, encoding="utf-8")
+        case_layout.write(Artifact.GRADER_TRANSCRIPT, grader_run.stdout)
+        case_layout.write(Artifact.GRADER_STDERR, grader_run.stderr)
     except (EvaluationError, OSError) as error:
         return _error_result(case, started, str(error), load)
 
@@ -323,7 +313,7 @@ def _evaluate_case(
         )
 
     try:
-        values = read_grade(directory / GRADE_NAME, case.assertions)
+        values = read_grade(case_layout, case.assertions)
     except GradeError as error:
         return _error_result(case, started, str(error), load)
 
