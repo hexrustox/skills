@@ -1155,9 +1155,9 @@ class EvaluateProbeTest(EvaluateTestCase):
                 "probe failed\n",
             )
 
-    def test_adapter_config_write_failure_becomes_a_case_error(self) -> None:
+    def test_adapter_prepare_failure_becomes_a_case_error(self) -> None:
         with mock.patch(
-            "opencode_adapter.write_agent_config",
+            "opencode_adapter.prepare_role",
             side_effect=OpenCodeError(
                 "could not write OpenCode agent config in probe: blocked"
             ),
@@ -1168,6 +1168,21 @@ class EvaluateProbeTest(EvaluateTestCase):
         self.assertIn("ERROR direct-request", result.stdout)
         self.assertIn(
             "Error: could not write OpenCode agent config in probe: blocked",
+            result.stdout,
+        )
+        self.assertIn("Error: 6", result.stdout)
+
+    def test_adapter_run_failure_becomes_a_case_error(self) -> None:
+        with mock.patch(
+            "opencode_adapter.run_role",
+            side_effect=OpenCodeError("could not run OpenCode in probe: blocked"),
+        ):
+            result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("ERROR direct-request", result.stdout)
+        self.assertIn(
+            "Error: could not run OpenCode in probe: blocked",
             result.stdout,
         )
         self.assertIn("Error: 6", result.stdout)

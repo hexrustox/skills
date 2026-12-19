@@ -194,11 +194,9 @@ def _evaluate_run(
             timed_out=run.timed_out,
         )
         if run.timed_out:
-            # A probe can only time out when a limit was configured.
-            assert timeout is not None
             outcome = replace(
                 outcome,
-                diagnostics=outcome.diagnostics + (_timeout_diagnostic(run, timeout),),
+                diagnostics=outcome.diagnostics + (run.timeout_message("probe"),),
             )
     except ProbeError as probe_error:
         probe = probe_error.probe or probe
@@ -209,19 +207,6 @@ def _evaluate_run(
         probe=probe,
         outcome=outcome,
     )
-
-
-def _timeout_diagnostic(
-    run: opencode_adapter.ProcessRun,
-    timeout: float,
-) -> str:
-    """Describe the timeout and the signals used to stop the probe."""
-    diagnostic = f"probe timed out after {timeout:g}s"
-    if run.termination is opencode_adapter.Termination.SIGKILL:
-        return f"{diagnostic}; sent SIGTERM, then SIGKILL"
-    if run.termination is opencode_adapter.Termination.SIGTERM:
-        return f"{diagnostic}; sent SIGTERM"
-    return diagnostic
 
 
 def _aggregate_case(case: Case, runs: tuple[RunResult, ...]) -> CaseResult:

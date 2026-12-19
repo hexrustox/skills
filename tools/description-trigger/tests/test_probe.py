@@ -7,7 +7,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from description_trigger.probe import ProbeError, create_probe, probe_profile
+import opencode_adapter
+from description_trigger.probe import (
+    Probe,
+    ProbeError,
+    create_probe,
+    probe_profile,
+    run_probe,
+)
 from opencode_adapter import OpenCodeError, PermissionProfile
 
 
@@ -51,33 +58,42 @@ class ProbePreparationTest(unittest.TestCase):
 
     def test_create_probe_configures_only_the_target_skill(self) -> None:
         profiles = []
+        original = opencode_adapter.prepare_role
 
-        def capture_profile(
-            directory: Path,
-            agent_name: str,
+        def capture_prepare(
+            prefix: str,
             description: str,
+            working_directory: Path,
             profile: PermissionProfile,
-        ) -> None:
-            profiles.append((directory, agent_name, description, profile))
+        ) -> opencode_adapter.Role:
+            role = original(prefix, description, working_directory, profile)
+            profiles.append((prefix, description, working_directory, profile, role))
+            return role
 
-        with mock.patch(
-            "opencode_adapter.write_agent_config", side_effect=capture_profile
+        with mock.patch.object(
+            opencode_adapter, "prepare_role", side_effect=capture_prepare
         ):
             probe = create_probe(self.skill, "my-skill", self.directory)
 
         self.assertEqual(len(profiles), 1)
-        directory, agent_name, description, profile = profiles[0]
-        self.assertEqual(directory, self.directory)
-        self.assertEqual(agent_name, probe.agent_name)
+        prefix, description, directory, profile, role = profiles[0]
+        self.assertEqual(prefix, "description-trigger-probe")
         self.assertEqual(description, "Isolated description-trigger probe.")
+        self.assertEqual(directory, self.directory)
         self.assertTrue(profile.allows("skill", "my-skill"))
         self.assertFalse(profile.allows("skill", "other-skill"))
         self.assertFalse(profile.allows("read", "SKILL.md"))
+        self.assertIsInstance(probe, Probe)
+        self.assertIsInstance(probe.role, opencode_adapter.Role)
+        self.assertEqual(probe.role, role)
+        self.assertEqual(role.working_directory, self.directory)
+        self.assertTrue(role.agent_name.startswith("description-trigger-probe-"))
 
-    def test_adapter_config_failure_carries_probe_context(self) -> None:
+    def test_prepare_role_failure_carries_probe_context(self) -> None:
         with (
-            mock.patch(
-                "opencode_adapter.write_agent_config",
+            mock.patch.object(
+                opencode_adapter,
+                "prepare_role",
                 side_effect=OpenCodeError("blocked config"),
             ),
             self.assertRaises(ProbeError) as caught,
@@ -90,9 +106,76 @@ class ProbePreparationTest(unittest.TestCase):
         self.assertIsNotNone(probe)
         assert probe is not None
         self.assertEqual(probe.directory, self.directory)
-        self.assertTrue(probe.agent_name.startswith("description-trigger-probe-"))
+        self.assertIsNone(probe.role)
         self.assertEqual(probe.transcript_path, self.directory / "transcript.jsonl")
         self.assertEqual(probe.stderr_path, self.directory / "stderr.txt")
+
+    def test_run_role_failure_carries_probe_context(self) -> None:
+        probe = create_probe(self.skill, "my-skill", self.directory)
+
+        with (
+            mock.patch.object(
+                opencode_adapter,
+                "run_role",
+                side_effect=OpenCodeError("blocked run"),
+            ) as run_role,
+            self.assertRaises(ProbeError) as caught,
+        ):
+            run_probe(probe, "prompt", "test/model", timeout=None)
+
+        self.assertEqual(str(caught.exception), "blocked run")
+        self.assertIsInstance(caught.exception.__cause__, OpenCodeError)
+        self.assertIs(caught.exception.probe, probe)
+        role = probe.role
+        assert role is not None
+        run_role.assert_called_once_with(
+            role,
+            "prompt",
+            "test/model",
+            None,
+            standalone=False,
+        )
+        self.assertFalse(probe.transcript_path.exists())
+        self.assertFalse(probe.stderr_path.exists())
+
+    def test_run_probe_retains_transcript_and_stderr(self) -> None:
+        probe = create_probe(self.skill, "my-skill", self.directory)
+        outcome = opencode_adapter.RoleRun(
+            returncode=1,
+            stdout="transcript line\n",
+            stderr="probe note\n",
+            timeout_limit=None,
+        )
+
+        with mock.patch.object(
+            opencode_adapter, "run_role", return_value=outcome
+        ) as run_role:
+            result = run_probe(
+                probe,
+                "prompt",
+                "test/model",
+                timeout=None,
+                standalone=True,
+            )
+
+        self.assertIs(result, outcome)
+        role = probe.role
+        assert role is not None
+        run_role.assert_called_once_with(
+            role,
+            "prompt",
+            "test/model",
+            None,
+            standalone=True,
+        )
+        self.assertEqual(
+            probe.transcript_path.read_text(encoding="utf-8"),
+            "transcript line\n",
+        )
+        self.assertEqual(
+            probe.stderr_path.read_text(encoding="utf-8"),
+            "probe note\n",
+        )
 
 
 if __name__ == "__main__":

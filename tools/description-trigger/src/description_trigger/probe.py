@@ -1,8 +1,9 @@
 """Create isolated OpenCode projects and run one probe in each.
 
-The shared OpenCode adapter owns process launch, version probing, timeout
-cleanup, agent configuration, and permission-profile composition; this module
-owns probe layout, role permission intent, and artifact writes.
+The shared OpenCode adapter owns role preparation, process launch, version
+probing, timeout cleanup, agent configuration, and permission-profile
+composition; this module owns probe layout, role permission intent, and
+artifact writes.
 """
 
 from __future__ import annotations
@@ -10,8 +11,7 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
-import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import opencode_adapter
@@ -20,6 +20,7 @@ SKILLS_RELATIVE_PATH = Path(".opencode") / "skills"
 TRANSCRIPT_NAME = "transcript.jsonl"
 STDERR_NAME = "stderr.txt"
 PROBE_AGENT_PREFIX = "description-trigger-probe"
+PROBE_ROLE_DESCRIPTION = "Isolated description-trigger probe."
 PROBE_ROOT = Path("/tmp") / "skill-description-trigger"
 PROBE_ROOT_ENV = "DESCRIPTION_TRIGGER_PROBE_ROOT"
 RUN_PREFIX = "run-"
@@ -35,10 +36,10 @@ class ProbeError(Exception):
 
 @dataclass(frozen=True)
 class Probe:
-    """One disposable project with the target skill and probe agent."""
+    """One disposable project with the target skill and probe role."""
 
     directory: Path
-    agent_name: str
+    role: opencode_adapter.Role | None
     transcript_path: Path
     stderr_path: Path
 
@@ -48,7 +49,7 @@ def read_opencode_version() -> str:
     try:
         return opencode_adapter.read_version()
     except opencode_adapter.OpenCodeError as error:
-        raise ProbeError(str(error)) from error
+        raise _translate_adapter_error(error) from error
 
 
 def create_run_root() -> Path:
@@ -65,7 +66,6 @@ def create_run_root() -> Path:
 
 def create_probe(skill_dir: Path, skill_id: str, directory: Path) -> Probe:
     """Create a fresh project containing only the target skill."""
-    agent_name = f"{PROBE_AGENT_PREFIX}-{uuid.uuid4().hex}"
     try:
         directory.mkdir(parents=True)
     except OSError as error:
@@ -75,7 +75,7 @@ def create_probe(skill_dir: Path, skill_id: str, directory: Path) -> Probe:
 
     probe = Probe(
         directory=directory,
-        agent_name=agent_name,
+        role=None,
         transcript_path=directory / TRANSCRIPT_NAME,
         stderr_path=directory / STDERR_NAME,
     )
@@ -91,15 +91,15 @@ def create_probe(skill_dir: Path, skill_id: str, directory: Path) -> Probe:
         ) from error
 
     try:
-        opencode_adapter.write_agent_config(
+        role = opencode_adapter.prepare_role(
+            PROBE_AGENT_PREFIX,
+            PROBE_ROLE_DESCRIPTION,
             directory,
-            agent_name,
-            "Isolated description-trigger probe.",
             probe_profile(skill_id, directory),
         )
     except opencode_adapter.OpenCodeError as error:
-        raise ProbeError(str(error), probe) from error
-    return probe
+        raise _translate_adapter_error(error, probe) from error
+    return replace(probe, role=role)
 
 
 def remove_probe(probe: Probe) -> bool:
@@ -119,19 +119,21 @@ def run_probe(
     model: str,
     timeout: float | None,
     standalone: bool = False,
-) -> opencode_adapter.ProcessRun:
-    """Run OpenCode once through the shared OpenCode adapter and retain output."""
+) -> opencode_adapter.RoleRun:
+    """Run the prepared probe role through the shared OpenCode adapter."""
+    role = probe.role
+    if role is None:
+        raise ProbeError("probe role was not prepared", probe)
     try:
-        run = opencode_adapter.run(
-            probe.directory,
-            probe.agent_name,
-            model,
+        run = opencode_adapter.run_role(
+            role,
             prompt,
+            model,
             timeout,
             standalone=standalone,
         )
     except opencode_adapter.OpenCodeError as error:
-        raise ProbeError(str(error), probe) from error
+        raise _translate_adapter_error(error, probe) from error
 
     try:
         probe.transcript_path.write_text(run.stdout, encoding="utf-8")
@@ -150,3 +152,11 @@ def probe_profile(skill_id: str, directory: Path) -> opencode_adapter.Permission
     profile = opencode_adapter.PermissionProfile(directory)
     profile.allow_skill(skill_id)
     return profile
+
+
+def _translate_adapter_error(
+    error: opencode_adapter.OpenCodeError,
+    probe: Probe | None = None,
+) -> ProbeError:
+    """Translate an adapter failure into the tool's probe error."""
+    return ProbeError(str(error), probe)
