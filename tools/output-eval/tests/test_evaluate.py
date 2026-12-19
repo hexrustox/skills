@@ -1304,7 +1304,7 @@ class EvaluateGradeTest(EvaluateTestCase):
         self.assertEqual(len(graders), 2)
         self.assertEqual(len({call["agent"] for call in graders}), 2)
 
-    def test_grader_config_scopes_reads_and_allows_only_the_grade_edit(self) -> None:
+    def test_grader_config_wires_the_grader_agent(self) -> None:
         self.write_case()
         self.write_fake_responses(default=self.loaded_response())
 
@@ -1318,71 +1318,15 @@ class EvaluateGradeTest(EvaluateTestCase):
         self.assertEqual(len(config["agents"]), 1)
         agent_name, definition = next(iter(config["agents"].items()))
         self.assertTrue(agent_name.startswith("output-eval-grader-"))
+        self.assertEqual(
+            definition["description"],
+            "Read-only skill output evaluation grader.",
+        )
         self.assertEqual(definition["mode"], "primary")
         self.assertNotIn("model", definition)
         self.assertNotIn("prompt", definition)
         self.assertNotIn("steps", definition)
-
-        permissions = definition["permissions"]
-        self.assertEqual(
-            permissions[0],
-            {"action": "*", "resource": "*", "effect": "deny"},
-        )
-        allows = {
-            (rule["action"], rule["resource"])
-            for rule in permissions
-            if rule["effect"] == "allow"
-        }
-        self.assertEqual(
-            {action for action, _ in allows},
-            {"read", "glob", "grep", "edit"},
-        )
-        self.assertIn(("read", "*"), allows)
-        self.assertIn(("read", f"{case}/*"), allows)
-        self.assertIn(("edit", "grade.json"), allows)
-        self.assertIn(("edit", f"{case}/grade.json"), allows)
-
-        denies = {
-            (rule["action"], rule["resource"])
-            for rule in permissions
-            if rule["effect"] == "deny"
-        }
-        denied_paths = (
-            "transcript.jsonl",
-            "stderr.txt",
-            "../*",
-            ".opencode",
-            ".opencode/*",
-            "workspace/.opencode",
-            "workspace/.opencode/*",
-        )
-        for path in denied_paths:
-            with self.subTest(path=path):
-                self.assertIn(("read", path), denies)
-                self.assertIn(("read", f"{case}/{path}"), denies)
-        self.assertNotIn(("skill", "my-skill"), allows)
-
-        positions = {
-            (rule["action"], rule["resource"]): index
-            for index, rule in enumerate(permissions)
-        }
-        run_root = case.parent
-        self.assertLess(positions[("read", "*")], positions[("read", f"{run_root}/*")])
-        self.assertLess(
-            positions[("read", f"{run_root}/*")],
-            positions[("read", f"{case}/*")],
-        )
-        for path in denied_paths:
-            with self.subTest(path=path):
-                self.assertLess(positions[("read", "*")], positions[("read", path)])
-                self.assertLess(
-                    positions[("read", f"{case}/*")],
-                    positions[("read", f"{case}/{path}")],
-                )
-        self.assertLess(positions[("edit", "*")], positions[("edit", "grade.json")])
-        self.assertLess(
-            positions[("edit", "*")], positions[("edit", f"{case}/grade.json")]
-        )
+        self.assertEqual(self.grader_invocation()["agent"], agent_name)
 
     def test_grader_config_write_failure_is_an_evaluation_error(self) -> None:
         self.write_case()

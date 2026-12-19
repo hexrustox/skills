@@ -293,7 +293,7 @@ def _evaluate_case(
         )
 
     try:
-        grader_agent = prepare_grader(case, directory, run_root)
+        grader_agent = prepare_grader(case, directory)
     except (EvaluationError, OSError) as error:
         return _error_result(case, started, str(error), load)
 

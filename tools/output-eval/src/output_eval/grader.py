@@ -25,14 +25,11 @@ GRADER_AGENT_PREFIX = "output-eval-grader"
 GRADE_NAME = "grade.json"
 GRADER_TRANSCRIPT_NAME = "grader-transcript.jsonl"
 GRADER_STDERR_NAME = "grader-stderr.txt"
-READ_DENIED_PATHS = (
+PROTECTED_READ_PATHS = (
     TRANSCRIPT_NAME,
     STDERR_NAME,
-    "../*",
     RESERVED_DIRECTORY,
-    f"{RESERVED_DIRECTORY}/*",
     f"{WORKSPACE}/{RESERVED_DIRECTORY}",
-    f"{WORKSPACE}/{RESERVED_DIRECTORY}/*",
 )
 GRADER_PROMPT = """\
 Grade the produced result for this evaluation case.
@@ -54,7 +51,6 @@ class GradeError(Exception):
 def prepare_grader(
     case: EvalCase,
     directory: Path,
-    run_root: Path,
 ) -> str:
     """Write the null grade template and grader config; return the agent name."""
     agent_name = f"{GRADER_AGENT_PREFIX}-{uuid.uuid4().hex}"
@@ -63,7 +59,7 @@ def prepare_grader(
         (directory / GRADE_NAME).write_text(
             json.dumps(template, indent=2) + "\n", encoding="utf-8"
         )
-        _write_grader_config(directory, run_root, agent_name)
+        _write_grader_config(directory, agent_name)
     except OSError as error:
         raise EvaluationError(
             f"could not prepare grading in {directory}: {error}"
@@ -129,38 +125,23 @@ def read_grade(path: Path, assertions: tuple[Assertion, ...]) -> dict[str, bool]
     return values
 
 
-def _write_grader_config(
-    directory: Path,
-    run_root: Path,
-    agent_name: str,
-) -> None:
+def _write_grader_config(directory: Path, agent_name: str) -> None:
     try:
         opencode_adapter.write_agent_config(
             directory,
             agent_name,
             "Read-only skill output evaluation grader.",
-            _grader_permissions(directory, run_root),
+            grader_profile(directory),
         )
     except opencode_adapter.OpenCodeError as error:
         raise EvaluationError(str(error)) from error
 
 
-def _grader_permissions(
-    directory: Path, run_root: Path
-) -> opencode_adapter.PermissionProfile:
-    case_path = str(directory)
-    root_path = str(run_root)
-    # Rules combine with the last match winning. Deny everything, re-allow the
-    # case read scope, then append the narrow denials that carve the grader's
-    # result out of that scope.
-    profile = opencode_adapter.PermissionProfile()
-    profile.allow("read", "*")
-    profile.deny("read", f"{root_path}/*")
-    profile.allow("read", f"{case_path}/*")
-    profile.allow("glob", "*")
-    profile.allow("grep", "*")
-    profile.deny("edit", "*")
-    profile.allow_path("edit", directory, GRADE_NAME)
-    for path in READ_DENIED_PATHS:
-        profile.deny_path("read", directory, path)
+def grader_profile(directory: Path) -> opencode_adapter.PermissionProfile:
+    """Declare the grader role's permission intent from its case directory."""
+    profile = opencode_adapter.PermissionProfile(directory)
+    profile.allow_directory("read", ".", exclude=PROTECTED_READ_PATHS)
+    profile.allow_action("glob")
+    profile.allow_action("grep")
+    profile.allow_file("edit", GRADE_NAME)
     return profile
