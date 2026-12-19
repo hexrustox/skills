@@ -144,14 +144,23 @@ class RunLayoutArtifactTest(LayoutTestCase):
     def test_run_and_case_artifacts_are_not_interchangeable(self) -> None:
         case = self.layout.case("summarize-invoice")
 
-        for operation in (
-            lambda: self.layout.read(Artifact.PROMPT),
-            lambda: self.layout.write(Artifact.OUTPUT, "output\n"),
-            lambda: case.read(Artifact.FEEDBACK),
-            lambda: case.write(Artifact.FEEDBACK, "feedback\n"),
+        for name, operation in (
+            ("run read of a case artifact", lambda: self.layout.read(Artifact.PROMPT)),
+            (
+                "run write of a case artifact",
+                lambda: self.layout.write(Artifact.OUTPUT, "output\n"),
+            ),
+            (
+                "case read of the feedback artifact",
+                lambda: case.read(Artifact.FEEDBACK),
+            ),
+            (
+                "case write of the feedback artifact",
+                lambda: case.write(Artifact.FEEDBACK, "feedback\n"),
+            ),
         ):
             with (
-                self.subTest(operation=operation),
+                self.subTest(operation=name),
                 self.assertRaises(ValueError),
             ):
                 operation()

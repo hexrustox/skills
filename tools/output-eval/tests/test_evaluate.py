@@ -14,6 +14,7 @@ from typing import Any
 from unittest import mock
 
 import opencode_adapter
+from output_eval.grader import GRADER_PROMPT
 from support import (
     DEFAULT_FEEDBACK_TEXT,
     install_fake_opencode,
@@ -208,6 +209,11 @@ class EvaluateTestCase(unittest.TestCase):
     ) -> dict[str, Any]:
         return json.loads(
             (self.capture / f"{identifier}.grader.json").read_text(encoding="utf-8")
+        )
+
+    def grader_stdin(self, identifier: str = "summarize-invoice") -> str:
+        return (self.capture / f"{identifier}.grader.stdin.txt").read_text(
+            encoding="utf-8"
         )
 
     def grade_template(self, identifier: str = "summarize-invoice") -> dict[str, Any]:
@@ -1142,6 +1148,7 @@ class EvaluateGradeTest(EvaluateTestCase):
             ],
         )
         self.assertEqual(invocation["cwd"], str(self.case_directory()))
+        self.assertEqual(self.grader_stdin(), GRADER_PROMPT)
         directory = self.case_directory()
         self.assertEqual(
             (directory / "grader-transcript.jsonl").read_text(encoding="utf-8"),
