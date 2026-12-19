@@ -1,8 +1,8 @@
 """Create isolated OpenCode projects and run one probe in each.
 
 The shared OpenCode adapter owns process launch, version probing, timeout
-cleanup, and agent configuration; this module owns probe layout, permission
-policy, and artifact writes.
+cleanup, agent configuration, and permission-profile composition; this module
+owns probe layout, role permission intent, and artifact writes.
 """
 
 from __future__ import annotations

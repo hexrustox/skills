@@ -1,8 +1,8 @@
 """Prepare an isolated target workspace and run an OpenCode agent.
 
 The shared OpenCode adapter owns process launch, version probing, timeout
-cleanup, and agent configuration; this module owns workspace layout,
-permission policy, and artifact inputs.
+cleanup, agent configuration, and permission-profile composition; this module
+owns workspace layout, role permission intent, and artifact inputs.
 """
 
 from __future__ import annotations

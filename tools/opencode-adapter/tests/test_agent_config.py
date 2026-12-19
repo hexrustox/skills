@@ -22,9 +22,9 @@ class WriteAgentConfigTest(unittest.TestCase):
         return self.run_root / ".opencode" / "opencode.json"
 
     def test_writes_run_directory_config_with_expected_shape_and_format(self) -> None:
-        profile = PermissionProfile()
-        profile.allow("read", "*")
-        profile.deny_path("edit", self.run_root, "output.md")
+        profile = PermissionProfile(self.run_root)
+        profile.allow_directory("read", ".")
+        profile.allow_file("edit", "output.md")
 
         result = write_agent_config(
             self.run_root,
@@ -48,14 +48,19 @@ class WriteAgentConfigTest(unittest.TestCase):
                                 {"action": "*", "resource": "*", "effect": "deny"},
                                 {"action": "read", "resource": "*", "effect": "allow"},
                                 {
+                                    "action": "read",
+                                    "resource": f"{self.run_root}/*",
+                                    "effect": "allow",
+                                },
+                                {
                                     "action": "edit",
                                     "resource": "output.md",
-                                    "effect": "deny",
+                                    "effect": "allow",
                                 },
                                 {
                                     "action": "edit",
                                     "resource": f"{self.run_root}/output.md",
-                                    "effect": "deny",
+                                    "effect": "allow",
                                 },
                             ],
                         }

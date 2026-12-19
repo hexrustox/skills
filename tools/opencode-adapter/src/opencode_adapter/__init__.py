@@ -89,44 +89,16 @@ def _relative_inside(path: str, base: str) -> str | None:
 class PermissionProfile:
     """Declarative permission intent composed into OpenCode permission rules.
 
-    A profile begins with a deny-all baseline. Declarative callers declare
-    read and edit directory scopes, exclusions, specifically allowed files,
-    action-wide glob and grep access, and at most one allowed skill. The legacy
-    raw-rule methods remain available while roles migrate to declarations.
+    A profile begins with a deny-all baseline. Callers declare read and edit
+    directory scopes, exclusions, specifically allowed files, action-wide glob
+    and grep access, and at most one allowed skill.
     """
 
     def __init__(self, base: str | os.PathLike[str] | None = None) -> None:
         self._base = None if base is None else os.path.abspath(os.fspath(base))
-        self._raw_rules: list[dict[str, str]] = []
         self._path_declarations: list[_PathDeclaration] = []
         self._action_grants: list[str] = []
         self._skill: str | None = None
-
-    def allow(self, action: str, resource: str) -> None:
-        """Append an allow rule for an action and resource."""
-        self._append(action, resource, "allow")
-
-    def deny(self, action: str, resource: str) -> None:
-        """Append a deny rule for an action and resource."""
-        self._append(action, resource, "deny")
-
-    def allow_path(
-        self,
-        action: str,
-        base: str | os.PathLike[str],
-        path: str | os.PathLike[str],
-    ) -> None:
-        """Append relative-location then absolute-base allow rules for a path."""
-        self._append_path(action, base, path, "allow")
-
-    def deny_path(
-        self,
-        action: str,
-        base: str | os.PathLike[str],
-        path: str | os.PathLike[str],
-    ) -> None:
-        """Append relative-location then absolute-base deny rules for a path."""
-        self._append_path(action, base, path, "deny")
 
     def allow_directory(
         self,
@@ -208,26 +180,6 @@ class PermissionProfile:
         relative = _relative_inside(absolute, base)
         return self._evaluate(action, absolute, relative)
 
-    def rules(self) -> tuple[dict[str, str], ...]:
-        """Return an immutable snapshot of the ordered permission rules."""
-        return tuple(dict(rule) for rule in self._render_rules())
-
-    def _append(self, action: str, resource: str, effect: str) -> None:
-        self._raw_rules.append(
-            {"action": action, "resource": resource, "effect": effect}
-        )
-
-    def _append_path(
-        self,
-        action: str,
-        base: str | os.PathLike[str],
-        path: str | os.PathLike[str],
-        effect: str,
-    ) -> None:
-        relative = os.fspath(path)
-        self._append(action, relative, effect)
-        self._append(action, os.path.join(os.fspath(base), relative), effect)
-
     def _require_base(self) -> str:
         if self._base is None:
             raise ValueError("permission profile requires a base directory")
@@ -277,7 +229,6 @@ class PermissionProfile:
             self._path_declarations, key=self._declaration_sort_key
         ):
             rules.extend(self._render_declaration(declaration))
-        rules.extend(dict(rule) for rule in self._raw_rules)
         if self._skill is not None:
             rules.append(
                 {"action": "skill", "resource": self._skill, "effect": "allow"}
@@ -589,7 +540,7 @@ def write_agent_config(
             agent_name: {
                 "description": description,
                 "mode": "primary",
-                "permissions": list(profile.rules()),
+                "permissions": profile._render_rules(),
             }
         },
     }

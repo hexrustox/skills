@@ -13,8 +13,12 @@ The run of the `output-eval` command.
 _Avoid_: output evaluation, output eval, skill output evaluation
 
 **OpenCode adapter**:
-The shared workspace module that launches OpenCode runs, probes its installed version, reads **OpenCode transcript**s, writes run-directory agent configuration, and composes permission profiles for the skill-testing tools.
+The shared workspace module that launches OpenCode runs, probes its installed version, reads **OpenCode transcript**s, writes run-directory agent configuration, and composes **permission profile**s for the skill-testing tools.
 _Avoid_: OpenCode runner
 
 **OpenCode transcript**:
 The JSON event stream OpenCode writes to stdout during a run.
+
+**permission profile**:
+The composed policy for one OpenCode role, owning both its effective access and its OpenCode permission representation.
+_Avoid_: permission rules, rule list
