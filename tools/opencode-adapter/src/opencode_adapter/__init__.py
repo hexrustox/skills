@@ -13,13 +13,16 @@ from typing import Any
 
 __all__ = [
     "OpenCodeError",
+    "OpenCodeRunOutcome",
     "OtherSkillCall",
     "PermissionProfile",
     "ProcessRun",
     "Role",
     "RoleRun",
+    "TargetCallResult",
     "Termination",
     "TranscriptFacts",
+    "interpret_run",
     "prepare_role",
     "read_transcript",
     "read_version",
@@ -471,4 +474,5 @@ def read_version() -> str:
     return version
 
 
+from ._outcome import OpenCodeRunOutcome, TargetCallResult, interpret_run
 from ._role import Role, RoleRun, prepare_role, run_role

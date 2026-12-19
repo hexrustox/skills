@@ -19,6 +19,10 @@ _Avoid_: OpenCode runner
 **OpenCode transcript**:
 The JSON event stream OpenCode writes to stdout during a run.
 
+**OpenCode run outcome**:
+What the **OpenCode adapter** observed from one captured run and target skill: one closed target-call result (error, completed, incomplete, or absent), independent timeout and exit status, other skill calls, run-level errors, malformed input, and final output. It decides neither whether the skill loaded nor whether it triggered.
+_Avoid_: run result, transcript verdict
+
 **role**:
 The tool-side slot a skill-testing tool declares: its working directory, **permission profile**, and agent identity and description.
 _Avoid_: agent, agent configuration
