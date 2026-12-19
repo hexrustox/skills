@@ -13,6 +13,7 @@ from typing import Any
 __all__ = [
     "OpenCodeError",
     "OtherSkillCall",
+    "PermissionProfile",
     "ProcessRun",
     "Termination",
     "TranscriptFacts",
@@ -26,6 +27,52 @@ _TERMINATION_GRACE_SECONDS = 1.0
 
 class OpenCodeError(Exception):
     """Raised when OpenCode cannot be launched or probed."""
+
+
+class PermissionProfile:
+    """Ordered OpenCode permission rules beginning with a deny-all baseline."""
+
+    def __init__(self) -> None:
+        self._rules: list[dict[str, str]] = [
+            {"action": "*", "resource": "*", "effect": "deny"}
+        ]
+
+    def allow(self, action: str, resource: str) -> None:
+        """Append an allow rule for an action and resource."""
+        self._append(action, resource, "allow")
+
+    def deny(self, action: str, resource: str) -> None:
+        """Append a deny rule for an action and resource."""
+        self._append(action, resource, "deny")
+
+    def allow_path(
+        self,
+        action: str,
+        base: str | os.PathLike[str],
+        path: str | os.PathLike[str],
+    ) -> None:
+        """Append relative-location then absolute-base allow rules for a path."""
+        relative = os.fspath(path)
+        self.allow(action, relative)
+        self.allow(action, f"{os.fspath(base)}/{relative}")
+
+    def deny_path(
+        self,
+        action: str,
+        base: str | os.PathLike[str],
+        path: str | os.PathLike[str],
+    ) -> None:
+        """Append relative-location then absolute-base deny rules for a path."""
+        relative = os.fspath(path)
+        self.deny(action, relative)
+        self.deny(action, f"{os.fspath(base)}/{relative}")
+
+    def rules(self) -> tuple[dict[str, str], ...]:
+        """Return an immutable snapshot of the ordered permission rules."""
+        return tuple(dict(rule) for rule in self._rules)
+
+    def _append(self, action: str, resource: str, effect: str) -> None:
+        self._rules.append({"action": action, "resource": resource, "effect": effect})
 
 
 class Termination(StrEnum):
