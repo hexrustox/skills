@@ -52,9 +52,7 @@ class PermissionProfile:
         path: str | os.PathLike[str],
     ) -> None:
         """Append relative-location then absolute-base allow rules for a path."""
-        relative = os.fspath(path)
-        self.allow(action, relative)
-        self.allow(action, f"{os.fspath(base)}/{relative}")
+        self._append_path(action, base, path, "allow")
 
     def deny_path(
         self,
@@ -63,9 +61,7 @@ class PermissionProfile:
         path: str | os.PathLike[str],
     ) -> None:
         """Append relative-location then absolute-base deny rules for a path."""
-        relative = os.fspath(path)
-        self.deny(action, relative)
-        self.deny(action, f"{os.fspath(base)}/{relative}")
+        self._append_path(action, base, path, "deny")
 
     def rules(self) -> tuple[dict[str, str], ...]:
         """Return an immutable snapshot of the ordered permission rules."""
@@ -73,6 +69,17 @@ class PermissionProfile:
 
     def _append(self, action: str, resource: str, effect: str) -> None:
         self._rules.append({"action": action, "resource": resource, "effect": effect})
+
+    def _append_path(
+        self,
+        action: str,
+        base: str | os.PathLike[str],
+        path: str | os.PathLike[str],
+        effect: str,
+    ) -> None:
+        relative = os.fspath(path)
+        self._append(action, relative, effect)
+        self._append(action, os.path.join(os.fspath(base), relative), effect)
 
 
 class Termination(StrEnum):

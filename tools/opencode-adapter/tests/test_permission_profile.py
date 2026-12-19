@@ -63,6 +63,13 @@ class PermissionProfileTest(unittest.TestCase):
             ),
         )
 
+    def test_path_helpers_join_base_without_doubling_separator(self) -> None:
+        profile = PermissionProfile()
+
+        profile.allow_path("read", "/run/case/", "output.md")
+
+        self.assertEqual(profile.rules()[2]["resource"], "/run/case/output.md")
+
     def test_rules_returns_an_immutable_snapshot(self) -> None:
         profile = PermissionProfile()
         profile.allow("read", "*")
