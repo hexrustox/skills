@@ -1,7 +1,8 @@
 """Prepare an isolated target workspace and run an OpenCode agent.
 
-The shared OpenCode adapter owns process launch, version probing, and timeout
-cleanup; this module owns workspace layout and artifact inputs.
+The shared OpenCode adapter owns process launch, version probing, timeout
+cleanup, and agent configuration; this module owns workspace layout,
+permission policy, and artifact inputs.
 """
 
 from __future__ import annotations
@@ -196,12 +197,15 @@ def _require_no_symlinks(directory: Path) -> None:
 
 
 def _write_target_config(workspace: Path, agent_name: str, skill_id: str) -> None:
-    write_agent_config(
-        workspace,
-        agent_name,
-        "Isolated skill output evaluation target.",
-        _target_permissions(workspace, skill_id),
-    )
+    try:
+        opencode_adapter.write_agent_config(
+            workspace,
+            agent_name,
+            "Isolated skill output evaluation target.",
+            _target_permissions(workspace, skill_id),
+        )
+    except opencode_adapter.OpenCodeError as error:
+        raise EvaluationError(str(error)) from error
 
 
 def write_agent_config(
@@ -226,34 +230,24 @@ def write_agent_config(
     config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 
 
-def _target_permissions(workspace: Path, skill_id: str) -> list[dict[str, str]]:
+def _target_permissions(
+    workspace: Path, skill_id: str
+) -> opencode_adapter.PermissionProfile:
     absolute = str(workspace)
     # Internal read/edit resources are location-relative, so "*" covers the
-    # workspace; the external_directory deny below blocks paths outside it.
-    permissions = [
-        {"action": "*", "resource": "*", "effect": "deny"},
-        {"action": "read", "resource": "*", "effect": "allow"},
-        {"action": "read", "resource": f"{absolute}/*", "effect": "allow"},
-        {"action": "read", "resource": ".opencode/skills/*", "effect": "allow"},
-        {
-            "action": "read",
-            "resource": f"{absolute}/.opencode/skills/*",
-            "effect": "allow",
-        },
-        {"action": "glob", "resource": "*", "effect": "allow"},
-        {"action": "grep", "resource": "*", "effect": "allow"},
-        {"action": "edit", "resource": "*", "effect": "allow"},
-        {"action": "edit", "resource": f"{absolute}/*", "effect": "allow"},
-    ]
+    # workspace; the deny-all baseline blocks paths outside it.
+    profile = opencode_adapter.PermissionProfile()
+    profile.allow("read", "*")
+    profile.allow("read", f"{absolute}/*")
+    profile.allow_path("read", workspace, ".opencode/skills/*")
+    profile.allow("glob", "*")
+    profile.allow("grep", "*")
+    profile.allow("edit", "*")
+    profile.allow("edit", f"{absolute}/*")
     for path in PROTECTED_EDIT_PATHS:
-        permissions.append({"action": "edit", "resource": path, "effect": "deny"})
-        permissions.append(
-            {"action": "edit", "resource": f"{absolute}/{path}", "effect": "deny"}
-        )
-    permissions.append({"action": "skill", "resource": skill_id, "effect": "allow"})
-    for action in DENIED_ACTIONS:
-        permissions.append({"action": action, "resource": "*", "effect": "deny"})
-    return permissions
+        profile.deny_path("edit", workspace, path)
+    profile.allow("skill", skill_id)
+    return profile
 
 
 def _agent_name() -> str:

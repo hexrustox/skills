@@ -628,19 +628,6 @@ class EvaluateLayoutTest(EvaluateTestCase):
             for rule in permissions
             if rule["effect"] == "deny"
         }
-        for action in (
-            "external_directory",
-            "shell",
-            "webfetch",
-            "websearch",
-            "subagent",
-            "question",
-            "mcp",
-            "generate_image",
-            "execute",
-        ):
-            with self.subTest(action=action):
-                self.assertIn((action, "*"), denies)
         for path in (
             ".opencode",
             ".opencode/*",
@@ -651,9 +638,52 @@ class EvaluateLayoutTest(EvaluateTestCase):
         ):
             with self.subTest(path=path):
                 self.assertIn(("edit", path), denies)
+        positions = {
+            (rule["action"], rule["resource"]): index
+            for index, rule in enumerate(permissions)
+        }
+        for path in (
+            ".opencode",
+            ".opencode/*",
+            "opencode.json",
+            "opencode.jsonc",
+            "AGENTS.md",
+            "CLAUDE.md",
+        ):
+            with self.subTest(path=path):
+                self.assertLess(positions[("edit", "*")], positions[("edit", path)])
+                self.assertLess(
+                    positions[("edit", f"{workspace}/*")],
+                    positions[("edit", f"{workspace}/{path}")],
+                )
 
         invocation = self.invocation()
         self.assertEqual(invocation["arguments"][4], agent_name)
+
+    def test_target_config_write_failure_is_an_evaluation_error(self) -> None:
+        self.write_case()
+        self.write_fake_responses(default=self.loaded_response())
+        original = opencode_adapter.write_agent_config
+
+        def write_agent_config(
+            directory: Path,
+            agent_name: str,
+            description: str,
+            profile: opencode_adapter.PermissionProfile,
+        ) -> None:
+            if agent_name.startswith("output-eval-target-"):
+                raise opencode_adapter.OpenCodeError("blocked target config")
+            original(directory, agent_name, description, profile)
+
+        with mock.patch.object(
+            opencode_adapter, "write_agent_config", side_effect=write_agent_config
+        ):
+            result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertIn("Error: blocked target config", result.stdout)
+        self.assertEqual(self.calls_for("target"), [])
 
     def test_prompt_is_preserved_and_combined_with_the_skill_instruction_on_stdin(
         self,
