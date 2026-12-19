@@ -6,10 +6,8 @@ import os
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from . import PermissionProfile, Termination
+from . import PermissionProfile, Termination, run, write_agent_config
 
 
 @dataclass(frozen=True)
@@ -39,15 +37,11 @@ class RoleRun:
         """Format the uniform timeout message with termination detail."""
         if not self.timed_out or self.timeout_limit is None:
             raise ValueError("role run did not time out")
-        from . import Termination
-
         limit = f"{float(self.timeout_limit):g}s"
         message = f"{label} timed out after {limit}"
         if self.termination is Termination.SIGKILL:
             return f"{message}; sent SIGTERM, then SIGKILL"
-        if self.termination is Termination.SIGTERM:
-            return f"{message}; sent SIGTERM"
-        return message
+        return f"{message}; sent SIGTERM"
 
 
 def prepare_role(
@@ -59,8 +53,6 @@ def prepare_role(
     """Write a role's agent configuration and return its prepared value."""
     if not isinstance(prefix, str) or not prefix:
         raise ValueError("role prefix must be a non-empty string")
-    from . import write_agent_config
-
     directory = Path(os.fspath(working_directory))
     agent_name = f"{prefix}-{uuid.uuid4().hex}"
     write_agent_config(directory, agent_name, description, profile)
@@ -76,8 +68,6 @@ def run_role(
     standalone: bool = False,
 ) -> RoleRun:
     """Run a prepared role through OpenCode and capture its outcome."""
-    from . import run
-
     result = run(
         role.working_directory,
         role.agent_name,

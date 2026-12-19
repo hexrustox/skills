@@ -13,8 +13,6 @@ from enum import IntEnum, StrEnum
 from pathlib import Path
 from typing import Any
 
-from ._role import Role, RoleRun, prepare_role, run_role
-
 __all__ = [
     "OpenCodeError",
     "OtherSkillCall",
@@ -582,3 +580,6 @@ def read_version() -> str:
     if not version:
         raise OpenCodeError("opencode --version printed nothing")
     return version
+
+
+from ._role import Role, RoleRun, prepare_role, run_role

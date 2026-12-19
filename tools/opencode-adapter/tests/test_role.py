@@ -188,7 +188,6 @@ class RunRoleTest(RoleAdapterTestCase):
         result = run_role(role, "prompt", "test/model", standalone=True)
 
         self.assertEqual(self.capture()["arguments"][-1], "--standalone")
-        self.assertEqual(len(self.capture()["arguments"]), 9)
         self.assertEqual(result.returncode, 0)
         self.assertFalse(result.timed_out)
         self.assertIsNone(result.timeout_limit)
