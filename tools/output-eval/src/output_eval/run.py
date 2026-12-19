@@ -291,7 +291,7 @@ def _evaluate_case(
 
     try:
         grader_run = run_grader(
-            case_layout,
+            layout.grader_working_directory(case.identifier),
             grader_agent,
             grader_model,
             timeout=timeout,

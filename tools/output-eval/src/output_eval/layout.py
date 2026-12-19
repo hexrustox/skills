@@ -76,7 +76,7 @@ class RunLayout:
     @property
     def harness_skill_directory(self) -> Path:
         """Return the run-root harness copy of the evaluated skill."""
-        return self.harness_directory / "skill" / self.skill_id
+        return self.run_root / HARNESS_SKILL_DIRECTORY / self.skill_id
 
     def case(self, case_id: str) -> CaseLayout:
         """Return the layout view for one case ID."""
@@ -87,22 +87,13 @@ class RunLayout:
             workspace=directory / WORKSPACE_DIRECTORY,
         )
 
-    def read(self, artifact: Artifact, case_id: str | None = None) -> str:
-        """Read a run-root or case artifact, preserving ordinary file errors."""
-        return _read_text(_artifact_path(self.run_root, artifact, case_id))
+    def read(self, artifact: Artifact) -> str:
+        """Read a run-root artifact, preserving ordinary file errors."""
+        return _read_text(_run_artifact_path(self.run_root, artifact))
 
-    def write(
-        self,
-        artifact: Artifact,
-        content: str,
-        case_id: str | None = None,
-    ) -> None:
-        """Write a run-root or case artifact, preserving ordinary file errors."""
-        _write_text(_artifact_path(self.run_root, artifact, case_id), content)
-
-    def workspace_digests(self, case_id: str) -> dict[str, str | None]:
-        """Return a content digest for every regular file in one workspace."""
-        return self.case(case_id).workspace_digests()
+    def write(self, artifact: Artifact, content: str) -> None:
+        """Write a run-root artifact, preserving ordinary file errors."""
+        _write_text(_run_artifact_path(self.run_root, artifact), content)
 
     def target_working_directory(self, case_id: str) -> Path:
         """Return the working directory for launching the target role."""
@@ -118,18 +109,10 @@ class RunLayout:
         return self.run_root
 
 
-def _artifact_path(
-    run_root: Path,
-    artifact: Artifact,
-    case_id: str | None,
-) -> Path:
-    if artifact is Artifact.FEEDBACK:
-        if case_id is not None:
-            raise ValueError("feedback is a run-level artifact")
-        return run_root / artifact.value
-    if case_id is None:
-        raise ValueError(f"{artifact.name} is a case artifact and requires a case ID")
-    return run_root / case_id / artifact.value
+def _run_artifact_path(run_root: Path, artifact: Artifact) -> Path:
+    if artifact is not Artifact.FEEDBACK:
+        raise ValueError(f"{artifact.name} is a case artifact")
+    return run_root / artifact.value
 
 
 def _case_artifact_path(directory: Path, artifact: Artifact) -> Path:

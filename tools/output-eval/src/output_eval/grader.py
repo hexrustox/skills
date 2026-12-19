@@ -65,7 +65,7 @@ def prepare_grader(
 
 
 def run_grader(
-    layout: CaseLayout,
+    directory: Path,
     agent_name: str,
     model: str,
     *,
@@ -74,7 +74,7 @@ def run_grader(
 ) -> opencode_adapter.ProcessRun:
     """Run one fresh grader session in the case directory."""
     return run_agent(
-        layout.directory,
+        directory,
         agent_name,
         model,
         GRADER_PROMPT,
