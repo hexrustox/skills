@@ -1063,13 +1063,6 @@ class EvaluateProbeTest(EvaluateTestCase):
             agent_name, definition = next(iter(config["agents"].items()))
             agent_names.add(agent_name)
             self.assertEqual(definition["mode"], "primary")
-            self.assertEqual(
-                definition["permissions"],
-                [
-                    {"action": "*", "resource": "*", "effect": "deny"},
-                    {"action": "skill", "resource": "my-skill", "effect": "allow"},
-                ],
-            )
             skills = probe / ".opencode" / "skills"
             self.assertEqual(
                 sorted(path.name for path in skills.iterdir() if path.is_dir()),

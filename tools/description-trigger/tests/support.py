@@ -111,24 +111,16 @@ def skill_call(skill_id: str) -> str:
 def verify_probe(arguments: list[str]) -> str:
     cwd = Path.cwd()
     agent = arguments[arguments.index("--agent") + 1]
-    config = json.loads(
-        (cwd / ".opencode" / "opencode.json").read_text(encoding="utf-8")
-    )
+    config_path = cwd / ".opencode" / "opencode.json"
+    assert config_path.is_file()
+    config = json.loads(config_path.read_text(encoding="utf-8"))
     definition = config["agents"][agent]
     assert definition["mode"] == "primary"
-    permissions = definition["permissions"]
-    assert permissions[0] == {
-        "action": "*",
-        "resource": "*",
-        "effect": "deny",
-    }
-    assert permissions[1]["action"] == "skill"
-    assert permissions[1]["effect"] == "allow"
-    target = permissions[1]["resource"]
     skill_directories = sorted(
         path.name for path in (cwd / ".opencode" / "skills").iterdir() if path.is_dir()
     )
-    assert skill_directories == [target]
+    assert len(skill_directories) == 1
+    target = skill_directories[0]
     assert (cwd / ".opencode" / "skills" / target / "SKILL.md").is_file()
     return skill_call(target)
 

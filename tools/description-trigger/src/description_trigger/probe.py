@@ -95,7 +95,7 @@ def create_probe(skill_dir: Path, skill_id: str, directory: Path) -> Probe:
             directory,
             agent_name,
             "Isolated description-trigger probe.",
-            _probe_profile(skill_id),
+            probe_profile(skill_id, directory),
         )
     except opencode_adapter.OpenCodeError as error:
         raise ProbeError(str(error), probe) from error
@@ -145,7 +145,8 @@ def run_probe(
     return run
 
 
-def _probe_profile(skill_id: str) -> opencode_adapter.PermissionProfile:
-    profile = opencode_adapter.PermissionProfile()
-    profile.allow("skill", skill_id)
+def probe_profile(skill_id: str, directory: Path) -> opencode_adapter.PermissionProfile:
+    """Declare the probe role's permission intent from its project directory."""
+    profile = opencode_adapter.PermissionProfile(directory)
+    profile.allow_skill(skill_id)
     return profile
