@@ -28,7 +28,7 @@ from output_eval.target import (
     format_seconds,
     prepare_case,
     read_opencode_version,
-    run_agent,
+    run_target,
 )
 from output_eval.transcript import LoadResult, interpret_transcript
 
@@ -235,15 +235,14 @@ def _evaluate_case(
     started = time.monotonic()
     case_layout = layout.case(case.identifier)
     try:
-        agent_name = prepare_case(suite, case, case_layout)
-    except (EvaluationError, OSError) as error:
+        target_role = prepare_case(suite, case, case_layout)
+    except EvaluationError as error:
         return _error_result(case, started, str(error))
 
     workspace_before = case_layout.workspace_digests()
     try:
-        run = run_agent(
-            layout.target_working_directory(case.identifier),
-            agent_name,
+        run = run_target(
+            target_role,
             model,
             combined_prompt(suite.skill_id, case.prompt),
             timeout=timeout,
@@ -258,13 +257,11 @@ def _evaluate_case(
         return _error_result(case, started, str(error))
 
     if run.timed_out:
-        # A run can only time out when a limit was configured.
-        assert timeout is not None
         load = interpret_transcript(facts, 0, suite.skill_id)
         return _error_result(
             case,
             started,
-            f"target timed out after {format_seconds(timeout)}",
+            run.timeout_message("target"),
             load,
         )
 

@@ -1,14 +1,13 @@
 """Prepare an isolated target workspace and run an OpenCode agent.
 
-The shared OpenCode adapter owns process launch, version probing, timeout
-cleanup, agent configuration, and permission-profile composition; the layout
-module owns run locations and workspace staging, and this module owns role
-permission intent and artifact inputs.
+The shared OpenCode adapter owns role preparation, process launch, version
+probing, timeout cleanup, agent configuration, and permission-profile
+composition; the layout module owns run locations and workspace staging, and
+this module owns role permission intent and artifact inputs.
 """
 
 from __future__ import annotations
 
-import uuid
 from pathlib import Path
 
 import opencode_adapter
@@ -27,14 +26,17 @@ from output_eval.suite import (
 )
 
 TARGET_AGENT_PREFIX = "output-eval-target"
+TARGET_AGENT_DESCRIPTION = "Isolated skill output evaluation target."
 
 
 class EvaluationError(Exception):
     """Raised when an evaluation agent cannot be prepared or launched."""
 
 
-def prepare_case(suite: EvalSuite, case: EvalCase, layout: CaseLayout) -> str:
-    """Create one case's artifacts and target workspace; return its agent name."""
+def prepare_case(
+    suite: EvalSuite, case: EvalCase, layout: CaseLayout
+) -> opencode_adapter.Role:
+    """Create one case's artifacts and target workspace; prepare its role."""
     try:
         layout.create_case_directory()
     except OSError as error:
@@ -42,20 +44,50 @@ def prepare_case(suite: EvalSuite, case: EvalCase, layout: CaseLayout) -> str:
             f"could not create case directory {layout.directory}: {error}"
         ) from error
 
-    layout.write(
-        Artifact.ASSERTION,
-        (case.path / ASSERTION_FILE).read_text(encoding="utf-8"),
-    )
-    layout.write(Artifact.PROMPT, case.prompt)
-    layout.create_workspace()
-    layout.stage_fixtures(case.path / FIXTURE_DIR, case.fixtures)
     try:
+        layout.write(
+            Artifact.ASSERTION,
+            (case.path / ASSERTION_FILE).read_text(encoding="utf-8"),
+        )
+        layout.write(Artifact.PROMPT, case.prompt)
+        layout.create_workspace()
+        layout.stage_fixtures(case.path / FIXTURE_DIR, case.fixtures)
         layout.stage_skill_resources(suite.skill_dir)
     except StagingError as error:
         raise EvaluationError(str(error)) from error
-    agent_name = _agent_name()
-    _write_target_config(layout.workspace, agent_name, suite.skill_id)
-    return agent_name
+    except OSError as error:
+        raise EvaluationError(str(error)) from error
+
+    try:
+        return opencode_adapter.prepare_role(
+            TARGET_AGENT_PREFIX,
+            TARGET_AGENT_DESCRIPTION,
+            layout.workspace,
+            target_profile(layout.workspace, suite.skill_id),
+        )
+    except opencode_adapter.OpenCodeError as error:
+        raise _translate_adapter_error(error) from error
+
+
+def run_target(
+    role: opencode_adapter.Role,
+    model: str,
+    prompt: str,
+    *,
+    timeout: float | None,
+    standalone: bool,
+) -> opencode_adapter.RoleRun:
+    """Run the prepared target role through the shared OpenCode adapter."""
+    try:
+        return opencode_adapter.run_role(
+            role,
+            prompt,
+            model,
+            timeout,
+            standalone=standalone,
+        )
+    except opencode_adapter.OpenCodeError as error:
+        raise _translate_adapter_error(error) from error
 
 
 def run_agent(
@@ -78,7 +110,7 @@ def run_agent(
             standalone=standalone,
         )
     except opencode_adapter.OpenCodeError as error:
-        raise EvaluationError(str(error)) from error
+        raise _translate_adapter_error(error) from error
 
 
 def read_opencode_version() -> str:
@@ -86,7 +118,7 @@ def read_opencode_version() -> str:
     try:
         return opencode_adapter.read_version()
     except opencode_adapter.OpenCodeError as error:
-        raise EvaluationError(str(error)) from error
+        raise _translate_adapter_error(error) from error
 
 
 def combined_prompt(skill_id: str, prompt: str) -> str:
@@ -102,18 +134,6 @@ def format_seconds(value: float) -> str:
     return f"{float(value):g}s"
 
 
-def _write_target_config(workspace: Path, agent_name: str, skill_id: str) -> None:
-    try:
-        opencode_adapter.write_agent_config(
-            workspace,
-            agent_name,
-            "Isolated skill output evaluation target.",
-            target_profile(workspace, skill_id),
-        )
-    except opencode_adapter.OpenCodeError as error:
-        raise EvaluationError(str(error)) from error
-
-
 def target_profile(
     workspace: Path, skill_id: str
 ) -> opencode_adapter.PermissionProfile:
@@ -127,5 +147,8 @@ def target_profile(
     return profile
 
 
-def _agent_name() -> str:
-    return f"{TARGET_AGENT_PREFIX}-{uuid.uuid4().hex}"
+def _translate_adapter_error(
+    error: opencode_adapter.OpenCodeError,
+) -> EvaluationError:
+    """Translate an adapter failure into the tool's evaluation error."""
+    return EvaluationError(str(error))

@@ -514,29 +514,36 @@ class EvaluateLayoutTest(EvaluateTestCase):
         invocation = self.invocation()
         self.assertEqual(invocation["arguments"][4], agent_name)
 
-    def test_target_config_write_failure_is_an_evaluation_error(self) -> None:
+    def test_target_prepare_failure_is_an_evaluation_error(self) -> None:
         self.write_case()
         self.write_fake_responses(default=self.loaded_response())
-        original = opencode_adapter.write_agent_config
-
-        def write_agent_config(
-            directory: Path,
-            agent_name: str,
-            description: str,
-            profile: opencode_adapter.PermissionProfile,
-        ) -> None:
-            if agent_name.startswith("output-eval-target-"):
-                raise opencode_adapter.OpenCodeError("blocked target config")
-            original(directory, agent_name, description, profile)
 
         with mock.patch.object(
-            opencode_adapter, "write_agent_config", side_effect=write_agent_config
+            opencode_adapter,
+            "prepare_role",
+            side_effect=opencode_adapter.OpenCodeError("blocked target config"),
         ):
             result = self.evaluate()
 
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("ERROR summarize-invoice", result.stdout)
         self.assertIn("Error: blocked target config", result.stdout)
+        self.assertEqual(self.calls_for("target"), [])
+
+    def test_target_run_failure_is_an_evaluation_error(self) -> None:
+        self.write_case()
+        self.write_fake_responses(default=self.loaded_response())
+
+        with mock.patch.object(
+            opencode_adapter,
+            "run_role",
+            side_effect=opencode_adapter.OpenCodeError("blocked target run"),
+        ):
+            result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertIn("Error: blocked target run", result.stdout)
         self.assertEqual(self.calls_for("target"), [])
 
     def test_prompt_is_preserved_and_combined_with_the_skill_instruction_on_stdin(
@@ -950,7 +957,10 @@ class EvaluateTimeoutTest(EvaluateTestCase):
 
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("ERROR summarize-invoice", result.stdout)
-        self.assertIn(f"Error: target timed out after {TEST_TIMEOUT}s", result.stdout)
+        self.assertIn(
+            f"Error: target timed out after {TEST_TIMEOUT}s; sent SIGTERM",
+            result.stdout,
+        )
         self.assertEqual(self.calls_for("grader"), [])
         self.assertEqual(len(self.calls_for("feedback")), 1)
         self.assertFalse((self.case_directory() / "grade.json").exists())
@@ -981,7 +991,10 @@ class EvaluateTimeoutTest(EvaluateTestCase):
         elapsed = time.monotonic() - started
 
         self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn(f"Error: target timed out after {TEST_TIMEOUT}s", result.stdout)
+        self.assertIn(
+            f"Error: target timed out after {TEST_TIMEOUT}s; sent SIGTERM, then SIGKILL",
+            result.stdout,
+        )
         self.assertTrue((self.capture / "summarize-invoice.sigterm.txt").is_file())
         self.assertGreaterEqual(elapsed, TEST_TIMEOUT + TEST_GRACE_SECONDS - 0.1)
         self.assertLess(elapsed, 5)

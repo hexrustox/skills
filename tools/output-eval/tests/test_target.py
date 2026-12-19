@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import json
+import tempfile
 import unittest
 from pathlib import Path
 
-from output_eval.target import target_profile
+import opencode_adapter
+from output_eval.layout import RunLayout
+from output_eval.suite import load_suite
+from output_eval.target import EvaluationError, prepare_case, target_profile
 
 
 class TargetProfileTest(unittest.TestCase):
@@ -67,6 +72,57 @@ class TargetProfileTest(unittest.TestCase):
         self.assertTrue(self.profile.allows("skill", "my-skill"))
         self.assertFalse(self.profile.allows("skill", "other-skill"))
         self.assertFalse(self.profile.allows("bash", "input.txt"))
+
+
+class TargetPreparationTest(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.temp = Path(directory.name)
+        self.skill = self.temp / "my-skill"
+        case = self.skill / "tests" / "summarize-invoice"
+        case.mkdir(parents=True)
+        (self.skill / "SKILL.md").write_text(
+            "---\nname: my-skill\ndescription: Summarize invoices.\n---\n",
+            encoding="utf-8",
+        )
+        (self.skill / "SPEC.md").write_text("# my-skill\n", encoding="utf-8")
+        (case / "eval.json").write_text(
+            json.dumps({"prompt": "Summarize the invoice.", "files": {}}),
+            encoding="utf-8",
+        )
+        (case / "assertion.json").write_text(
+            json.dumps({"output-states-total": "The output states the total."}),
+            encoding="utf-8",
+        )
+        self.case = case
+        self.run_root = self.temp / "run-abc"
+        self.run_root.mkdir()
+        self.layout = RunLayout(self.run_root, "my-skill").case("summarize-invoice")
+
+    def test_prepare_case_returns_a_prepared_target_role(self) -> None:
+        suite = load_suite(self.skill)
+
+        role = prepare_case(suite, suite.cases[0], self.layout)
+
+        self.assertIsInstance(role, opencode_adapter.Role)
+        self.assertTrue(role.agent_name.startswith("output-eval-target-"))
+        self.assertEqual(role.working_directory, self.layout.workspace)
+        config = json.loads(
+            (self.layout.workspace / ".opencode" / "opencode.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(set(config["agents"]), {role.agent_name})
+
+    def test_prepare_case_wraps_target_filesystem_failure(self) -> None:
+        suite = load_suite(self.skill)
+        (self.case / "assertion.json").unlink()
+
+        with self.assertRaises(EvaluationError) as caught:
+            prepare_case(suite, suite.cases[0], self.layout)
+
+        self.assertIsInstance(caught.exception.__cause__, FileNotFoundError)
 
 
 if __name__ == "__main__":
