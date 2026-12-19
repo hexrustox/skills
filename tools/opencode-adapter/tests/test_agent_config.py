@@ -1,0 +1,119 @@
+"""Direct tests at the OpenCode adapter agent-config writer seam."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from opencode_adapter import OpenCodeError, PermissionProfile, write_agent_config
+
+
+class WriteAgentConfigTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.temp, ignore_errors=True)
+        self.run_root = self.temp / "run"
+        self.run_root.mkdir()
+
+    def config_path(self) -> Path:
+        return self.run_root / ".opencode" / "opencode.json"
+
+    def test_writes_run_directory_config_with_expected_shape_and_format(self) -> None:
+        profile = PermissionProfile()
+        profile.allow("read", "*")
+        profile.deny_path("edit", self.run_root, "output.md")
+
+        result = write_agent_config(
+            self.run_root,
+            "test-agent",
+            "Isolated test agent.",
+            profile,
+        )
+
+        text = self.config_path().read_text(encoding="utf-8")
+        self.assertTrue(text.endswith("\n"))
+        self.assertEqual(
+            text,
+            json.dumps(
+                {
+                    "$schema": "https://opencode.ai/config.json",
+                    "agents": {
+                        "test-agent": {
+                            "description": "Isolated test agent.",
+                            "mode": "primary",
+                            "permissions": [
+                                {"action": "*", "resource": "*", "effect": "deny"},
+                                {"action": "read", "resource": "*", "effect": "allow"},
+                                {
+                                    "action": "edit",
+                                    "resource": "output.md",
+                                    "effect": "deny",
+                                },
+                                {
+                                    "action": "edit",
+                                    "resource": f"{self.run_root}/output.md",
+                                    "effect": "deny",
+                                },
+                            ],
+                        }
+                    },
+                },
+                indent=2,
+            )
+            + "\n",
+        )
+        self.assertIsNone(result)
+
+    def test_creates_missing_parent_directories(self) -> None:
+        directory = self.temp / "missing" / "run"
+
+        write_agent_config(
+            directory,
+            "test-agent",
+            "Missing parent agent.",
+            PermissionProfile(),
+        )
+
+        self.assertTrue((directory / ".opencode" / "opencode.json").is_file())
+
+    def test_overwrites_existing_configuration(self) -> None:
+        write_agent_config(
+            self.run_root,
+            "first-agent",
+            "First agent.",
+            PermissionProfile(),
+        )
+
+        write_agent_config(
+            self.run_root,
+            "second-agent",
+            "Second agent.",
+            PermissionProfile(),
+        )
+
+        document = json.loads(self.config_path().read_text(encoding="utf-8"))
+        self.assertEqual(list(document["agents"]), ["second-agent"])
+        self.assertEqual(
+            document["agents"]["second-agent"]["description"], "Second agent."
+        )
+
+    def test_filesystem_failure_raises_adapter_error_with_cause(self) -> None:
+        (self.run_root / ".opencode").write_text("not a directory", encoding="utf-8")
+
+        with self.assertRaises(OpenCodeError) as caught:
+            write_agent_config(
+                self.run_root,
+                "test-agent",
+                "Blocked agent.",
+                PermissionProfile(),
+            )
+
+        self.assertIsInstance(caught.exception.__cause__, OSError)
+        self.assertIn(str(self.run_root), str(caught.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()

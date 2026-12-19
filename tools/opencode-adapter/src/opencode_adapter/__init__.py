@@ -8,6 +8,7 @@ import signal
 import subprocess
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 from typing import Any
 
 __all__ = [
@@ -20,6 +21,7 @@ __all__ = [
     "read_transcript",
     "read_version",
     "run",
+    "write_agent_config",
 ]
 
 _TERMINATION_GRACE_SECONDS = 1.0
@@ -311,6 +313,33 @@ def _skill_identifiers(value: Any) -> tuple[str, ...]:
         for field in ("id", "name")
         if isinstance(candidate := value.get(field), str) and candidate
     )
+
+
+def write_agent_config(
+    directory: str | os.PathLike[str],
+    agent_name: str,
+    description: str,
+    profile: PermissionProfile,
+) -> None:
+    """Write the run directory's OpenCode agent configuration."""
+    config_path = Path(directory) / ".opencode" / "opencode.json"
+    config = {
+        "$schema": "https://opencode.ai/config.json",
+        "agents": {
+            agent_name: {
+                "description": description,
+                "mode": "primary",
+                "permissions": list(profile.rules()),
+            }
+        },
+    }
+    try:
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    except OSError as error:
+        raise OpenCodeError(
+            f"could not write OpenCode agent config in {directory}: {error}"
+        ) from error
 
 
 def read_version() -> str:
