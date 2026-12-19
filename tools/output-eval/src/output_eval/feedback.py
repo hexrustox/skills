@@ -108,7 +108,7 @@ def prepare_feedback(suite: EvalSuite, run_root: Path) -> str:
             run_root,
             agent_name,
             "Advisory skill output evaluation feedback agent.",
-            _feedback_permissions(run_root),
+            feedback_profile(run_root),
         )
     except opencode_adapter.OpenCodeError as error:
         raise EvaluationError(str(error)) from error
@@ -188,13 +188,11 @@ def _read_feedback(run_root: Path) -> str | None:
         raise EvaluationError(f"could not read {FEEDBACK_NAME}: {error}") from error
 
 
-def _feedback_permissions(run_root: Path) -> opencode_adapter.PermissionProfile:
-    # The feedback agent reads the whole run (cases and harness) but may only
-    # write the advisory file. The deny-all baseline denies everything else.
-    profile = opencode_adapter.PermissionProfile()
-    profile.allow_path("read", run_root, "*")
-    profile.allow("glob", "*")
-    profile.allow("grep", "*")
-    profile.deny("edit", "*")
-    profile.allow_path("edit", run_root, FEEDBACK_NAME)
+def feedback_profile(run_root: Path) -> opencode_adapter.PermissionProfile:
+    """Declare the feedback role's permission intent from the run root."""
+    profile = opencode_adapter.PermissionProfile(run_root)
+    profile.allow_directory("read", ".")
+    profile.allow_action("glob")
+    profile.allow_action("grep")
+    profile.allow_file("edit", FEEDBACK_NAME)
     return profile

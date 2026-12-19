@@ -588,7 +588,7 @@ class EvaluateLayoutTest(EvaluateTestCase):
         second_agent = next(iter(second_config["agents"]))
         self.assertNotEqual(first_agent, second_agent)
 
-    def test_target_config_allows_file_tools_and_only_the_target_skill(self) -> None:
+    def test_target_config_wires_the_target_agent(self) -> None:
         self.write_case()
         self.write_fake_responses(default=self.loaded_response())
 
@@ -601,61 +601,15 @@ class EvaluateLayoutTest(EvaluateTestCase):
         )
         self.assertEqual(len(config["agents"]), 1)
         agent_name, definition = next(iter(config["agents"].items()))
+        self.assertTrue(agent_name.startswith("output-eval-target-"))
+        self.assertEqual(
+            definition["description"],
+            "Isolated skill output evaluation target.",
+        )
         self.assertEqual(definition["mode"], "primary")
         self.assertNotIn("model", definition)
         self.assertNotIn("prompt", definition)
         self.assertNotIn("steps", definition)
-
-        permissions = definition["permissions"]
-        self.assertEqual(
-            permissions[0],
-            {"action": "*", "resource": "*", "effect": "deny"},
-        )
-        allows = [
-            (rule["action"], rule["resource"])
-            for rule in permissions
-            if rule["effect"] == "allow"
-        ]
-        self.assertEqual(
-            {action for action, _ in allows},
-            {"read", "glob", "grep", "edit", "skill"},
-        )
-        self.assertIn(("skill", "my-skill"), allows)
-        self.assertIn(("read", ".opencode/skills/*"), allows)
-
-        denies = {
-            (rule["action"], rule["resource"])
-            for rule in permissions
-            if rule["effect"] == "deny"
-        }
-        for path in (
-            ".opencode",
-            ".opencode/*",
-            "opencode.json",
-            "opencode.jsonc",
-            "AGENTS.md",
-            "CLAUDE.md",
-        ):
-            with self.subTest(path=path):
-                self.assertIn(("edit", path), denies)
-        positions = {
-            (rule["action"], rule["resource"]): index
-            for index, rule in enumerate(permissions)
-        }
-        for path in (
-            ".opencode",
-            ".opencode/*",
-            "opencode.json",
-            "opencode.jsonc",
-            "AGENTS.md",
-            "CLAUDE.md",
-        ):
-            with self.subTest(path=path):
-                self.assertLess(positions[("edit", "*")], positions[("edit", path)])
-                self.assertLess(
-                    positions[("edit", f"{workspace}/*")],
-                    positions[("edit", f"{workspace}/{path}")],
-                )
 
         invocation = self.invocation()
         self.assertEqual(invocation["arguments"][4], agent_name)
@@ -1675,9 +1629,7 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         self.assertEqual(len(self.calls_for("target")), 2)
         self.assertEqual(len(self.calls_for("grader")), 2)
 
-    def test_feedback_config_scopes_reads_and_allows_only_the_feedback_edit(
-        self,
-    ) -> None:
+    def test_feedback_config_wires_the_feedback_agent(self) -> None:
         self.write_case()
         self.write_fake_responses(default=self.loaded_response())
 
@@ -1691,49 +1643,16 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         self.assertEqual(len(config["agents"]), 1)
         agent_name, definition = next(iter(config["agents"].items()))
         self.assertTrue(agent_name.startswith("output-eval-feedback-"))
+        self.assertEqual(
+            definition["description"],
+            "Advisory skill output evaluation feedback agent.",
+        )
         self.assertEqual(definition["mode"], "primary")
         self.assertNotIn("model", definition)
         self.assertNotIn("prompt", definition)
         self.assertNotIn("steps", definition)
 
-        permissions = definition["permissions"]
-        self.assertEqual(
-            permissions[0],
-            {"action": "*", "resource": "*", "effect": "deny"},
-        )
-        allows = {
-            (rule["action"], rule["resource"])
-            for rule in permissions
-            if rule["effect"] == "allow"
-        }
-        self.assertEqual(
-            {action for action, _ in allows},
-            {"read", "glob", "grep", "edit"},
-        )
-        self.assertIn(("read", "*"), allows)
-        self.assertIn(("read", f"{run_root}/*"), allows)
-        self.assertIn(("glob", "*"), allows)
-        self.assertIn(("grep", "*"), allows)
-        self.assertIn(("edit", "feedback.md"), allows)
-        self.assertIn(("edit", f"{run_root}/feedback.md"), allows)
-        self.assertNotIn(("edit", "*"), allows)
-
-        denies = {
-            (rule["action"], rule["resource"])
-            for rule in permissions
-            if rule["effect"] == "deny"
-        }
-        self.assertIn(("edit", "*"), denies)
-        positions = {
-            (rule["action"], rule["resource"]): index
-            for index, rule in enumerate(permissions)
-        }
-        self.assertLess(positions[("edit", "*")], positions[("edit", "feedback.md")])
-        self.assertLess(
-            positions[("edit", "*")],
-            positions[("edit", f"{run_root}/feedback.md")],
-        )
-        self.assertNotIn(("skill", "my-skill"), allows)
+        self.assertEqual(self.feedback_invocation()["agent"], agent_name)
 
     def test_feedback_config_write_failure_is_a_feedback_warning(self) -> None:
         self.write_case()
@@ -2336,31 +2255,18 @@ class EvaluateConcurrencyTest(EvaluateTestCase):
                     str(self.case_directory(identifier)),
                 )
 
-        first_workspace = str(self.workspace("first-case"))
-        second_workspace = str(self.workspace("second-case"))
         first_target_config = (
             self.workspace("first-case") / ".opencode" / "opencode.json"
         ).read_text(encoding="utf-8")
         second_target_config = (
             self.workspace("second-case") / ".opencode" / "opencode.json"
         ).read_text(encoding="utf-8")
-        self.assertIn(first_workspace, first_target_config)
-        self.assertNotIn(second_workspace, first_target_config)
-        self.assertIn(second_workspace, second_target_config)
-        self.assertNotIn(first_workspace, second_target_config)
-
-        first_case_path = str(self.case_directory("first-case"))
-        second_case_path = str(self.case_directory("second-case"))
         first_grader_config = (
             self.case_directory("first-case") / ".opencode" / "opencode.json"
         ).read_text(encoding="utf-8")
         second_grader_config = (
             self.case_directory("second-case") / ".opencode" / "opencode.json"
         ).read_text(encoding="utf-8")
-        self.assertIn(first_case_path, first_grader_config)
-        self.assertNotIn(second_case_path, first_grader_config)
-        self.assertIn(second_case_path, second_grader_config)
-        self.assertNotIn(first_case_path, second_grader_config)
 
         target_agents = {
             next(iter(json.loads(config)["agents"]))

@@ -36,7 +36,6 @@ TRANSCRIPT_NAME = "transcript.jsonl"
 STDERR_NAME = "stderr.txt"
 PROTECTED_EDIT_PATHS = (
     RESERVED_DIRECTORY,
-    f"{RESERVED_DIRECTORY}/*",
     *sorted(RESERVED_DESTINATIONS),
 )
 
@@ -187,26 +186,22 @@ def _write_target_config(workspace: Path, agent_name: str, skill_id: str) -> Non
             workspace,
             agent_name,
             "Isolated skill output evaluation target.",
-            _target_permissions(workspace, skill_id),
+            target_profile(workspace, skill_id),
         )
     except opencode_adapter.OpenCodeError as error:
         raise EvaluationError(str(error)) from error
 
 
-def _target_permissions(
+def target_profile(
     workspace: Path, skill_id: str
 ) -> opencode_adapter.PermissionProfile:
-    # Internal read/edit resources are location-relative, so "*" covers the
-    # workspace; the deny-all baseline blocks paths outside it.
-    profile = opencode_adapter.PermissionProfile()
-    profile.allow_path("read", workspace, "*")
-    profile.allow_path("read", workspace, ".opencode/skills/*")
-    profile.allow("glob", "*")
-    profile.allow("grep", "*")
-    profile.allow_path("edit", workspace, "*")
-    for path in PROTECTED_EDIT_PATHS:
-        profile.deny_path("edit", workspace, path)
-    profile.allow("skill", skill_id)
+    """Declare the target role's permission intent from its workspace."""
+    profile = opencode_adapter.PermissionProfile(workspace)
+    profile.allow_directory("read", ".")
+    profile.allow_action("glob")
+    profile.allow_action("grep")
+    profile.allow_directory("edit", ".", exclude=PROTECTED_EDIT_PATHS)
+    profile.allow_skill(skill_id)
     return profile
 
 
