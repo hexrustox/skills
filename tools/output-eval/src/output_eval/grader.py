@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import json
-import uuid
 from pathlib import Path
 
 import opencode_adapter
 
+from output_eval.errors import EvaluationError, translate_adapter_error
 from output_eval.layout import (
     WORKSPACE_DIRECTORY,
     Artifact,
@@ -19,12 +19,9 @@ from output_eval.suite import (
     Assertion,
     EvalCase,
 )
-from output_eval.target import (
-    EvaluationError,
-    run_agent,
-)
 
 GRADER_AGENT_PREFIX = "output-eval-grader"
+GRADER_ROLE_DESCRIPTION = "Read-only skill output evaluation grader."
 _WORKSPACE = f"{WORKSPACE_DIRECTORY}/"
 _GRADER_READ_ARTIFACTS = (
     f"{Artifact.PROMPT.value}, {Artifact.OUTPUT.value}, "
@@ -54,37 +51,44 @@ class GradeError(Exception):
 def prepare_grader(
     case: EvalCase,
     layout: CaseLayout,
-) -> str:
-    """Write the null grade template and grader config; return the agent name."""
-    agent_name = f"{GRADER_AGENT_PREFIX}-{uuid.uuid4().hex}"
+) -> opencode_adapter.Role:
+    """Write the null grade template and prepare the grader role."""
     template = {assertion.name: None for assertion in case.assertions}
     try:
         layout.write(Artifact.GRADE, json.dumps(template, indent=2) + "\n")
-        _write_grader_config(layout.directory, agent_name)
     except OSError as error:
         raise EvaluationError(
             f"could not prepare grading in {layout.directory}: {error}"
         ) from error
-    return agent_name
+    try:
+        return opencode_adapter.prepare_role(
+            GRADER_AGENT_PREFIX,
+            GRADER_ROLE_DESCRIPTION,
+            layout.directory,
+            grader_profile(layout.directory),
+        )
+    except opencode_adapter.OpenCodeError as error:
+        raise translate_adapter_error(error) from error
 
 
 def run_grader(
-    directory: Path,
-    agent_name: str,
+    role: opencode_adapter.Role,
     model: str,
     *,
     timeout: float | None,
     standalone: bool,
-) -> opencode_adapter.ProcessRun:
-    """Run one fresh grader session in the case directory."""
-    return run_agent(
-        directory,
-        agent_name,
-        model,
-        GRADER_PROMPT,
-        timeout=timeout,
-        standalone=standalone,
-    )
+) -> opencode_adapter.RoleRun:
+    """Run one fresh grader session for the prepared grader role."""
+    try:
+        return opencode_adapter.run_role(
+            role,
+            GRADER_PROMPT,
+            model,
+            timeout,
+            standalone=standalone,
+        )
+    except opencode_adapter.OpenCodeError as error:
+        raise translate_adapter_error(error) from error
 
 
 def read_grade(
@@ -127,18 +131,6 @@ def read_grade(
             )
         values[assertion.name] = value
     return values
-
-
-def _write_grader_config(directory: Path, agent_name: str) -> None:
-    try:
-        opencode_adapter.write_agent_config(
-            directory,
-            agent_name,
-            "Read-only skill output evaluation grader.",
-            grader_profile(directory),
-        )
-    except opencode_adapter.OpenCodeError as error:
-        raise EvaluationError(str(error)) from error
 
 
 def grader_profile(directory: Path) -> opencode_adapter.PermissionProfile:

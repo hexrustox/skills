@@ -1023,7 +1023,10 @@ class EvaluateTimeoutTest(EvaluateTestCase):
 
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("ERROR summarize-invoice load=LOADED", result.stdout)
-        self.assertIn(f"Error: grader timed out after {TEST_TIMEOUT}s", result.stdout)
+        self.assertIn(
+            f"Error: grader timed out after {TEST_TIMEOUT}s; sent SIGTERM",
+            result.stdout,
+        )
         self.assertEqual(len(self.calls_for("grader")), 1)
         self.assertEqual(len(self.calls_for("feedback")), 1)
         self.assertTrue(
@@ -1042,7 +1045,10 @@ class EvaluateTimeoutTest(EvaluateTestCase):
         elapsed = time.monotonic() - started
 
         self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn(f"Error: grader timed out after {TEST_TIMEOUT}s", result.stdout)
+        self.assertIn(
+            f"Error: grader timed out after {TEST_TIMEOUT}s; sent SIGTERM, then SIGKILL",
+            result.stdout,
+        )
         self.assertEqual(len(self.calls_for("grader")), 1)
         self.assertTrue(
             (self.capture / "summarize-invoice.grader.sigterm.txt").is_file()
@@ -1064,7 +1070,7 @@ class EvaluateTimeoutTest(EvaluateTestCase):
 
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn(
-            f"Feedback error: feedback agent timed out after {TEST_TIMEOUT}s",
+            f"Feedback error: feedback agent timed out after {TEST_TIMEOUT}s; sent SIGTERM",
             result.stdout,
         )
         self.assertIn("feedback still running", result.stdout)
@@ -1087,12 +1093,42 @@ class EvaluateTimeoutTest(EvaluateTestCase):
 
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn(
-            f"Feedback error: feedback agent timed out after {TEST_TIMEOUT}s",
+            "Feedback error: feedback agent timed out after "
+            f"{TEST_TIMEOUT}s; sent SIGTERM, then SIGKILL",
             result.stdout,
         )
         self.assertTrue((self.capture / "feedback.sigterm.txt").is_file())
         self.assertGreaterEqual(elapsed, TEST_TIMEOUT + TEST_GRACE_SECONDS - 0.1)
         self.assertLess(elapsed, 5)
+
+    def test_feedback_timeout_retains_a_feedback_read_error(self) -> None:
+        self.write_case()
+        self.write_fake_responses(default=self.loaded_response())
+        original = opencode_adapter.run_role
+
+        def run_role(role: Any, *args: Any, **kwargs: Any) -> opencode_adapter.RoleRun:
+            if role.agent_name.startswith("output-eval-feedback-"):
+                (role.working_directory / "feedback.md").write_bytes(b"\xff\xfe")
+                return opencode_adapter.RoleRun(
+                    returncode=-15,
+                    stdout="",
+                    stderr="feedback still running\n",
+                    termination=opencode_adapter.Termination.SIGTERM,
+                    timeout_limit=TEST_TIMEOUT,
+                )
+            return original(role, *args, **kwargs)
+
+        with mock.patch.object(opencode_adapter, "run_role", side_effect=run_role):
+            result = self.evaluate("--timeout", str(TEST_TIMEOUT), timeout=10)
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn(
+            "Feedback error: feedback agent timed out after "
+            f"{TEST_TIMEOUT}s; sent SIGTERM; feedback.md is not valid UTF-8",
+            result.stdout,
+        )
+        self.assertIn("feedback still running", result.stdout)
+        self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
 
     def test_feedback_timeout_does_not_change_a_failure_exit_code(self) -> None:
         self.write_case()
@@ -1107,7 +1143,7 @@ class EvaluateTimeoutTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("FAIL summarize-invoice", result.stdout)
         self.assertIn(
-            f"Feedback error: feedback agent timed out after {TEST_TIMEOUT}s",
+            f"Feedback error: feedback agent timed out after {TEST_TIMEOUT}s; sent SIGTERM",
             result.stdout,
         )
         self.assertEqual(len(self.calls_for("feedback")), 1)
@@ -1234,29 +1270,47 @@ class EvaluateGradeTest(EvaluateTestCase):
         self.assertNotIn("steps", definition)
         self.assertEqual(self.grader_invocation()["agent"], agent_name)
 
-    def test_grader_config_write_failure_is_an_evaluation_error(self) -> None:
+    def test_grader_prepare_failure_is_an_evaluation_error(self) -> None:
         self.write_case()
         self.write_fake_responses(default=self.loaded_response())
-        original = opencode_adapter.write_agent_config
+        original = opencode_adapter.prepare_role
 
-        def write_agent_config(
-            directory: Path,
-            agent_name: str,
+        def prepare_role(
+            prefix: str,
             description: str,
+            working_directory: Path,
             profile: opencode_adapter.PermissionProfile,
-        ) -> None:
-            if agent_name.startswith("output-eval-grader-"):
+        ) -> opencode_adapter.Role:
+            if prefix == "output-eval-grader":
                 raise opencode_adapter.OpenCodeError("blocked grader config")
-            original(directory, agent_name, description, profile)
+            return original(prefix, description, working_directory, profile)
 
         with mock.patch.object(
-            opencode_adapter, "write_agent_config", side_effect=write_agent_config
+            opencode_adapter, "prepare_role", side_effect=prepare_role
         ):
             result = self.evaluate()
 
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("ERROR summarize-invoice", result.stdout)
         self.assertIn("Error: blocked grader config", result.stdout)
+        self.assertEqual(self.calls_for("grader"), [])
+
+    def test_grader_run_failure_is_an_evaluation_error(self) -> None:
+        self.write_case()
+        self.write_fake_responses(default=self.loaded_response())
+        original = opencode_adapter.run_role
+
+        def run_role(role: Any, *args: Any, **kwargs: Any) -> opencode_adapter.RoleRun:
+            if role.agent_name.startswith("output-eval-grader-"):
+                raise opencode_adapter.OpenCodeError("blocked grader run")
+            return original(role, *args, **kwargs)
+
+        with mock.patch.object(opencode_adapter, "run_role", side_effect=run_role):
+            result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertIn("Error: blocked grader run", result.stdout)
         self.assertEqual(self.calls_for("grader"), [])
 
     def test_all_true_assertions_pass_and_exit_zero(self) -> None:
@@ -1504,28 +1558,46 @@ class EvaluateFeedbackTest(EvaluateTestCase):
 
         self.assertEqual(self.feedback_invocation()["agent"], agent_name)
 
-    def test_feedback_config_write_failure_is_a_feedback_warning(self) -> None:
+    def test_feedback_prepare_failure_is_a_feedback_warning(self) -> None:
         self.write_case()
         self.write_fake_responses(default=self.loaded_response())
-        original = opencode_adapter.write_agent_config
+        original = opencode_adapter.prepare_role
 
-        def write_agent_config(
-            directory: Path,
-            agent_name: str,
+        def prepare_role(
+            prefix: str,
             description: str,
+            working_directory: Path,
             profile: opencode_adapter.PermissionProfile,
-        ) -> None:
-            if agent_name.startswith("output-eval-feedback-"):
+        ) -> opencode_adapter.Role:
+            if prefix == "output-eval-feedback":
                 raise opencode_adapter.OpenCodeError("blocked feedback config")
-            original(directory, agent_name, description, profile)
+            return original(prefix, description, working_directory, profile)
 
         with mock.patch.object(
-            opencode_adapter, "write_agent_config", side_effect=write_agent_config
+            opencode_adapter, "prepare_role", side_effect=prepare_role
         ):
             result = self.evaluate()
 
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("Feedback error: blocked feedback config", result.stdout)
+        self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
+        self.assertEqual(len(self.calls_for("feedback")), 0)
+
+    def test_feedback_run_failure_is_a_feedback_warning(self) -> None:
+        self.write_case()
+        self.write_fake_responses(default=self.loaded_response())
+        original = opencode_adapter.run_role
+
+        def run_role(role: Any, *args: Any, **kwargs: Any) -> opencode_adapter.RoleRun:
+            if role.agent_name.startswith("output-eval-feedback-"):
+                raise opencode_adapter.OpenCodeError("blocked feedback run")
+            return original(role, *args, **kwargs)
+
+        with mock.patch.object(opencode_adapter, "run_role", side_effect=run_role):
+            result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Feedback error: blocked feedback run", result.stdout)
         self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
         self.assertEqual(len(self.calls_for("feedback")), 0)
 

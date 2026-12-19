@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
 import opencode_adapter
 
+from output_eval.errors import EvaluationError, translate_adapter_error
 from output_eval.layout import (
     SKILL_FILE,
     SPEC_FILE,
@@ -19,13 +19,9 @@ from output_eval.layout import (
     harness_skill_location,
 )
 from output_eval.suite import EvalSuite
-from output_eval.target import (
-    EvaluationError,
-    format_seconds,
-    run_agent,
-)
 
 FEEDBACK_AGENT_PREFIX = "output-eval-feedback"
+FEEDBACK_ROLE_DESCRIPTION = "Advisory skill output evaluation feedback agent."
 
 
 @dataclass(frozen=True)
@@ -54,15 +50,13 @@ def run_feedback(
 ) -> FeedbackReport:
     """Run one feedback agent over the run root and read its feedback file."""
     try:
-        agent_name = prepare_feedback(suite, layout)
-    except (EvaluationError, OSError) as error:
+        role = prepare_feedback(suite, layout)
+    except EvaluationError as error:
         return FeedbackReport(error=str(error))
 
     try:
-        run = run_agent(
-            layout.feedback_working_directory,
-            agent_name,
-            feedback_model,
+        run = run_feedback_role(
+            role,
             feedback_prompt(
                 suite.skill_id,
                 target_model=target_model,
@@ -70,10 +64,11 @@ def run_feedback(
                 feedback_model=feedback_model,
                 case_summaries=case_summaries,
             ),
+            feedback_model,
             timeout=timeout,
             standalone=standalone,
         )
-    except (EvaluationError, OSError) as error:
+    except EvaluationError as error:
         return FeedbackReport(error=str(error))
 
     read_error: str | None = None
@@ -83,9 +78,7 @@ def run_feedback(
         content = None
         read_error = str(error)
     if run.timed_out:
-        # A run can only time out when a limit was configured.
-        assert timeout is not None
-        error = f"feedback agent timed out after {format_seconds(timeout)}"
+        error = run.timeout_message("feedback agent")
         if read_error is not None:
             error = f"{error}; {read_error}"
         return FeedbackReport(content=content, error=error, stderr=run.stderr)
@@ -104,23 +97,42 @@ def run_feedback(
     return FeedbackReport(content=content)
 
 
-def prepare_feedback(suite: EvalSuite, layout: RunLayout) -> str:
-    """Stage the skill harness and write the feedback agent config."""
+def prepare_feedback(suite: EvalSuite, layout: RunLayout) -> opencode_adapter.Role:
+    """Stage the skill harness and prepare the feedback role."""
     try:
         layout.stage_harness_skill_resources(suite.skill_dir)
-    except StagingError as error:
+    except (StagingError, OSError) as error:
         raise EvaluationError(str(error)) from error
-    agent_name = f"{FEEDBACK_AGENT_PREFIX}-{uuid.uuid4().hex}"
     try:
-        opencode_adapter.write_agent_config(
+        return opencode_adapter.prepare_role(
+            FEEDBACK_AGENT_PREFIX,
+            FEEDBACK_ROLE_DESCRIPTION,
             layout.feedback_working_directory,
-            agent_name,
-            "Advisory skill output evaluation feedback agent.",
             feedback_profile(layout.feedback_working_directory),
         )
     except opencode_adapter.OpenCodeError as error:
-        raise EvaluationError(str(error)) from error
-    return agent_name
+        raise translate_adapter_error(error) from error
+
+
+def run_feedback_role(
+    role: opencode_adapter.Role,
+    prompt: str,
+    model: str,
+    *,
+    timeout: float | None,
+    standalone: bool,
+) -> opencode_adapter.RoleRun:
+    """Run the prepared feedback role through the shared OpenCode adapter."""
+    try:
+        return opencode_adapter.run_role(
+            role,
+            prompt,
+            model,
+            timeout,
+            standalone=standalone,
+        )
+    except opencode_adapter.OpenCodeError as error:
+        raise translate_adapter_error(error) from error
 
 
 def feedback_prompt(

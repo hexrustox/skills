@@ -13,6 +13,7 @@ from pathlib import Path
 
 import opencode_adapter
 
+from output_eval.errors import EvaluationError, translate_adapter_error
 from output_eval.feedback import FeedbackReport, run_feedback
 from output_eval.grader import (
     GradeError,
@@ -22,14 +23,7 @@ from output_eval.grader import (
 )
 from output_eval.layout import Artifact, RunLayout
 from output_eval.suite import EvalCase, EvalSuite
-from output_eval.target import (
-    EvaluationError,
-    combined_prompt,
-    format_seconds,
-    prepare_case,
-    read_opencode_version,
-    run_target,
-)
+from output_eval.target import combined_prompt, prepare_case, run_target
 from output_eval.transcript import LoadResult, interpret_transcript
 
 RUN_ROOT = Path("/tmp") / "output-eval"
@@ -109,6 +103,14 @@ class EvaluationReport:
         if self.failed:
             return 1
         return 0
+
+
+def read_opencode_version() -> str:
+    """Return the installed OpenCode version or reject the environment."""
+    try:
+        return opencode_adapter.read_version()
+    except opencode_adapter.OpenCodeError as error:
+        raise translate_adapter_error(error) from error
 
 
 def create_run_root() -> Path:
@@ -282,14 +284,13 @@ def _evaluate_case(
         )
 
     try:
-        grader_agent = prepare_grader(case, case_layout)
-    except (EvaluationError, OSError) as error:
+        grader_role = prepare_grader(case, case_layout)
+    except EvaluationError as error:
         return _error_result(case, started, str(error), load)
 
     try:
         grader_run = run_grader(
-            layout.grader_working_directory(case.identifier),
-            grader_agent,
+            grader_role,
             grader_model,
             timeout=timeout,
             standalone=standalone,
@@ -300,12 +301,10 @@ def _evaluate_case(
         return _error_result(case, started, str(error), load)
 
     if grader_run.timed_out:
-        # A run can only time out when a limit was configured.
-        assert timeout is not None
         return _error_result(
             case,
             started,
-            f"grader timed out after {format_seconds(timeout)}",
+            grader_run.timeout_message("grader"),
             load,
         )
 

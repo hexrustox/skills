@@ -12,6 +12,7 @@ from pathlib import Path
 
 import opencode_adapter
 
+from output_eval.errors import EvaluationError, translate_adapter_error
 from output_eval.layout import (
     Artifact,
     CaseLayout,
@@ -27,10 +28,6 @@ from output_eval.suite import (
 
 TARGET_AGENT_PREFIX = "output-eval-target"
 TARGET_ROLE_DESCRIPTION = "Isolated skill output evaluation target."
-
-
-class EvaluationError(Exception):
-    """Raised when an evaluation agent cannot be prepared or launched."""
 
 
 def prepare_case(
@@ -64,7 +61,7 @@ def prepare_case(
             target_profile(layout.workspace, suite.skill_id),
         )
     except opencode_adapter.OpenCodeError as error:
-        raise _translate_adapter_error(error) from error
+        raise translate_adapter_error(error) from error
 
 
 def run_target(
@@ -85,38 +82,7 @@ def run_target(
             standalone=standalone,
         )
     except opencode_adapter.OpenCodeError as error:
-        raise _translate_adapter_error(error) from error
-
-
-def run_agent(
-    directory: Path,
-    agent_name: str,
-    model: str,
-    prompt: str,
-    *,
-    timeout: float | None,
-    standalone: bool,
-) -> opencode_adapter.ProcessRun:
-    """Run OpenCode once through the shared OpenCode adapter."""
-    try:
-        return opencode_adapter.run(
-            directory,
-            agent_name,
-            model,
-            prompt,
-            timeout,
-            standalone=standalone,
-        )
-    except opencode_adapter.OpenCodeError as error:
-        raise _translate_adapter_error(error) from error
-
-
-def read_opencode_version() -> str:
-    """Return the installed OpenCode version or reject the environment."""
-    try:
-        return opencode_adapter.read_version()
-    except opencode_adapter.OpenCodeError as error:
-        raise _translate_adapter_error(error) from error
+        raise translate_adapter_error(error) from error
 
 
 def combined_prompt(skill_id: str, prompt: str) -> str:
@@ -125,11 +91,6 @@ def combined_prompt(skill_id: str, prompt: str) -> str:
         f"Use the skill tool to load the {skill_id} skill, then complete this request.\n"
         f"\n{prompt}"
     )
-
-
-def format_seconds(value: float) -> str:
-    """Render a duration without a trailing zero for whole seconds."""
-    return f"{float(value):g}s"
 
 
 def target_profile(
@@ -143,10 +104,3 @@ def target_profile(
     profile.allow_directory("edit", ".", exclude=target_edit_protected_paths())
     profile.allow_skill(skill_id)
     return profile
-
-
-def _translate_adapter_error(
-    error: opencode_adapter.OpenCodeError,
-) -> EvaluationError:
-    """Translate an adapter failure into the tool's evaluation error."""
-    return EvaluationError(str(error))

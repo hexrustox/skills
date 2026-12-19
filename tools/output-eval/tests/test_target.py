@@ -8,9 +8,10 @@ import unittest
 from pathlib import Path
 
 import opencode_adapter
+from output_eval.errors import EvaluationError
 from output_eval.layout import RunLayout
 from output_eval.suite import load_suite
-from output_eval.target import EvaluationError, prepare_case, target_profile
+from output_eval.target import prepare_case, target_profile
 
 
 class TargetProfileTest(unittest.TestCase):
