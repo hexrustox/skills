@@ -1,6 +1,6 @@
 """Prepare an isolated target workspace and run an OpenCode agent.
 
-The shared OpenCode process owns process launch, version probing, and timeout
+The shared OpenCode adapter owns process launch, version probing, and timeout
 cleanup; this module owns workspace layout and artifact inputs.
 """
 
@@ -13,7 +13,7 @@ import shutil
 import uuid
 from pathlib import Path
 
-import opencode_process
+import opencode_adapter
 
 from output_eval.suite import (
     ASSERTION_FILE,
@@ -90,10 +90,10 @@ def run_agent(
     *,
     timeout: float | None,
     standalone: bool,
-) -> opencode_process.ProcessRun:
-    """Run OpenCode once through the shared OpenCode process."""
+) -> opencode_adapter.ProcessRun:
+    """Run OpenCode once through the shared OpenCode adapter."""
     try:
-        return opencode_process.run(
+        return opencode_adapter.run(
             directory,
             agent_name,
             model,
@@ -101,15 +101,15 @@ def run_agent(
             timeout,
             standalone=standalone,
         )
-    except opencode_process.OpenCodeError as error:
+    except opencode_adapter.OpenCodeError as error:
         raise EvaluationError(str(error)) from error
 
 
 def read_opencode_version() -> str:
     """Return the installed OpenCode version or reject the environment."""
     try:
-        return opencode_process.read_version()
-    except opencode_process.OpenCodeError as error:
+        return opencode_adapter.read_version()
+    except opencode_adapter.OpenCodeError as error:
         raise EvaluationError(str(error)) from error
 
 

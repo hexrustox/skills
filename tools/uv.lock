@@ -5,7 +5,7 @@ requires-python = ">=3.11"
 [manifest]
 members = [
     "description-trigger",
-    "opencode-process",
+    "opencode-adapter",
     "output-eval",
     "skills-tools",
 ]
@@ -15,27 +15,27 @@ name = "description-trigger"
 version = "0.1.0"
 source = { editable = "description-trigger" }
 dependencies = [
-    { name = "opencode-process" },
+    { name = "opencode-adapter" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "opencode-process", editable = "opencode-process" }]
+requires-dist = [{ name = "opencode-adapter", editable = "opencode-adapter" }]
 
 [[package]]
-name = "opencode-process"
+name = "opencode-adapter"
 version = "0.1.0"
-source = { editable = "opencode-process" }
+source = { editable = "opencode-adapter" }
 
 [[package]]
 name = "output-eval"
 version = "0.1.0"
 source = { editable = "output-eval" }
 dependencies = [
-    { name = "opencode-process" },
+    { name = "opencode-adapter" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "opencode-process", editable = "opencode-process" }]
+requires-dist = [{ name = "opencode-adapter", editable = "opencode-adapter" }]
 
 [[package]]
 name = "ruff"

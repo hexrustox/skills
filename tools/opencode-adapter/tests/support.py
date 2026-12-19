@@ -1,4 +1,4 @@
-"""Shared helpers for direct OpenCode process tests."""
+"""Shared helpers for direct OpenCode adapter tests."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Direct tests at the OpenCode process run and read_version seams."""
+"""Direct tests at the OpenCode adapter run and read_version seams."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from opencode_process import OpenCodeError, Termination, read_version, run
+from opencode_adapter import OpenCodeError, Termination, read_version, run
 from support import install_fake_opencode
 
 

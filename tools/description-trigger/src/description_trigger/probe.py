@@ -1,6 +1,6 @@
 """Create isolated OpenCode projects and run one probe in each.
 
-The shared OpenCode process owns process launch, version probing, and timeout
+The shared OpenCode adapter owns process launch, version probing, and timeout
 cleanup; this module owns probe layout, config, and artifact writes.
 """
 
@@ -14,7 +14,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-import opencode_process
+import opencode_adapter
 
 CONFIG_RELATIVE_PATH = Path(".opencode") / "opencode.json"
 SKILLS_RELATIVE_PATH = Path(".opencode") / "skills"
@@ -48,8 +48,8 @@ class Probe:
 def read_opencode_version() -> str:
     """Return the installed OpenCode version or reject the environment."""
     try:
-        return opencode_process.read_version()
-    except opencode_process.OpenCodeError as error:
+        return opencode_adapter.read_version()
+    except opencode_adapter.OpenCodeError as error:
         raise ProbeError(str(error)) from error
 
 
@@ -116,10 +116,10 @@ def run_probe(
     model: str,
     timeout: float | None,
     standalone: bool = False,
-) -> opencode_process.ProcessRun:
-    """Run OpenCode once through the shared OpenCode process and retain output."""
+) -> opencode_adapter.ProcessRun:
+    """Run OpenCode once through the shared OpenCode adapter and retain output."""
     try:
-        run = opencode_process.run(
+        run = opencode_adapter.run(
             probe.directory,
             probe.agent_name,
             model,
@@ -127,7 +127,7 @@ def run_probe(
             timeout,
             standalone=standalone,
         )
-    except opencode_process.OpenCodeError as error:
+    except opencode_adapter.OpenCodeError as error:
         raise ProbeError(str(error), probe) from error
 
     try:

@@ -1244,7 +1244,7 @@ class EvaluateTimeoutTest(EvaluateTestCase):
     def setUp(self) -> None:
         super().setUp()
         grace = mock.patch(
-            "opencode_process._TERMINATION_GRACE_SECONDS",
+            "opencode_adapter._TERMINATION_GRACE_SECONDS",
             TEST_GRACE_SECONDS,
         )
         grace.start()

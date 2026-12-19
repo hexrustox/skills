@@ -2,7 +2,7 @@
 
 uv workspace for this repo's standard-library Python CLIs. Keep one `uv.lock` at this root; every package shares it. After changing a console entry point or package metadata, rerun `uv tool install --editable .` in that package directory.
 
-The shared **OpenCode process** (`opencode-process`) is the sole owner of process launch, version probing, and timeout cleanup for both tools.
+The shared **OpenCode adapter** (`opencode-adapter`) is the sole owner of process launch, version probing, and timeout cleanup for both tools.
 
 ## Verify
 
@@ -31,7 +31,7 @@ Done when the checks and every changed package's tests pass.
 
 ## Real smoke test
 
-Run after changing OpenCode process or probe setup, transcript parsing, workspace setup, permission configs, grading, feedback, or report logic. The unit suites use a fake `opencode`; these tests launch the real one. Pass this session's model unless the user names one, as `provider/model[#variant]`.
+Run after changing OpenCode adapter or probe setup, transcript parsing, workspace setup, permission configs, grading, feedback, or report logic. The unit suites use a fake `opencode`; these tests launch the real one. Pass this session's model unless the user names one, as `provider/model[#variant]`.
 
 ### description-trigger
 

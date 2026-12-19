@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from opencode_process import read_version as _read_opencode_version
+from opencode_adapter import read_version as _read_opencode_version
 from output_eval.cli import main
 
 SCRIPT = Path(sys.executable).with_name("output-eval")
@@ -347,7 +347,7 @@ def run_cli(
             environment,
             _deadline(command, timeout),
             mock.patch(
-                "opencode_process.read_version",
+                "opencode_adapter.read_version",
                 _cached_opencode_version,
             ),
             contextlib.redirect_stdout(stdout),

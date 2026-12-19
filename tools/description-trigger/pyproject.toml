@@ -3,7 +3,7 @@ name = "description-trigger"
 version = "0.1.0"
 description = "Test whether skill descriptions trigger when they should."
 requires-python = ">=3.11"
-dependencies = ["opencode-process"]
+dependencies = ["opencode-adapter"]
 
 [project.scripts]
 description-trigger = "description_trigger.cli:main"
@@ -13,4 +13,4 @@ requires = ["uv_build>=0.13.1,<0.14.0"]
 build-backend = "uv_build"
 
 [tool.uv.sources]
-opencode-process = { workspace = true }
+opencode-adapter = { workspace = true }

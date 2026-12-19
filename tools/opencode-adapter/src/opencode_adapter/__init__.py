@@ -1,4 +1,4 @@
-"""Launch OpenCode runs and probe the installed OpenCode version."""
+"""Shared OpenCode adapter for launching runs and probing the installed version."""
 
 from __future__ import annotations
 
@@ -20,11 +20,11 @@ _TERMINATION_GRACE_SECONDS = 1.0
 
 
 class OpenCodeError(Exception):
-    """Raised when an OpenCode process cannot be launched or probed."""
+    """Raised when OpenCode cannot be launched or probed."""
 
 
 class Termination(StrEnum):
-    """How a timed-out OpenCode process was stopped."""
+    """How a timed-out OpenCode run was stopped."""
 
     SIGTERM = "SIGTERM"
     SIGKILL = "SIGKILL"
@@ -32,7 +32,7 @@ class Termination(StrEnum):
 
 @dataclass(frozen=True)
 class ProcessRun:
-    """The captured outcome of one OpenCode process."""
+    """The captured outcome of one OpenCode run."""
 
     returncode: int
     stdout: str

@@ -13,7 +13,7 @@ from typing import Any
 from unittest import mock
 
 from description_trigger.cli import main
-from opencode_process import read_version as _read_opencode_version
+from opencode_adapter import read_version as _read_opencode_version
 
 SCRIPT = Path(sys.executable).with_name("description-trigger")
 
@@ -275,7 +275,7 @@ def run_cli(
         with (
             environment,
             mock.patch(
-                "opencode_process.read_version",
+                "opencode_adapter.read_version",
                 _cached_opencode_version,
             ),
             contextlib.redirect_stdout(stdout),
