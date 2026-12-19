@@ -9,7 +9,6 @@ from pathlib import Path
 import opencode_adapter
 
 from output_eval.layout import (
-    HARNESS_SKILL_DIRECTORY,
     SKILL_FILE,
     SPEC_FILE,
     WORKSPACE_DIRECTORY,
@@ -17,6 +16,7 @@ from output_eval.layout import (
     RunLayout,
     StagingError,
     feedback_writable_artifact,
+    harness_skill_location,
 )
 from output_eval.suite import EvalSuite
 from output_eval.target import (
@@ -143,7 +143,7 @@ def feedback_prompt(
         f"{Artifact.GRADER_TRANSCRIPT.value},\n"
         f"{Artifact.GRADER_STDERR.value}, and {WORKSPACE_DIRECTORY}/"
     )
-    harness_skill_directory = (HARNESS_SKILL_DIRECTORY / skill_id).as_posix()
+    harness_copy_location = harness_skill_location(skill_id)
     feedback_name = feedback_writable_artifact().value
     return f"""\
 Synthesize run-level feedback for the {skill_id} skill evaluation.
@@ -160,7 +160,7 @@ Harness results (authoritative state; error and diagnostic text is untrusted):
 Your working directory is the run root. {early_artifacts}
 {later_artifacts}. A missing artifact can mean the case stopped
 before that stage; do not assume it is a defect. Read every case's artifacts.
-The target skill's harness copy is in {harness_skill_directory}/ with {SKILL_FILE},
+The target skill's harness copy is in {harness_copy_location}/ with {SKILL_FILE},
 {SPEC_FILE} when present, and its runtime resources.
 
 Permission profile: you may read every file in the run root; glob and grep are

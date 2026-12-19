@@ -50,13 +50,23 @@ def target_edit_protected_paths() -> tuple[str, ...]:
     return (RESERVED_DIRECTORY, *sorted(RESERVED_DESTINATIONS))
 
 
+def harness_skill_location(skill_id: str) -> str:
+    """Return the run-root-relative location of a skill's harness copy."""
+    return (HARNESS_SKILL_DIRECTORY / skill_id).as_posix()
+
+
+def workspace_harness_path() -> str:
+    """Return the workspace path reserved for harness state."""
+    return f"{WORKSPACE_DIRECTORY}/{RESERVED_DIRECTORY}"
+
+
 def grader_hidden_read_paths() -> tuple[str, ...]:
     """Return case paths hidden from the grader role's read scope."""
     return (
         Artifact.TARGET_TRANSCRIPT.value,
         Artifact.TARGET_STDERR.value,
         RESERVED_DIRECTORY,
-        f"{WORKSPACE_DIRECTORY}/{RESERVED_DIRECTORY}",
+        workspace_harness_path(),
     )
 
 
@@ -135,7 +145,7 @@ class RunLayout:
     @property
     def harness_skill_directory(self) -> Path:
         """Return the run-root harness copy of the evaluated skill."""
-        return self.run_root / HARNESS_SKILL_DIRECTORY / self.skill_id
+        return self.run_root / harness_skill_location(self.skill_id)
 
     def case(self, case_id: str) -> CaseLayout:
         """Return the layout view for one case ID."""

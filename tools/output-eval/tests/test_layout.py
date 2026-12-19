@@ -20,8 +20,10 @@ from output_eval.layout import (
     StagingError,
     feedback_writable_artifact,
     grader_hidden_read_paths,
+    harness_skill_location,
     is_reserved_harness_path,
     target_edit_protected_paths,
+    workspace_harness_path,
 )
 from output_eval.suite import Fixture
 
@@ -55,6 +57,10 @@ class RunLayoutLocationTest(LayoutTestCase):
         self.assertEqual(
             self.layout.harness_skill_directory,
             self.run_root / ".harness" / "skill" / "my-skill",
+        )
+        self.assertEqual(
+            harness_skill_location("my-skill"),
+            ".harness/skill/my-skill",
         )
         self.assertEqual(
             self.layout.target_working_directory("summarize-invoice"),
@@ -481,6 +487,7 @@ class ReservedHarnessNameTest(unittest.TestCase):
         ):
             with self.subTest(destination=destination):
                 self.assertFalse(is_reserved_harness_path(destination))
+        self.assertEqual(workspace_harness_path(), "workspace/.opencode")
 
 
 class RoleVisibilityFactTest(unittest.TestCase):
