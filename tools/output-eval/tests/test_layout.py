@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -15,8 +16,10 @@ from output_eval.layout import (
     RESERVED_DIRECTORY,
     Artifact,
     RunLayout,
+    StagingError,
     is_reserved_harness_path,
 )
+from output_eval.suite import Fixture
 
 
 class LayoutTestCase(unittest.TestCase):
@@ -171,6 +174,289 @@ class WorkspaceDigestTest(LayoutTestCase):
         digests = case.workspace_digests()
 
         self.assertEqual(set(digests), {"regular.txt"})
+
+
+class WorkspaceStagingTest(LayoutTestCase):
+    def fixtures_directory(self, case_id: str = "summarize-invoice") -> Path:
+        directory = self.temp / "source-case" / case_id / "files"
+        directory.mkdir(parents=True, exist_ok=True)
+        return directory
+
+    def test_create_makes_the_case_directory_and_an_empty_workspace(self) -> None:
+        self.run_root.mkdir()
+        case = self.layout.case("summarize-invoice")
+
+        case.create()
+
+        self.assertTrue(case.directory.is_dir())
+        self.assertTrue(case.workspace.is_dir())
+        self.assertEqual(list(case.directory.iterdir()), [case.workspace])
+
+    def test_stage_fixtures_copies_only_mapped_files_and_preserves_modes(
+        self,
+    ) -> None:
+        fixtures = self.fixtures_directory()
+        invoice = fixtures / "input" / "invoice.txt"
+        invoice.parent.mkdir()
+        invoice.write_text("Total: 42\n", encoding="utf-8")
+        invoice.chmod(0o640)
+        notes = fixtures / "notes.md"
+        notes.write_text("Notes\n", encoding="utf-8")
+        notes.chmod(0o600)
+        (fixtures / "unused.txt").write_text("unused\n", encoding="utf-8")
+        self.run_root.mkdir()
+        case = self.layout.case("summarize-invoice")
+        case.create()
+
+        case.stage_fixtures(
+            fixtures,
+            (
+                Fixture(source="input/invoice.txt", destination="input/invoice.txt"),
+                Fixture(source="notes.md", destination="docs/notes.md"),
+            ),
+        )
+
+        workspace = case.workspace
+        self.assertEqual(
+            sorted(
+                path.relative_to(workspace).as_posix()
+                for path in workspace.rglob("*")
+                if path.is_file()
+            ),
+            ["docs/notes.md", "input/invoice.txt"],
+        )
+        self.assertEqual(
+            (workspace / "input" / "invoice.txt").read_text(encoding="utf-8"),
+            "Total: 42\n",
+        )
+        self.assertEqual(
+            (workspace / "docs" / "notes.md").read_text(encoding="utf-8"),
+            "Notes\n",
+        )
+        self.assertEqual(
+            stat.S_IMODE((workspace / "input" / "invoice.txt").stat().st_mode),
+            0o640,
+        )
+        self.assertEqual(
+            stat.S_IMODE((workspace / "docs" / "notes.md").stat().st_mode),
+            0o600,
+        )
+
+
+class SkillStagingTest(LayoutTestCase):
+    def make_skill(self) -> Path:
+        skill = self.temp / "my-skill"
+        skill.mkdir()
+        (skill / "SKILL.md").write_text("manifest\n", encoding="utf-8")
+        return skill
+
+    def workspace_stager(self, skill: Path):
+        self.run_root.mkdir()
+        case = self.layout.case("summarize-invoice")
+        case.create()
+        return case, lambda: case.stage_skill_resources(skill)
+
+    def test_workspace_skill_staging_copies_manifest_and_runtime_resources_without_spec(
+        self,
+    ) -> None:
+        skill = self.make_skill()
+        (skill / "SPEC.md").write_text("spec\n", encoding="utf-8")
+        (skill / "notes.txt").write_text("loose\n", encoding="utf-8")
+        (skill / "tests").mkdir()
+        (skill / "tests" / "secret.md").write_text("case data\n", encoding="utf-8")
+        for name in ("references", "scripts", "assets", "agents"):
+            (skill / name).mkdir()
+        (skill / "references" / "guide.md").write_text("guide\n", encoding="utf-8")
+        script = skill / "scripts" / "run.sh"
+        script.write_text("#!/bin/sh\n", encoding="utf-8")
+        script.chmod(0o755)
+        (skill / "assets" / "logo.txt").write_text("logo\n", encoding="utf-8")
+        (skill / "agents" / "helper.md").write_text("helper\n", encoding="utf-8")
+        self.run_root.mkdir()
+        case = self.layout.case("summarize-invoice")
+        case.create()
+
+        case.stage_skill_resources(skill)
+
+        destination = case.workspace / ".opencode" / "skills" / "my-skill"
+        self.assertEqual(
+            sorted(
+                path.relative_to(destination).as_posix()
+                for path in destination.rglob("*")
+                if path.is_file()
+            ),
+            [
+                "SKILL.md",
+                "agents/helper.md",
+                "assets/logo.txt",
+                "references/guide.md",
+                "scripts/run.sh",
+            ],
+        )
+        self.assertEqual(
+            (destination / "SKILL.md").read_text(encoding="utf-8"),
+            "manifest\n",
+        )
+        self.assertEqual(
+            (destination / "scripts" / "run.sh").read_text(encoding="utf-8"),
+            "#!/bin/sh\n",
+        )
+        self.assertEqual(
+            stat.S_IMODE((destination / "scripts" / "run.sh").stat().st_mode),
+            0o755,
+        )
+
+    def test_harness_skill_staging_includes_spec_when_present(self) -> None:
+        skill = self.make_skill()
+        (skill / "SPEC.md").write_text("spec\n", encoding="utf-8")
+        (skill / "references").mkdir()
+        (skill / "references" / "guide.md").write_text("guide\n", encoding="utf-8")
+        (skill / "notes.txt").write_text("loose\n", encoding="utf-8")
+
+        self.layout.stage_harness_skill_resources(skill)
+
+        destination = self.layout.harness_skill_directory
+        self.assertEqual(
+            sorted(
+                path.relative_to(destination).as_posix()
+                for path in destination.rglob("*")
+                if path.is_file()
+            ),
+            ["SKILL.md", "SPEC.md", "references/guide.md"],
+        )
+        self.assertEqual(
+            (destination / "SKILL.md").read_text(encoding="utf-8"),
+            "manifest\n",
+        )
+        self.assertEqual(
+            (destination / "SPEC.md").read_text(encoding="utf-8"),
+            "spec\n",
+        )
+        self.assertEqual(
+            (destination / "references" / "guide.md").read_text(encoding="utf-8"),
+            "guide\n",
+        )
+
+    def test_harness_skill_staging_omits_a_missing_spec(self) -> None:
+        skill = self.make_skill()
+
+        self.layout.stage_harness_skill_resources(skill)
+
+        destination = self.layout.harness_skill_directory
+        self.assertEqual(
+            sorted(
+                path.relative_to(destination).as_posix()
+                for path in destination.rglob("*")
+                if path.is_file()
+            ),
+            ["SKILL.md"],
+        )
+
+    def test_symlinked_manifest_is_rejected(self) -> None:
+        skill = self.make_skill()
+        real = skill / "manifest.md"
+        (skill / "SKILL.md").rename(real)
+        manifest = skill / "SKILL.md"
+        os.symlink(real, manifest)
+        _, stage_workspace = self.workspace_stager(skill)
+
+        for destination, stage in (
+            ("workspace", stage_workspace),
+            (
+                "harness",
+                lambda: self.layout.stage_harness_skill_resources(skill),
+            ),
+        ):
+            with self.subTest(destination=destination):
+                with self.assertRaises(StagingError) as raised:
+                    stage()
+                self.assertEqual(
+                    str(raised.exception),
+                    f"skill manifest must not be a symlink: {manifest}",
+                )
+
+    def test_symlinked_spec_is_rejected(self) -> None:
+        skill = self.make_skill()
+        real = skill / "spec-real.md"
+        real.write_text("spec\n", encoding="utf-8")
+        spec = skill / "SPEC.md"
+        os.symlink(real, spec)
+
+        with self.assertRaises(StagingError) as raised:
+            self.layout.stage_harness_skill_resources(skill)
+
+        self.assertEqual(
+            str(raised.exception),
+            f"skill spec must not be a symlink: {spec}",
+        )
+
+    def test_symlinked_runtime_resource_is_rejected(self) -> None:
+        skill = self.make_skill()
+        real = self.temp / "real-references"
+        real.mkdir()
+        (real / "guide.md").write_text("guide\n", encoding="utf-8")
+        source = skill / "references"
+        os.symlink(real, source)
+        _, stage_workspace = self.workspace_stager(skill)
+
+        for destination, stage in (
+            ("workspace", stage_workspace),
+            (
+                "harness",
+                lambda: self.layout.stage_harness_skill_resources(skill),
+            ),
+        ):
+            with self.subTest(destination=destination):
+                with self.assertRaises(StagingError) as raised:
+                    stage()
+                self.assertEqual(
+                    str(raised.exception),
+                    f"skill runtime resource must not be a symlink: {source}",
+                )
+
+    def test_symlinked_nested_runtime_resource_content_is_rejected(self) -> None:
+        skill = self.make_skill()
+        (skill / "tests").mkdir()
+        secret = skill / "tests" / "secret.md"
+        secret.write_text("secret\n", encoding="utf-8")
+        references = skill / "references"
+        references.mkdir()
+        link = references / "leak.md"
+        os.symlink(secret, link)
+        case, stage_workspace = self.workspace_stager(skill)
+
+        for destination, stage in (
+            ("workspace", stage_workspace),
+            (
+                "harness",
+                lambda: self.layout.stage_harness_skill_resources(skill),
+            ),
+        ):
+            with self.subTest(destination=destination):
+                with self.assertRaises(StagingError) as raised:
+                    stage()
+                self.assertEqual(
+                    str(raised.exception),
+                    f"skill runtime resource must not contain a symlink: {link}",
+                )
+        self.assertFalse(
+            (
+                case.workspace / ".opencode" / "skills" / "my-skill" / "references"
+            ).exists()
+        )
+
+    def test_non_directory_runtime_resource_is_rejected(self) -> None:
+        skill = self.make_skill()
+        source = skill / "references"
+        source.write_text("not a directory\n", encoding="utf-8")
+
+        with self.assertRaises(StagingError) as raised:
+            self.layout.stage_harness_skill_resources(skill)
+
+        self.assertEqual(
+            str(raised.exception),
+            f"skill runtime resource must be a directory: {source}",
+        )
 
 
 class ReservedHarnessNameTest(unittest.TestCase):

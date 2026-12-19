@@ -8,11 +8,10 @@ from pathlib import Path
 
 import opencode_adapter
 
-from output_eval.layout import Artifact, RunLayout
+from output_eval.layout import Artifact, RunLayout, StagingError
 from output_eval.suite import EvalSuite
 from output_eval.target import (
     EvaluationError,
-    copy_skill_resources,
     format_seconds,
     run_agent,
 )
@@ -97,9 +96,11 @@ def run_feedback(
 
 
 def prepare_feedback(suite: EvalSuite, layout: RunLayout) -> str:
-    """Copy the skill harness and write the feedback agent config."""
-    destination = layout.harness_skill_directory
-    copy_skill_resources(suite.skill_dir, destination, include_spec=True)
+    """Stage the skill harness and write the feedback agent config."""
+    try:
+        layout.stage_harness_skill_resources(suite.skill_dir)
+    except StagingError as error:
+        raise EvaluationError(str(error)) from error
     agent_name = f"{FEEDBACK_AGENT_PREFIX}-{uuid.uuid4().hex}"
     try:
         opencode_adapter.write_agent_config(

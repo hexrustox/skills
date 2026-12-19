@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
 import re
-import stat
 import subprocess
 import tempfile
 import time
@@ -446,105 +444,6 @@ class EvaluateLayoutTest(EvaluateTestCase):
             self.loaded_response()["stdout"],
         )
         self.assertEqual((directory / "stderr.txt").read_text(encoding="utf-8"), "")
-
-    def test_only_mapped_fixtures_and_runtime_skill_resources_reach_the_workspace(
-        self,
-    ) -> None:
-        case = self.write_case(
-            files={
-                "input/invoice.txt": "input/invoice.txt",
-                "notes.md": "docs/notes.md",
-            }
-        )
-        invoice = self.write_fixture(case, "input/invoice.txt", "Total: 42\n")
-        notes = self.write_fixture(case, "notes.md", "Notes\n")
-        self.write_fixture(case, "unused.txt", "unused\n")
-        invoice.chmod(0o640)
-        notes.chmod(0o600)
-
-        skill = self.skill
-        (skill / "SPEC.md").write_text("contract\n", encoding="utf-8")
-        (skill / "tests" / "secret.md").write_text("case data\n", encoding="utf-8")
-        (skill / "description-trigger.json").write_text("{}", encoding="utf-8")
-        (skill / "notes.txt").write_text("loose\n", encoding="utf-8")
-        (skill / ".hidden").write_text("hidden\n", encoding="utf-8")
-        for name in ("references", "scripts", "assets", "agents"):
-            (skill / name).mkdir()
-        (skill / "references" / "guide.md").write_text("guide\n", encoding="utf-8")
-        script = skill / "scripts" / "run.sh"
-        script.write_text("#!/bin/sh\n", encoding="utf-8")
-        script.chmod(0o755)
-        (skill / "assets" / "logo.txt").write_text("logo\n", encoding="utf-8")
-        (skill / "agents" / "helper.md").write_text("helper\n", encoding="utf-8")
-        self.write_fake_responses(default=self.loaded_response())
-
-        result = self.evaluate()
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(
-            self.workspace_files(),
-            [
-                ".opencode/opencode.json",
-                ".opencode/skills/my-skill/SKILL.md",
-                ".opencode/skills/my-skill/agents/helper.md",
-                ".opencode/skills/my-skill/assets/logo.txt",
-                ".opencode/skills/my-skill/references/guide.md",
-                ".opencode/skills/my-skill/scripts/run.sh",
-                "docs/notes.md",
-                "input/invoice.txt",
-            ],
-        )
-        workspace = self.workspace()
-        self.assertEqual(
-            stat.S_IMODE((workspace / "input" / "invoice.txt").stat().st_mode),
-            0o640,
-        )
-        self.assertEqual(
-            stat.S_IMODE((workspace / "docs" / "notes.md").stat().st_mode),
-            0o600,
-        )
-        self.assertEqual(
-            stat.S_IMODE(
-                (workspace / ".opencode" / "skills" / "my-skill" / "scripts" / "run.sh")
-                .stat()
-                .st_mode
-            ),
-            0o755,
-        )
-
-    def test_symlinked_runtime_resource_is_rejected(self) -> None:
-        self.write_case()
-        (self.skill / "tests" / "secret.md").write_text("secret\n", encoding="utf-8")
-        (self.skill / "references").mkdir()
-        os.symlink(
-            self.skill / "tests" / "secret.md",
-            self.skill / "references" / "leak.md",
-        )
-
-        result = self.evaluate()
-
-        self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn("ERROR summarize-invoice", result.stdout)
-        self.assertIn("symlink", result.stdout)
-        self.assertFalse(self.marker.exists(), "rejected skill launched OpenCode")
-        workspace = self.workspace()
-        self.assertFalse(
-            (workspace / ".opencode" / "skills" / "my-skill" / "references").exists()
-        )
-
-    def test_symlinked_skill_manifest_is_rejected(self) -> None:
-        self.write_case()
-        manifest = self.skill / "SKILL.md"
-        real = self.skill / "manifest.md"
-        manifest.rename(real)
-        os.symlink(real, manifest)
-
-        result = self.evaluate()
-
-        self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn("ERROR summarize-invoice", result.stdout)
-        self.assertIn("symlink", result.stdout)
-        self.assertFalse(self.marker.exists(), "rejected skill launched OpenCode")
 
     def test_each_case_gets_a_fresh_workspace_and_target_agent(self) -> None:
         first = self.write_case(files={"input.txt": "input.txt"})
@@ -1623,18 +1522,10 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
         self.assertEqual(len(self.calls_for("feedback")), 0)
 
-    def test_feedback_reads_a_harness_copy_of_the_skill_and_its_runtime(
+    def test_feedback_sees_a_harness_copy_and_prompt_names_case_artifacts(
         self,
     ) -> None:
         self.write_case()
-        for name in ("references", "scripts", "assets", "agents"):
-            (self.skill / name).mkdir()
-        (self.skill / "references" / "guide.md").write_text("guide\n", encoding="utf-8")
-        (self.skill / "scripts" / "run.sh").write_text("#!/bin/sh\n", encoding="utf-8")
-        (self.skill / "assets" / "logo.txt").write_text("logo\n", encoding="utf-8")
-        (self.skill / "agents" / "helper.md").write_text("helper\n", encoding="utf-8")
-        (self.skill / "notes.txt").write_text("loose\n", encoding="utf-8")
-        (self.skill / "tests" / "secret.md").write_text("case data\n", encoding="utf-8")
         self.write_fake_responses(default=self.loaded_response())
 
         result = self.evaluate()
@@ -1642,30 +1533,8 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         run_root = self.run_directories()[0]
         harness = run_root / ".harness" / "skill" / "my-skill"
-        harness_files = sorted(
-            path.relative_to(harness).as_posix()
-            for path in harness.rglob("*")
-            if path.is_file()
-        )
-        self.assertEqual(
-            harness_files,
-            [
-                "SKILL.md",
-                "SPEC.md",
-                "agents/helper.md",
-                "assets/logo.txt",
-                "references/guide.md",
-                "scripts/run.sh",
-            ],
-        )
-        self.assertEqual(
-            (harness / "SKILL.md").read_text(encoding="utf-8"),
-            (self.skill / "SKILL.md").read_text(encoding="utf-8"),
-        )
-        self.assertEqual(
-            (harness / "SPEC.md").read_text(encoding="utf-8"),
-            (self.skill / "SPEC.md").read_text(encoding="utf-8"),
-        )
+        self.assertTrue((harness / "SKILL.md").is_file())
+        self.assertTrue((harness / "SPEC.md").is_file())
 
         prompt = self.feedback_stdin()
         self.assertIn("my-skill", prompt)

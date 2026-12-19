@@ -8,10 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from output_eval.layout import is_reserved_harness_path
+from output_eval.layout import SKILL_FILE, SPEC_FILE, is_reserved_harness_path
 
-SKILL_FILE = "SKILL.md"
-SPEC_FILE = "SPEC.md"
 TESTS_DIR = "tests"
 EVAL_FILE = "eval.json"
 ASSERTION_FILE = "assertion.json"

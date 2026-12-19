@@ -2,14 +2,12 @@
 
 The shared OpenCode adapter owns process launch, version probing, timeout
 cleanup, agent configuration, and permission-profile composition; the layout
-module owns run locations, and this module owns role permission intent and
-artifact inputs.
+module owns run locations and workspace staging, and this module owns role
+permission intent and artifact inputs.
 """
 
 from __future__ import annotations
 
-import os
-import shutil
 import uuid
 from pathlib import Path
 
@@ -20,19 +18,16 @@ from output_eval.layout import (
     RESERVED_DIRECTORY,
     Artifact,
     CaseLayout,
+    StagingError,
 )
 from output_eval.suite import (
     ASSERTION_FILE,
     FIXTURE_DIR,
-    SKILL_FILE,
-    SPEC_FILE,
     EvalCase,
     EvalSuite,
 )
 
 TARGET_AGENT_PREFIX = "output-eval-target"
-SKILLS_RELATIVE_PATH = Path(".opencode") / "skills"
-RUNTIME_DIRECTORIES = ("references", "scripts", "assets", "agents")
 PROTECTED_EDIT_PATHS = (
     RESERVED_DIRECTORY,
     *sorted(RESERVED_DESTINATIONS),
@@ -45,12 +40,11 @@ class EvaluationError(Exception):
 
 def prepare_case(suite: EvalSuite, case: EvalCase, layout: CaseLayout) -> str:
     """Create one case's artifacts and target workspace; return its agent name."""
-    directory = layout.directory
     try:
-        directory.mkdir()
+        layout.create()
     except OSError as error:
         raise EvaluationError(
-            f"could not create case directory {directory}: {error}"
+            f"could not create case directory {layout.directory}: {error}"
         ) from error
 
     layout.write(
@@ -58,15 +52,13 @@ def prepare_case(suite: EvalSuite, case: EvalCase, layout: CaseLayout) -> str:
         (case.path / ASSERTION_FILE).read_text(encoding="utf-8"),
     )
     layout.write(Artifact.PROMPT, case.prompt)
-
-    workspace = layout.workspace
-    workspace.mkdir()
-    _copy_fixtures(case, workspace)
-    copy_skill_resources(
-        suite.skill_dir, workspace / SKILLS_RELATIVE_PATH / suite.skill_id
-    )
+    layout.stage_fixtures(case.path / FIXTURE_DIR, case.fixtures)
+    try:
+        layout.stage_skill_resources(suite.skill_dir)
+    except StagingError as error:
+        raise EvaluationError(str(error)) from error
     agent_name = _agent_name()
-    _write_target_config(workspace, agent_name, suite.skill_id)
+    _write_target_config(layout.workspace, agent_name, suite.skill_id)
     return agent_name
 
 
@@ -112,58 +104,6 @@ def combined_prompt(skill_id: str, prompt: str) -> str:
 def format_seconds(value: float) -> str:
     """Render a duration without a trailing zero for whole seconds."""
     return f"{float(value):g}s"
-
-
-def _copy_fixtures(case: EvalCase, workspace: Path) -> None:
-    for fixture in case.fixtures:
-        source = case.path / FIXTURE_DIR / fixture.source
-        destination = workspace / fixture.destination
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, destination)
-
-
-def copy_skill_resources(
-    skill_dir: Path,
-    destination: Path,
-    *,
-    include_spec: bool = False,
-) -> None:
-    """Copy a skill's runtime resources, optionally including its SPEC."""
-    destination.mkdir(parents=True)
-    manifest = skill_dir / SKILL_FILE
-    if manifest.is_symlink():
-        raise EvaluationError(f"skill manifest must not be a symlink: {manifest}")
-    shutil.copy2(manifest, destination / SKILL_FILE)
-    if include_spec:
-        spec = skill_dir / SPEC_FILE
-        if spec.is_symlink():
-            raise EvaluationError(f"skill spec must not be a symlink: {spec}")
-        if spec.is_file():
-            shutil.copy2(spec, destination / SPEC_FILE)
-    for name in RUNTIME_DIRECTORIES:
-        source = skill_dir / name
-        if source.is_symlink():
-            raise EvaluationError(
-                f"skill runtime resource must not be a symlink: {source}"
-            )
-        if not source.exists():
-            continue
-        if not source.is_dir():
-            raise EvaluationError(
-                f"skill runtime resource must be a directory: {source}"
-            )
-        _require_no_symlinks(source)
-        shutil.copytree(source, destination / name)
-
-
-def _require_no_symlinks(directory: Path) -> None:
-    for root, directories, files in os.walk(directory, followlinks=False):
-        for name in (*directories, *files):
-            path = Path(root) / name
-            if path.is_symlink():
-                raise EvaluationError(
-                    f"skill runtime resource must not contain a symlink: {path}"
-                )
 
 
 def _write_target_config(workspace: Path, agent_name: str, skill_id: str) -> None:
