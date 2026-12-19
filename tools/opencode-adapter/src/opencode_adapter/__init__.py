@@ -13,16 +13,22 @@ from enum import IntEnum, StrEnum
 from pathlib import Path
 from typing import Any
 
+from ._role import Role, RoleRun, prepare_role, run_role
+
 __all__ = [
     "OpenCodeError",
     "OtherSkillCall",
     "PermissionProfile",
     "ProcessRun",
+    "Role",
+    "RoleRun",
     "Termination",
     "TranscriptFacts",
+    "prepare_role",
     "read_transcript",
     "read_version",
     "run",
+    "run_role",
     "write_agent_config",
 ]
 
