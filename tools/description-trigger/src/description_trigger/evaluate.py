@@ -187,11 +187,9 @@ def _evaluate_run(
         directory = run_root / _probe_directory_name(case.identifier, repeat)
         probe = create_probe(skill_dir, skill_id, directory)
         run = run_probe(probe, case.prompt, model, timeout, standalone=standalone)
-        outcome = interpret_transcript(
-            opencode_adapter.interpret_run(run, skill_id),
-            skill_id,
-        )
-        if run.timed_out:
+        run_outcome = opencode_adapter.interpret_run(run, skill_id)
+        outcome = interpret_transcript(run_outcome, skill_id)
+        if run_outcome.timed_out:
             outcome = replace(
                 outcome,
                 diagnostics=outcome.diagnostics + (run.timeout_message("probe"),),
