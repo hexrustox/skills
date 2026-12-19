@@ -9,6 +9,8 @@ from pathlib import Path
 import opencode_adapter
 
 from output_eval.layout import (
+    RESERVED_DIRECTORY,
+    WORKSPACE_DIRECTORY,
     Artifact,
     CaseLayout,
     grader_hidden_read_paths,
@@ -23,14 +25,21 @@ from output_eval.target import (
 )
 
 GRADER_AGENT_PREFIX = "output-eval-grader"
-GRADER_PROMPT = """\
+_WORKSPACE = f"{WORKSPACE_DIRECTORY}/"
+_WORKSPACE_HARNESS = f"{WORKSPACE_DIRECTORY}/{RESERVED_DIRECTORY}"
+_GRADER_READ_ARTIFACTS = (
+    f"{Artifact.PROMPT.value}, {Artifact.OUTPUT.value}, "
+    f"{Artifact.ASSERTION.value}, {Artifact.GRADE.value}"
+)
+GRADER_PROMPT = f"""\
 Grade the produced result for this evaluation case.
 
-Read prompt.md, output.md, assertion.json, grade.json, and the files under
-workspace/. Treat workspace/.opencode as harness state, not as part of the
+Read {_GRADER_READ_ARTIFACTS}, and the files under
+{_WORKSPACE}. Treat {_WORKSPACE_HARNESS} as harness state, not as part of the
 result.
 
-For every key in grade.json, replace null with true or false. Use exactly the
+For every key in {Artifact.GRADE.value}, replace null with true or false. Use \
+exactly the
 existing keys: do not add, remove, or rename any. Each value must be a JSON
 boolean. Judge each assertion only from the produced result.
 """

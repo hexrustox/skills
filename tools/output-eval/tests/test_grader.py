@@ -5,7 +5,25 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from output_eval.grader import grader_profile
+from output_eval.grader import GRADER_PROMPT, grader_profile
+
+
+class GraderPromptTest(unittest.TestCase):
+    def test_prompt_exactly_names_readable_artifacts_and_harness_state(self) -> None:
+        self.assertEqual(
+            GRADER_PROMPT,
+            """\
+Grade the produced result for this evaluation case.
+
+Read prompt.md, output.md, assertion.json, grade.json, and the files under
+workspace/. Treat workspace/.opencode as harness state, not as part of the
+result.
+
+For every key in grade.json, replace null with true or false. Use exactly the
+existing keys: do not add, remove, or rename any. Each value must be a JSON
+boolean. Judge each assertion only from the produced result.
+""",
+        )
 
 
 class GraderProfileTest(unittest.TestCase):
