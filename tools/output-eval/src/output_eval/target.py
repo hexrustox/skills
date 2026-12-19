@@ -196,17 +196,14 @@ def _write_target_config(workspace: Path, agent_name: str, skill_id: str) -> Non
 def _target_permissions(
     workspace: Path, skill_id: str
 ) -> opencode_adapter.PermissionProfile:
-    absolute = str(workspace)
     # Internal read/edit resources are location-relative, so "*" covers the
     # workspace; the deny-all baseline blocks paths outside it.
     profile = opencode_adapter.PermissionProfile()
-    profile.allow("read", "*")
-    profile.allow("read", f"{absolute}/*")
+    profile.allow_path("read", workspace, "*")
     profile.allow_path("read", workspace, ".opencode/skills/*")
     profile.allow("glob", "*")
     profile.allow("grep", "*")
-    profile.allow("edit", "*")
-    profile.allow("edit", f"{absolute}/*")
+    profile.allow_path("edit", workspace, "*")
     for path in PROTECTED_EDIT_PATHS:
         profile.deny_path("edit", workspace, path)
     profile.allow("skill", skill_id)
