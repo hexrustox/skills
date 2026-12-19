@@ -17,7 +17,7 @@ from opencode_adapter import OpenCodeError, Termination, read_version, run
 from support import install_fake_opencode
 
 
-class OpenCodeProcessTestCase(unittest.TestCase):
+class OpenCodeAdapterTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.temp, ignore_errors=True)
@@ -35,7 +35,7 @@ class OpenCodeProcessTestCase(unittest.TestCase):
         return json.loads((self.temp / "capture.json").read_text(encoding="utf-8"))
 
 
-class RunTest(OpenCodeProcessTestCase):
+class RunTest(OpenCodeAdapterTestCase):
     def test_run_passes_fixed_flags_and_captures_streams_and_status(self) -> None:
         self.use_environment(
             FAKE_OPENCODE_STDOUT="hello\n",
@@ -175,7 +175,7 @@ class RunTest(OpenCodeProcessTestCase):
         self.assertIn(str(self.work), str(caught.exception))
 
 
-class ReadVersionTest(OpenCodeProcessTestCase):
+class ReadVersionTest(OpenCodeAdapterTestCase):
     def test_read_version_prefers_trimmed_stdout(self) -> None:
         self.use_environment(
             FAKE_OPENCODE_VERSION_STDOUT="  fake-opencode 1.2.3\n",
