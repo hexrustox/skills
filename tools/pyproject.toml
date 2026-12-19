@@ -13,4 +13,4 @@ dev = [
 package = false
 
 [tool.uv.workspace]
-members = ["description-trigger", "output-eval"]
+members = ["description-trigger", "opencode-process", "output-eval"]

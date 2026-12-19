@@ -5,6 +5,7 @@ requires-python = ">=3.11"
 [manifest]
 members = [
     "description-trigger",
+    "opencode-process",
     "output-eval",
     "skills-tools",
 ]
@@ -13,6 +14,11 @@ members = [
 name = "description-trigger"
 version = "0.1.0"
 source = { editable = "description-trigger" }
+
+[[package]]
+name = "opencode-process"
+version = "0.1.0"
+source = { editable = "opencode-process" }
 
 [[package]]
 name = "output-eval"
