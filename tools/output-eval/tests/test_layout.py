@@ -15,6 +15,7 @@ from output_eval.layout import (
     RESERVED_DESTINATIONS,
     RESERVED_DIRECTORY,
     Artifact,
+    CaseLayout,
     RunLayout,
     StagingError,
     is_reserved_harness_path,
@@ -186,9 +187,13 @@ class WorkspaceStagingTest(LayoutTestCase):
         self.run_root.mkdir()
         case = self.layout.case("summarize-invoice")
 
-        case.create()
+        case.create_case_directory()
 
         self.assertTrue(case.directory.is_dir())
+        self.assertFalse(case.workspace.exists())
+
+        case.create_workspace()
+
         self.assertTrue(case.workspace.is_dir())
         self.assertEqual(list(case.directory.iterdir()), [case.workspace])
 
@@ -206,7 +211,8 @@ class WorkspaceStagingTest(LayoutTestCase):
         (fixtures / "unused.txt").write_text("unused\n", encoding="utf-8")
         self.run_root.mkdir()
         case = self.layout.case("summarize-invoice")
-        case.create()
+        case.create_case_directory()
+        case.create_workspace()
 
         case.stage_fixtures(
             fixtures,
@@ -253,8 +259,26 @@ class SkillStagingTest(LayoutTestCase):
     def workspace_stager(self, skill: Path):
         self.run_root.mkdir()
         case = self.layout.case("summarize-invoice")
-        case.create()
+        case.create_case_directory()
+        case.create_workspace()
         return case, lambda: case.stage_skill_resources(skill)
+
+    def assert_rejected_by_both_destinations(
+        self, skill: Path, message: str
+    ) -> CaseLayout:
+        case, stage_workspace = self.workspace_stager(skill)
+        for destination, stage in (
+            ("workspace", stage_workspace),
+            (
+                "harness",
+                lambda: self.layout.stage_harness_skill_resources(skill),
+            ),
+        ):
+            with self.subTest(destination=destination):
+                with self.assertRaises(StagingError) as raised:
+                    stage()
+                self.assertEqual(str(raised.exception), message)
+        return case
 
     def test_workspace_skill_staging_copies_manifest_and_runtime_resources_without_spec(
         self,
@@ -274,7 +298,8 @@ class SkillStagingTest(LayoutTestCase):
         (skill / "agents" / "helper.md").write_text("helper\n", encoding="utf-8")
         self.run_root.mkdir()
         case = self.layout.case("summarize-invoice")
-        case.create()
+        case.create_case_directory()
+        case.create_workspace()
 
         case.stage_skill_resources(skill)
 
@@ -358,22 +383,11 @@ class SkillStagingTest(LayoutTestCase):
         (skill / "SKILL.md").rename(real)
         manifest = skill / "SKILL.md"
         os.symlink(real, manifest)
-        _, stage_workspace = self.workspace_stager(skill)
 
-        for destination, stage in (
-            ("workspace", stage_workspace),
-            (
-                "harness",
-                lambda: self.layout.stage_harness_skill_resources(skill),
-            ),
-        ):
-            with self.subTest(destination=destination):
-                with self.assertRaises(StagingError) as raised:
-                    stage()
-                self.assertEqual(
-                    str(raised.exception),
-                    f"skill manifest must not be a symlink: {manifest}",
-                )
+        self.assert_rejected_by_both_destinations(
+            skill,
+            f"skill manifest must not be a symlink: {manifest}",
+        )
 
     def test_symlinked_spec_is_rejected(self) -> None:
         skill = self.make_skill()
@@ -397,22 +411,11 @@ class SkillStagingTest(LayoutTestCase):
         (real / "guide.md").write_text("guide\n", encoding="utf-8")
         source = skill / "references"
         os.symlink(real, source)
-        _, stage_workspace = self.workspace_stager(skill)
 
-        for destination, stage in (
-            ("workspace", stage_workspace),
-            (
-                "harness",
-                lambda: self.layout.stage_harness_skill_resources(skill),
-            ),
-        ):
-            with self.subTest(destination=destination):
-                with self.assertRaises(StagingError) as raised:
-                    stage()
-                self.assertEqual(
-                    str(raised.exception),
-                    f"skill runtime resource must not be a symlink: {source}",
-                )
+        self.assert_rejected_by_both_destinations(
+            skill,
+            f"skill runtime resource must not be a symlink: {source}",
+        )
 
     def test_symlinked_nested_runtime_resource_content_is_rejected(self) -> None:
         skill = self.make_skill()
@@ -423,22 +426,11 @@ class SkillStagingTest(LayoutTestCase):
         references.mkdir()
         link = references / "leak.md"
         os.symlink(secret, link)
-        case, stage_workspace = self.workspace_stager(skill)
 
-        for destination, stage in (
-            ("workspace", stage_workspace),
-            (
-                "harness",
-                lambda: self.layout.stage_harness_skill_resources(skill),
-            ),
-        ):
-            with self.subTest(destination=destination):
-                with self.assertRaises(StagingError) as raised:
-                    stage()
-                self.assertEqual(
-                    str(raised.exception),
-                    f"skill runtime resource must not contain a symlink: {link}",
-                )
+        case = self.assert_rejected_by_both_destinations(
+            skill,
+            f"skill runtime resource must not contain a symlink: {link}",
+        )
         self.assertFalse(
             (
                 case.workspace / ".opencode" / "skills" / "my-skill" / "references"

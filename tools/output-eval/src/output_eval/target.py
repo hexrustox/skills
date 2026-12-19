@@ -41,7 +41,7 @@ class EvaluationError(Exception):
 def prepare_case(suite: EvalSuite, case: EvalCase, layout: CaseLayout) -> str:
     """Create one case's artifacts and target workspace; return its agent name."""
     try:
-        layout.create()
+        layout.create_case_directory()
     except OSError as error:
         raise EvaluationError(
             f"could not create case directory {layout.directory}: {error}"
@@ -52,6 +52,7 @@ def prepare_case(suite: EvalSuite, case: EvalCase, layout: CaseLayout) -> str:
         (case.path / ASSERTION_FILE).read_text(encoding="utf-8"),
     )
     layout.write(Artifact.PROMPT, case.prompt)
+    layout.create_workspace()
     layout.stage_fixtures(case.path / FIXTURE_DIR, case.fixtures)
     try:
         layout.stage_skill_resources(suite.skill_dir)

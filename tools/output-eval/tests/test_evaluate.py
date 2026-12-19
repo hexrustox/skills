@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -444,6 +445,23 @@ class EvaluateLayoutTest(EvaluateTestCase):
             self.loaded_response()["stdout"],
         )
         self.assertEqual((directory / "stderr.txt").read_text(encoding="utf-8"), "")
+
+    def test_staging_failure_is_reported_as_a_case_error(self) -> None:
+        self.write_case()
+        manifest = self.skill / "SKILL.md"
+        real = self.skill / "manifest.md"
+        manifest.rename(real)
+        os.symlink(real, manifest)
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertIn(
+            f"Error: skill manifest must not be a symlink: {manifest}",
+            result.stdout,
+        )
+        self.assertFalse(self.marker.exists(), "rejected skill launched OpenCode")
 
     def test_each_case_gets_a_fresh_workspace_and_target_agent(self) -> None:
         first = self.write_case(files={"input.txt": "input.txt"})
@@ -1526,6 +1544,9 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         self,
     ) -> None:
         self.write_case()
+        (self.skill / "references").mkdir()
+        guide = self.skill / "references" / "guide.md"
+        guide.write_text("guide\n", encoding="utf-8")
         self.write_fake_responses(default=self.loaded_response())
 
         result = self.evaluate()
@@ -1535,6 +1556,10 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         harness = run_root / ".harness" / "skill" / "my-skill"
         self.assertTrue((harness / "SKILL.md").is_file())
         self.assertTrue((harness / "SPEC.md").is_file())
+        self.assertEqual(
+            (harness / "references" / "guide.md").read_text(encoding="utf-8"),
+            "guide\n",
+        )
 
         prompt = self.feedback_stdin()
         self.assertIn("my-skill", prompt)

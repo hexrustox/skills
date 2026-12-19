@@ -63,9 +63,12 @@ class CaseLayout:
     directory: Path
     workspace: Path
 
-    def create(self) -> None:
-        """Create the case directory and its empty workspace."""
+    def create_case_directory(self) -> None:
+        """Create the case directory."""
         self.directory.mkdir()
+
+    def create_workspace(self) -> None:
+        """Create the case's empty workspace directory."""
         self.workspace.mkdir()
 
     def stage_fixtures(self, fixtures_dir: Path, fixtures: Iterable[Fixture]) -> None:
