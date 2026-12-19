@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -31,13 +33,68 @@ class OpenCodeError(Exception):
     """Raised when OpenCode cannot be launched or probed."""
 
 
-class PermissionProfile:
-    """Ordered OpenCode permission rules beginning with a deny-all baseline."""
+_PATH_ACTIONS = frozenset({"read", "edit"})
+_ACTION_WIDE_ACTIONS = frozenset({"glob", "grep"})
 
-    def __init__(self) -> None:
-        self._rules: list[dict[str, str]] = [
-            {"action": "*", "resource": "*", "effect": "deny"}
-        ]
+
+@dataclass(frozen=True)
+class _PathDeclaration:
+    action: str
+    path: str
+    effect: str
+    kind: int
+
+
+def _require_path_action(action: str) -> None:
+    if action not in _PATH_ACTIONS:
+        raise ValueError(
+            f"unsupported path action {action!r}; expected one of: edit, read"
+        )
+
+
+def _wildcard_match(pattern: str, value: str) -> bool:
+    parts: list[str] = []
+    for character in pattern:
+        if character == "*":
+            parts.append(".*")
+        elif character == "?":
+            parts.append(".")
+        else:
+            parts.append(re.escape(character))
+    return re.fullmatch("".join(parts), value) is not None
+
+
+def _relative_inside(path: str, base: str) -> str | None:
+    if path == base:
+        return None
+    try:
+        relative = os.path.relpath(path, base)
+    except ValueError:
+        return None
+    if (
+        relative == ".."
+        or relative.startswith(f"..{os.sep}")
+        or os.path.isabs(relative)
+    ):
+        return None
+    return relative.replace(os.sep, "/")
+
+
+class PermissionProfile:
+    """Declarative permission intent composed into OpenCode permission rules.
+
+    A profile begins with a deny-all baseline. Declarative callers declare
+    read and edit directory scopes, exclusions, specifically allowed files,
+    action-wide glob and grep access, and at most one allowed skill. The legacy
+    raw-rule methods remain available while roles migrate to declarations.
+    """
+
+    def __init__(self, base: str | os.PathLike[str] | None = None) -> None:
+        self._base = None if base is None else os.path.abspath(os.fspath(base))
+        self._raw_rules: list[dict[str, str]] = []
+        self._path_declarations: list[_PathDeclaration] = []
+        self._action_grants: list[str] = []
+        self._skill: str | None = None
 
     def allow(self, action: str, resource: str) -> None:
         """Append an allow rule for an action and resource."""
@@ -65,12 +122,80 @@ class PermissionProfile:
         """Append relative-location then absolute-base deny rules for a path."""
         self._append_path(action, base, path, "deny")
 
+    def allow_directory(
+        self,
+        action: str,
+        path: str | os.PathLike[str],
+        *,
+        exclude: Iterable[str | os.PathLike[str]] = (),
+    ) -> None:
+        """Grant action to contained descendants of a directory scope."""
+        _require_path_action(action)
+        normalized = self._normalize_path(path)
+        self._path_declarations.append(_PathDeclaration(action, normalized, "allow", 0))
+        for excluded in exclude:
+            self.exclude(action, excluded)
+
+    def exclude(
+        self,
+        action: str,
+        path: str | os.PathLike[str],
+    ) -> None:
+        """Deny action on a path and its descendants."""
+        _require_path_action(action)
+        normalized = self._normalize_path(path)
+        self._path_declarations.append(_PathDeclaration(action, normalized, "deny", 1))
+
+    def allow_file(
+        self,
+        action: str,
+        path: str | os.PathLike[str],
+    ) -> None:
+        """Grant action to exactly one file."""
+        _require_path_action(action)
+        normalized = self._normalize_path(path)
+        self._path_declarations.append(_PathDeclaration(action, normalized, "allow", 2))
+
+    def allow_action(self, action: str) -> None:
+        """Grant action-wide glob or grep access."""
+        self._require_base()
+        if action not in _ACTION_WIDE_ACTIONS:
+            raise ValueError(
+                f"unsupported action-wide permission {action!r}; "
+                "expected one of: glob, grep"
+            )
+        if action not in self._action_grants:
+            self._action_grants.append(action)
+
+    def allow_skill(self, skill: str) -> None:
+        """Allow one skill identifier for this profile."""
+        self._require_base()
+        if not isinstance(skill, str) or not skill:
+            raise ValueError("skill identifier must be a non-empty string")
+        if self._skill is not None:
+            raise ValueError("a permission profile allows at most one skill")
+        self._skill = skill
+
+    def allows(self, action: str, path: str | os.PathLike[str]) -> bool:
+        """Return effective access for an action on a path from the base."""
+        base = self._require_base()
+        target = os.fspath(path)
+        if action == "skill":
+            return self._evaluate(action, target, None)
+        absolute = os.path.normpath(
+            target if os.path.isabs(target) else os.path.join(base, target)
+        )
+        relative = _relative_inside(absolute, base)
+        return self._evaluate(action, absolute, relative)
+
     def rules(self) -> tuple[dict[str, str], ...]:
         """Return an immutable snapshot of the ordered permission rules."""
-        return tuple(dict(rule) for rule in self._rules)
+        return tuple(dict(rule) for rule in self._render_rules())
 
     def _append(self, action: str, resource: str, effect: str) -> None:
-        self._rules.append({"action": action, "resource": resource, "effect": effect})
+        self._raw_rules.append(
+            {"action": action, "resource": resource, "effect": effect}
+        )
 
     def _append_path(
         self,
@@ -82,6 +207,100 @@ class PermissionProfile:
         relative = os.fspath(path)
         self._append(action, relative, effect)
         self._append(action, os.path.join(os.fspath(base), relative), effect)
+
+    def _require_base(self) -> str:
+        if self._base is None:
+            raise ValueError("permission profile requires a base directory")
+        return self._base
+
+    def _normalize_path(self, path: str | os.PathLike[str]) -> str:
+        base = self._require_base()
+        raw = os.fspath(path)
+        if "*" in raw or "?" in raw:
+            raise ValueError(
+                f"permission path {raw!r} must be a filesystem path, not a pattern"
+            )
+        absolute = os.path.normpath(
+            raw if os.path.isabs(raw) else os.path.join(base, raw)
+        )
+        relative = _relative_inside(absolute, base)
+        if relative is None:
+            if absolute == base:
+                return "."
+            raise ValueError(f"permission path {raw!r} is outside base directory")
+        return relative
+
+    def _render_rules(self) -> list[dict[str, str]]:
+        rules = [{"action": "*", "resource": "*", "effect": "deny"}]
+        for action in self._action_grants:
+            rules.append({"action": action, "resource": "*", "effect": "allow"})
+        for declaration in sorted(
+            self._path_declarations, key=self._declaration_sort_key
+        ):
+            rules.extend(self._render_declaration(declaration))
+        rules.extend(dict(rule) for rule in self._raw_rules)
+        if self._skill is not None:
+            rules.append(
+                {"action": "skill", "resource": self._skill, "effect": "allow"}
+            )
+        return rules
+
+    @staticmethod
+    def _declaration_sort_key(declaration: _PathDeclaration) -> tuple[int, int, str]:
+        depth = 0 if declaration.path == "." else len(declaration.path.split("/"))
+        return (depth, declaration.kind, declaration.path)
+
+    def _render_declaration(
+        self, declaration: _PathDeclaration
+    ) -> list[dict[str, str]]:
+        base = self._require_base()
+        relative = declaration.path
+        if declaration.kind == 2:
+            patterns = [relative]
+        elif declaration.kind == 0:
+            patterns = ["*" if relative == "." else f"{relative}/*"]
+        else:
+            exact = "*" if relative == "." else relative
+            descendant = "*" if relative == "." else f"{relative}/*"
+            patterns = list(dict.fromkeys((exact, descendant)))
+        rules: list[dict[str, str]] = []
+        for pattern in patterns:
+            absolute = os.path.join(base, pattern)
+            rules.append(
+                {
+                    "action": declaration.action,
+                    "resource": pattern,
+                    "effect": declaration.effect,
+                }
+            )
+            rules.append(
+                {
+                    "action": declaration.action,
+                    "resource": absolute,
+                    "effect": declaration.effect,
+                }
+            )
+        return rules
+
+    def _evaluate(
+        self,
+        action: str,
+        target: str,
+        relative: str | None,
+    ) -> bool:
+        effect = "deny"
+        for rule in self._render_rules():
+            rule_action = rule["action"]
+            if rule_action != "*" and rule_action != action:
+                continue
+            resource = rule["resource"]
+            if action == "skill" or resource.startswith("/"):
+                matched = _wildcard_match(resource, target)
+            else:
+                matched = relative is not None and _wildcard_match(resource, relative)
+            if matched:
+                effect = rule["effect"]
+        return effect == "allow"
 
 
 class Termination(StrEnum):

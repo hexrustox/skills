@@ -67,6 +67,44 @@ class WriteAgentConfigTest(unittest.TestCase):
         )
         self.assertIsNone(result)
 
+    def test_renders_a_declarative_permission_profile(self) -> None:
+        profile = PermissionProfile(self.run_root)
+        profile.allow_directory("read", ".", exclude=("secret.txt",))
+        profile.allow_file("edit", "output.md")
+        profile.allow_action("glob")
+        profile.allow_skill("my-skill")
+
+        write_agent_config(
+            self.run_root,
+            "test-agent",
+            "Declarative test agent.",
+            profile,
+        )
+
+        document = json.loads(self.config_path().read_text(encoding="utf-8"))
+        definition = document["agents"]["test-agent"]
+        self.assertEqual(definition["permissions"][0]["effect"], "deny")
+        self.assertEqual(
+            definition["permissions"][0]["resource"],
+            "*",
+        )
+        self.assertIn(
+            {"action": "read", "resource": "secret.txt", "effect": "deny"},
+            definition["permissions"],
+        )
+        self.assertIn(
+            {"action": "edit", "resource": "output.md", "effect": "allow"},
+            definition["permissions"],
+        )
+        self.assertIn(
+            {"action": "glob", "resource": "*", "effect": "allow"},
+            definition["permissions"],
+        )
+        self.assertEqual(
+            definition["permissions"][-1],
+            {"action": "skill", "resource": "my-skill", "effect": "allow"},
+        )
+
     def test_creates_missing_parent_directories(self) -> None:
         directory = self.temp / "missing" / "run"
 
