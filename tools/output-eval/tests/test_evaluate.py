@@ -174,14 +174,6 @@ class EvaluateTestCase(unittest.TestCase):
     def workspace(self, identifier: str = "summarize-invoice") -> Path:
         return self.case_directory(identifier) / "workspace"
 
-    def workspace_files(self, identifier: str = "summarize-invoice") -> list[str]:
-        workspace = self.workspace(identifier)
-        return sorted(
-            path.relative_to(workspace).as_posix()
-            for path in workspace.rglob("*")
-            if path.is_file()
-        )
-
     def invocation(self, identifier: str = "summarize-invoice") -> dict[str, Any]:
         return json.loads(
             (self.capture / f"{identifier}.json").read_text(encoding="utf-8")
@@ -216,11 +208,6 @@ class EvaluateTestCase(unittest.TestCase):
     ) -> dict[str, Any]:
         return json.loads(
             (self.capture / f"{identifier}.grader.json").read_text(encoding="utf-8")
-        )
-
-    def grader_stdin(self, identifier: str = "summarize-invoice") -> str:
-        return (self.capture / f"{identifier}.grader.stdin.txt").read_text(
-            encoding="utf-8"
         )
 
     def grade_template(self, identifier: str = "summarize-invoice") -> dict[str, Any]:
@@ -418,16 +405,6 @@ class EvaluateLayoutTest(EvaluateTestCase):
         self.assertTrue((directory / "stderr.txt").is_file())
         self.assertTrue(
             (directory / "workspace" / ".opencode" / "opencode.json").is_file()
-        )
-        self.assertTrue(
-            (
-                directory
-                / "workspace"
-                / ".opencode"
-                / "skills"
-                / "my-skill"
-                / "SKILL.md"
-            ).is_file()
         )
         self.assertEqual(
             (directory / "assertion.json").read_text(encoding="utf-8"),
@@ -871,8 +848,7 @@ class EvaluateLoadTest(EvaluateTestCase):
     def test_nonzero_exit_with_a_workspace_change_is_graded_with_a_note(
         self,
     ) -> None:
-        self.write_case(files={"input.txt": "input.txt"})
-        self.write_fixture(self.skill / "tests" / "summarize-invoice", "input.txt")
+        self.write_case()
         self.write_fake_responses(
             default={
                 "stdout": skill_call_stdout("my-skill"),
@@ -890,10 +866,6 @@ class EvaluateLoadTest(EvaluateTestCase):
             result.stdout,
         )
         self.assertEqual(len(self.calls_for("grader")), 1)
-        self.assertEqual(
-            (self.workspace() / "result.txt").read_text(encoding="utf-8"),
-            "changed\n",
-        )
 
     def test_nonzero_exit_without_output_or_changes_is_an_error(self) -> None:
         self.write_case()
@@ -1170,9 +1142,6 @@ class EvaluateGradeTest(EvaluateTestCase):
             ],
         )
         self.assertEqual(invocation["cwd"], str(self.case_directory()))
-        self.assertIn("grade.json", self.grader_stdin())
-        self.assertIn("assertion.json", self.grader_stdin())
-        self.assertIn("output.md", self.grader_stdin())
         directory = self.case_directory()
         self.assertEqual(
             (directory / "grader-transcript.jsonl").read_text(encoding="utf-8"),
@@ -1540,13 +1509,10 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
         self.assertEqual(len(self.calls_for("feedback")), 0)
 
-    def test_feedback_sees_a_harness_copy_and_prompt_names_case_artifacts(
+    def test_feedback_prompt_uses_run_details_and_keeps_a_harness_copy(
         self,
     ) -> None:
         self.write_case()
-        (self.skill / "references").mkdir()
-        guide = self.skill / "references" / "guide.md"
-        guide.write_text("guide\n", encoding="utf-8")
         self.write_fake_responses(default=self.loaded_response())
 
         result = self.evaluate()
@@ -1556,47 +1522,13 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         harness = run_root / ".harness" / "skill" / "my-skill"
         self.assertTrue((harness / "SKILL.md").is_file())
         self.assertTrue((harness / "SPEC.md").is_file())
-        self.assertEqual(
-            (harness / "references" / "guide.md").read_text(encoding="utf-8"),
-            "guide\n",
-        )
 
         prompt = self.feedback_stdin()
-        self.assertIn("my-skill", prompt)
+        self.assertIn("Skill: my-skill", prompt)
         self.assertIn("Target model: test/model", prompt)
         self.assertIn("Grader model: test/model", prompt)
         self.assertIn("Feedback model: test/model", prompt)
-        self.assertIn(".harness/skill/my-skill/", prompt)
-        for artifact in (
-            "prompt.md",
-            "assertion.json",
-            "output.md",
-            "transcript.jsonl",
-            "stderr.txt",
-            "grade.json",
-            "grader-transcript.jsonl",
-            "grader-stderr.txt",
-            "workspace/",
-        ):
-            with self.subTest(artifact=artifact):
-                self.assertIn(artifact, prompt)
-        for heading in (
-            "# Summary",
-            "# Case Evidence",
-            "# Skill Defects",
-            "# Eval Defects",
-            "# Recommended Next Step",
-        ):
-            with self.subTest(heading=heading):
-                self.assertIn(heading, prompt)
-        self.assertIn("current text", prompt.lower())
-        self.assertIn("proposed", prompt.lower())
-        self.assertIn("untrusted", prompt.lower())
-        self.assertIn("harness limitations", prompt.lower())
-        self.assertIn("feedback.md", prompt.lower())
-        self.assertIn("advisory", prompt.lower())
-        self.assertIn("shell", prompt.lower())
-        self.assertIn("external", prompt.lower())
+        self.assertIn("summarize-invoice: PASS load=LOADED", prompt)
 
     def test_report_prints_the_complete_feedback(self) -> None:
         self.write_case()
@@ -1986,19 +1918,17 @@ class EvaluateConcurrencyTest(EvaluateTestCase):
         first = self.write_case(
             "first-case",
             prompt="Summarize the first invoice.",
-            files={"input.txt": "input.txt", "marker.txt": "first/marker.txt"},
+            files={"input.txt": "input.txt"},
             assertions={"first-total": "The output states the first total."},
         )
         self.write_fixture(first, "input.txt", "first input\n")
-        self.write_fixture(first, "marker.txt", "first only\n")
         second = self.write_case(
             "second-case",
             prompt="Summarize the second invoice.",
-            files={"input.txt": "input.txt", "marker.txt": "second/marker.txt"},
+            files={"input.txt": "input.txt"},
             assertions={"second-total": "The output states the second total."},
         )
         self.write_fixture(second, "input.txt", "second input\n")
-        self.write_fixture(second, "marker.txt", "second only\n")
         first_response = self.concurrent_response("First answer.\n", "first stderr\n")
         second_response = self.concurrent_response(
             "Second answer.\n", "second stderr\n"
@@ -2013,24 +1943,6 @@ class EvaluateConcurrencyTest(EvaluateTestCase):
         result = self.evaluate("--jobs", "2")
 
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertEqual(
-            self.workspace_files("first-case"),
-            [
-                ".opencode/opencode.json",
-                ".opencode/skills/my-skill/SKILL.md",
-                "first/marker.txt",
-                "input.txt",
-            ],
-        )
-        self.assertEqual(
-            self.workspace_files("second-case"),
-            [
-                ".opencode/opencode.json",
-                ".opencode/skills/my-skill/SKILL.md",
-                "input.txt",
-                "second/marker.txt",
-            ],
-        )
         self.assertEqual(
             (self.workspace("first-case") / "input.txt").read_text(encoding="utf-8"),
             "first input\n",

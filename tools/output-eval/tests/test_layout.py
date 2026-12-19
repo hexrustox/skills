@@ -141,6 +141,21 @@ class RunLayoutArtifactTest(LayoutTestCase):
         with self.assertRaises(IsADirectoryError):
             self.layout.write(Artifact.FEEDBACK, "feedback\n")
 
+    def test_run_and_case_artifacts_are_not_interchangeable(self) -> None:
+        case = self.layout.case("summarize-invoice")
+
+        for operation in (
+            lambda: self.layout.read(Artifact.PROMPT),
+            lambda: self.layout.write(Artifact.OUTPUT, "output\n"),
+            lambda: case.read(Artifact.FEEDBACK),
+            lambda: case.write(Artifact.FEEDBACK, "feedback\n"),
+        ):
+            with (
+                self.subTest(operation=operation),
+                self.assertRaises(ValueError),
+            ):
+                operation()
+
 
 class WorkspaceDigestTest(LayoutTestCase):
     def test_content_changes_change_the_digest(self) -> None:
@@ -451,11 +466,8 @@ class SkillStagingTest(LayoutTestCase):
         source = skill / "references"
         source.write_text("not a directory\n", encoding="utf-8")
 
-        with self.assertRaises(StagingError) as raised:
-            self.layout.stage_harness_skill_resources(skill)
-
-        self.assertEqual(
-            str(raised.exception),
+        self.assert_rejected_by_both_destinations(
+            skill,
             f"skill runtime resource must be a directory: {source}",
         )
 
