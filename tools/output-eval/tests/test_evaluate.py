@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+import opencode_adapter
 from support import (
     DEFAULT_FEEDBACK_TEXT,
     install_fake_opencode,
@@ -760,6 +761,27 @@ class EvaluateLayoutTest(EvaluateTestCase):
 
 
 class EvaluateLoadTest(EvaluateTestCase):
+    def test_each_target_run_reads_its_transcript_once(self) -> None:
+        self.write_cases("first-case", "second-case")
+        self.write_fake_responses(default=self.loaded_response())
+        original = opencode_adapter.read_transcript
+        reads: list[str] = []
+
+        def read_transcript(
+            text: str, skill_id: str
+        ) -> opencode_adapter.TranscriptFacts:
+            reads.append(skill_id)
+            return original(text, skill_id)
+
+        with mock.patch.object(
+            opencode_adapter, "read_transcript", side_effect=read_transcript
+        ):
+            result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(len(self.calls_for("target")), 2)
+        self.assertEqual(reads, ["my-skill", "my-skill"])
+
     def test_completed_target_skill_call_reports_loaded_and_exits_zero(self) -> None:
         self.write_case()
         self.write_fake_responses(default=self.loaded_response())
@@ -990,6 +1012,25 @@ class EvaluateLoadTest(EvaluateTestCase):
         self.assertEqual(self.calls_for("grader"), [])
         self.assertEqual(len(self.calls_for("feedback")), 1)
         self.assertFalse((self.case_directory() / "grade.json").exists())
+
+    def test_nonzero_exit_with_unassociated_text_only_is_an_error(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default={
+                "stdout": skill_call_stdout("my-skill")
+                + text_stdout("Ignored.\n", message_id=""),
+                "exit": 1,
+            }
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn(
+            "Error: target exited with 1 after loading my-skill with no output "
+            "and no workspace changes",
+            result.stdout,
+        )
 
     def test_error_takes_precedence_over_loaded_in_the_exit_code(self) -> None:
         self.write_case("first-case")

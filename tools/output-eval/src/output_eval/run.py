@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
+import opencode_adapter
+
 from output_eval.feedback import FeedbackReport, run_feedback
 from output_eval.grader import (
     GRADE_NAME,
@@ -35,11 +37,7 @@ from output_eval.target import (
     run_agent,
     workspace_file_digests,
 )
-from output_eval.transcript import (
-    LoadResult,
-    extract_final_output,
-    interpret_transcript,
-)
+from output_eval.transcript import LoadResult, interpret_transcript
 
 RUN_ROOT = Path("/tmp") / "output-eval"
 RUN_ROOT_ENV = "SKILL_EVALUATION_RUN_ROOT"
@@ -259,7 +257,8 @@ def _evaluate_case(
             timeout=timeout,
             standalone=standalone,
         )
-        output = extract_final_output(run.stdout)
+        facts = opencode_adapter.read_transcript(run.stdout, suite.skill_id)
+        output = facts.final_output
         (directory / TRANSCRIPT_NAME).write_text(run.stdout, encoding="utf-8")
         (directory / STDERR_NAME).write_text(run.stderr, encoding="utf-8")
         (directory / OUTPUT_NAME).write_text(output, encoding="utf-8")
@@ -269,7 +268,7 @@ def _evaluate_case(
     if run.timed_out:
         # A run can only time out when a limit was configured.
         assert timeout is not None
-        load = interpret_transcript(run.stdout, 0, suite.skill_id)
+        load = interpret_transcript(facts, 0, suite.skill_id)
         return _error_result(
             case,
             started,
@@ -277,7 +276,7 @@ def _evaluate_case(
             load,
         )
 
-    load = interpret_transcript(run.stdout, run.returncode, suite.skill_id)
+    load = interpret_transcript(facts, run.returncode, suite.skill_id)
     if not load.loaded:
         return _error_result(
             case, started, load.error or "target skill was not loaded", load
