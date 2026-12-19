@@ -45,6 +45,26 @@ class Artifact(StrEnum):
     FEEDBACK = "feedback.md"
 
 
+def target_edit_protected_paths() -> tuple[str, ...]:
+    """Return workspace paths the target role may not edit."""
+    return (RESERVED_DIRECTORY, *sorted(RESERVED_DESTINATIONS))
+
+
+def grader_hidden_read_paths() -> tuple[str, ...]:
+    """Return case paths hidden from the grader role's read scope."""
+    return (
+        Artifact.TARGET_TRANSCRIPT.value,
+        Artifact.TARGET_STDERR.value,
+        RESERVED_DIRECTORY,
+        f"{WORKSPACE_DIRECTORY}/{RESERVED_DIRECTORY}",
+    )
+
+
+def feedback_writable_artifact() -> Artifact:
+    """Return the advisory artifact the feedback role may write."""
+    return Artifact.FEEDBACK
+
+
 def is_reserved_harness_path(destination: str) -> bool:
     """Return whether a workspace destination collides with harness state."""
     if destination in RESERVED_DESTINATIONS:

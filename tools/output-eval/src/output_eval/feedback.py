@@ -8,7 +8,12 @@ from pathlib import Path
 
 import opencode_adapter
 
-from output_eval.layout import Artifact, RunLayout, StagingError
+from output_eval.layout import (
+    Artifact,
+    RunLayout,
+    StagingError,
+    feedback_writable_artifact,
+)
 from output_eval.suite import EvalSuite
 from output_eval.target import (
     EvaluationError,
@@ -193,5 +198,5 @@ def feedback_profile(run_root: Path) -> opencode_adapter.PermissionProfile:
     profile.allow_directory("read", ".")
     profile.allow_action("glob")
     profile.allow_action("grep")
-    profile.allow_file("edit", Artifact.FEEDBACK.value)
+    profile.allow_file("edit", feedback_writable_artifact())
     return profile

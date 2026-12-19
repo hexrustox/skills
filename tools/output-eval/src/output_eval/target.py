@@ -14,11 +14,10 @@ from pathlib import Path
 import opencode_adapter
 
 from output_eval.layout import (
-    RESERVED_DESTINATIONS,
-    RESERVED_DIRECTORY,
     Artifact,
     CaseLayout,
     StagingError,
+    target_edit_protected_paths,
 )
 from output_eval.suite import (
     ASSERTION_FILE,
@@ -28,10 +27,6 @@ from output_eval.suite import (
 )
 
 TARGET_AGENT_PREFIX = "output-eval-target"
-PROTECTED_EDIT_PATHS = (
-    RESERVED_DIRECTORY,
-    *sorted(RESERVED_DESTINATIONS),
-)
 
 
 class EvaluationError(Exception):
@@ -127,7 +122,7 @@ def target_profile(
     profile.allow_directory("read", ".")
     profile.allow_action("glob")
     profile.allow_action("grep")
-    profile.allow_directory("edit", ".", exclude=PROTECTED_EDIT_PATHS)
+    profile.allow_directory("edit", ".", exclude=target_edit_protected_paths())
     profile.allow_skill(skill_id)
     return profile
 

@@ -18,7 +18,10 @@ from output_eval.layout import (
     CaseLayout,
     RunLayout,
     StagingError,
+    feedback_writable_artifact,
+    grader_hidden_read_paths,
     is_reserved_harness_path,
+    target_edit_protected_paths,
 )
 from output_eval.suite import Fixture
 
@@ -478,6 +481,36 @@ class ReservedHarnessNameTest(unittest.TestCase):
         ):
             with self.subTest(destination=destination):
                 self.assertFalse(is_reserved_harness_path(destination))
+
+
+class RoleVisibilityFactTest(unittest.TestCase):
+    def test_target_edit_protects_reserved_harness_paths(self) -> None:
+        self.assertEqual(
+            target_edit_protected_paths(),
+            (
+                ".opencode",
+                "AGENTS.md",
+                "CLAUDE.md",
+                "opencode.json",
+                "opencode.jsonc",
+            ),
+        )
+
+    def test_grader_read_hides_target_transcript_stderr_and_harness_state(
+        self,
+    ) -> None:
+        self.assertEqual(
+            grader_hidden_read_paths(),
+            (
+                "transcript.jsonl",
+                "stderr.txt",
+                ".opencode",
+                "workspace/.opencode",
+            ),
+        )
+
+    def test_feedback_may_write_the_advisory_artifact(self) -> None:
+        self.assertEqual(feedback_writable_artifact(), "feedback.md")
 
 
 class LayoutAdapterIndependenceTest(unittest.TestCase):

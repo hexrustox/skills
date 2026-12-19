@@ -9,10 +9,9 @@ from pathlib import Path
 import opencode_adapter
 
 from output_eval.layout import (
-    RESERVED_DIRECTORY,
-    WORKSPACE_DIRECTORY,
     Artifact,
     CaseLayout,
+    grader_hidden_read_paths,
 )
 from output_eval.suite import (
     Assertion,
@@ -24,12 +23,6 @@ from output_eval.target import (
 )
 
 GRADER_AGENT_PREFIX = "output-eval-grader"
-PROTECTED_READ_PATHS = (
-    Artifact.TARGET_TRANSCRIPT.value,
-    Artifact.TARGET_STDERR.value,
-    RESERVED_DIRECTORY,
-    f"{WORKSPACE_DIRECTORY}/{RESERVED_DIRECTORY}",
-)
 GRADER_PROMPT = """\
 Grade the produced result for this evaluation case.
 
@@ -140,7 +133,7 @@ def _write_grader_config(directory: Path, agent_name: str) -> None:
 def grader_profile(directory: Path) -> opencode_adapter.PermissionProfile:
     """Declare the grader role's permission intent from its case directory."""
     profile = opencode_adapter.PermissionProfile(directory)
-    profile.allow_directory("read", ".", exclude=PROTECTED_READ_PATHS)
+    profile.allow_directory("read", ".", exclude=grader_hidden_read_paths())
     profile.allow_action("glob")
     profile.allow_action("grep")
     profile.allow_file("edit", Artifact.GRADE.value)
