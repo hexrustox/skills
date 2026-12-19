@@ -1659,20 +1659,41 @@ class EvaluateFeedbackTest(EvaluateTestCase):
             if rule["effect"] == "deny"
         }
         self.assertIn(("edit", "*"), denies)
-        for action in (
-            "external_directory",
-            "shell",
-            "webfetch",
-            "websearch",
-            "subagent",
-            "question",
-            "mcp",
-            "generate_image",
-            "execute",
-        ):
-            with self.subTest(action=action):
-                self.assertIn((action, "*"), denies)
+        positions = {
+            (rule["action"], rule["resource"]): index
+            for index, rule in enumerate(permissions)
+        }
+        self.assertLess(positions[("edit", "*")], positions[("edit", "feedback.md")])
+        self.assertLess(
+            positions[("edit", "*")],
+            positions[("edit", f"{run_root}/feedback.md")],
+        )
         self.assertNotIn(("skill", "my-skill"), allows)
+
+    def test_feedback_config_write_failure_is_a_feedback_warning(self) -> None:
+        self.write_case()
+        self.write_fake_responses(default=self.loaded_response())
+        original = opencode_adapter.write_agent_config
+
+        def write_agent_config(
+            directory: Path,
+            agent_name: str,
+            description: str,
+            profile: opencode_adapter.PermissionProfile,
+        ) -> None:
+            if agent_name.startswith("output-eval-feedback-"):
+                raise opencode_adapter.OpenCodeError("blocked feedback config")
+            original(directory, agent_name, description, profile)
+
+        with mock.patch.object(
+            opencode_adapter, "write_agent_config", side_effect=write_agent_config
+        ):
+            result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Feedback error: blocked feedback config", result.stdout)
+        self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
+        self.assertEqual(len(self.calls_for("feedback")), 0)
 
     def test_feedback_reads_a_harness_copy_of_the_skill_and_its_runtime(
         self,

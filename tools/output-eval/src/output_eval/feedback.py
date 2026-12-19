@@ -6,14 +6,14 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
+import opencode_adapter
+
 from output_eval.suite import EvalSuite
 from output_eval.target import (
-    DENIED_ACTIONS,
     EvaluationError,
     copy_skill_resources,
     format_seconds,
     run_agent,
-    write_agent_config,
 )
 
 FEEDBACK_AGENT_PREFIX = "output-eval-feedback"
@@ -103,12 +103,15 @@ def prepare_feedback(suite: EvalSuite, run_root: Path) -> str:
     destination = run_root / HARNESS_SKILL_DIRECTORY / suite.skill_id
     copy_skill_resources(suite.skill_dir, destination, include_spec=True)
     agent_name = f"{FEEDBACK_AGENT_PREFIX}-{uuid.uuid4().hex}"
-    write_agent_config(
-        run_root,
-        agent_name,
-        "Advisory skill output evaluation feedback agent.",
-        _feedback_permissions(run_root),
-    )
+    try:
+        opencode_adapter.write_agent_config(
+            run_root,
+            agent_name,
+            "Advisory skill output evaluation feedback agent.",
+            _feedback_permissions(run_root),
+        )
+    except opencode_adapter.OpenCodeError as error:
+        raise EvaluationError(str(error)) from error
     return agent_name
 
 
@@ -185,20 +188,13 @@ def _read_feedback(run_root: Path) -> str | None:
         raise EvaluationError(f"could not read {FEEDBACK_NAME}: {error}") from error
 
 
-def _feedback_permissions(run_root: Path) -> list[dict[str, str]]:
-    root = str(run_root)
+def _feedback_permissions(run_root: Path) -> opencode_adapter.PermissionProfile:
     # The feedback agent reads the whole run (cases and harness) but may only
-    # write the advisory file. Denied actions are appended last.
-    permissions = [
-        {"action": "*", "resource": "*", "effect": "deny"},
-        {"action": "read", "resource": "*", "effect": "allow"},
-        {"action": "read", "resource": f"{root}/*", "effect": "allow"},
-        {"action": "glob", "resource": "*", "effect": "allow"},
-        {"action": "grep", "resource": "*", "effect": "allow"},
-        {"action": "edit", "resource": "*", "effect": "deny"},
-        {"action": "edit", "resource": FEEDBACK_NAME, "effect": "allow"},
-        {"action": "edit", "resource": f"{root}/{FEEDBACK_NAME}", "effect": "allow"},
-    ]
-    for action in DENIED_ACTIONS:
-        permissions.append({"action": action, "resource": "*", "effect": "deny"})
-    return permissions
+    # write the advisory file. The deny-all baseline denies everything else.
+    profile = opencode_adapter.PermissionProfile()
+    profile.allow_path("read", run_root, "*")
+    profile.allow("glob", "*")
+    profile.allow("grep", "*")
+    profile.deny("edit", "*")
+    profile.allow_path("edit", run_root, FEEDBACK_NAME)
+    return profile
