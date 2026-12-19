@@ -9,7 +9,7 @@ import signal
 import subprocess
 from collections.abc import Iterable
 from dataclasses import dataclass
-from enum import StrEnum
+from enum import IntEnum, StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -37,12 +37,18 @@ _PATH_ACTIONS = frozenset({"read", "edit"})
 _ACTION_WIDE_ACTIONS = frozenset({"glob", "grep"})
 
 
+class _DeclarationKind(IntEnum):
+    DIRECTORY_GRANT = 0
+    EXCLUSION = 1
+    FILE_GRANT = 2
+
+
 @dataclass(frozen=True)
 class _PathDeclaration:
     action: str
     path: str
     effect: str
-    kind: int
+    kind: _DeclarationKind
 
 
 def _require_path_action(action: str) -> None:
@@ -129,36 +135,51 @@ class PermissionProfile:
         *,
         exclude: Iterable[str | os.PathLike[str]] = (),
     ) -> None:
-        """Grant action to contained descendants of a directory scope."""
+        """Grant action to contained descendants of a directory scope.
+
+        Relative exclusions are resolved from the granted directory scope.
+        """
         _require_path_action(action)
         normalized = self._normalize_path(path)
-        self._path_declarations.append(_PathDeclaration(action, normalized, "allow", 0))
-        for excluded in exclude:
-            self.exclude(action, excluded)
+        exclusions = [
+            self._normalize_path(excluded, scope=normalized) for excluded in exclude
+        ]
+        self._path_declarations.append(
+            _PathDeclaration(
+                action, normalized, "allow", _DeclarationKind.DIRECTORY_GRANT
+            )
+        )
+        for exclusion in exclusions:
+            self._path_declarations.append(
+                _PathDeclaration(action, exclusion, "deny", _DeclarationKind.EXCLUSION)
+            )
 
     def exclude(
         self,
         action: str,
         path: str | os.PathLike[str],
     ) -> None:
-        """Deny action on a path and its descendants."""
+        """Deny action on a path relative to the base and its descendants."""
         _require_path_action(action)
         normalized = self._normalize_path(path)
-        self._path_declarations.append(_PathDeclaration(action, normalized, "deny", 1))
+        self._path_declarations.append(
+            _PathDeclaration(action, normalized, "deny", _DeclarationKind.EXCLUSION)
+        )
 
     def allow_file(
         self,
         action: str,
         path: str | os.PathLike[str],
     ) -> None:
-        """Grant action to exactly one file."""
+        """Grant action to exactly one file relative to the base."""
         _require_path_action(action)
         normalized = self._normalize_path(path)
-        self._path_declarations.append(_PathDeclaration(action, normalized, "allow", 2))
+        self._path_declarations.append(
+            _PathDeclaration(action, normalized, "allow", _DeclarationKind.FILE_GRANT)
+        )
 
     def allow_action(self, action: str) -> None:
         """Grant action-wide glob or grep access."""
-        self._require_base()
         if action not in _ACTION_WIDE_ACTIONS:
             raise ValueError(
                 f"unsupported action-wide permission {action!r}; "
@@ -169,7 +190,6 @@ class PermissionProfile:
 
     def allow_skill(self, skill: str) -> None:
         """Allow one skill identifier for this profile."""
-        self._require_base()
         if not isinstance(skill, str) or not skill:
             raise ValueError("skill identifier must be a non-empty string")
         if self._skill is not None:
@@ -213,21 +233,40 @@ class PermissionProfile:
             raise ValueError("permission profile requires a base directory")
         return self._base
 
-    def _normalize_path(self, path: str | os.PathLike[str]) -> str:
+    def _normalize_path(
+        self,
+        path: str | os.PathLike[str],
+        *,
+        scope: str | None = None,
+    ) -> str:
         base = self._require_base()
         raw = os.fspath(path)
         if "*" in raw or "?" in raw:
             raise ValueError(
                 f"permission path {raw!r} must be a filesystem path, not a pattern"
             )
-        absolute = os.path.normpath(
-            raw if os.path.isabs(raw) else os.path.join(base, raw)
-        )
+        if os.path.isabs(raw):
+            candidate = raw
+        elif scope is not None:
+            candidate = os.path.join(base, scope, raw)
+        else:
+            candidate = os.path.join(base, raw)
+        absolute = os.path.normpath(candidate)
         relative = _relative_inside(absolute, base)
         if relative is None:
             if absolute == base:
-                return "."
-            raise ValueError(f"permission path {raw!r} is outside base directory")
+                relative = "."
+            else:
+                raise ValueError(f"permission path {raw!r} is outside base directory")
+        if (
+            scope is not None
+            and scope != "."
+            and relative != scope
+            and not relative.startswith(f"{scope}/")
+        ):
+            raise ValueError(
+                f"permission path {raw!r} is outside directory scope {scope!r}"
+            )
         return relative
 
     def _render_rules(self) -> list[dict[str, str]]:
@@ -248,16 +287,16 @@ class PermissionProfile:
     @staticmethod
     def _declaration_sort_key(declaration: _PathDeclaration) -> tuple[int, int, str]:
         depth = 0 if declaration.path == "." else len(declaration.path.split("/"))
-        return (depth, declaration.kind, declaration.path)
+        return (depth, declaration.kind.value, declaration.path)
 
     def _render_declaration(
         self, declaration: _PathDeclaration
     ) -> list[dict[str, str]]:
         base = self._require_base()
         relative = declaration.path
-        if declaration.kind == 2:
+        if declaration.kind is _DeclarationKind.FILE_GRANT:
             patterns = [relative]
-        elif declaration.kind == 0:
+        elif declaration.kind is _DeclarationKind.DIRECTORY_GRANT:
             patterns = ["*" if relative == "." else f"{relative}/*"]
         else:
             exact = "*" if relative == "." else relative
@@ -296,6 +335,8 @@ class PermissionProfile:
             resource = rule["resource"]
             if action == "skill" or resource.startswith("/"):
                 matched = _wildcard_match(resource, target)
+            elif action in _ACTION_WIDE_ACTIONS and resource == "*":
+                matched = True
             else:
                 matched = relative is not None and _wildcard_match(resource, relative)
             if matched:

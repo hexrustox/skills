@@ -123,6 +123,16 @@ class DeclarativePermissionProfileTest(unittest.TestCase):
         self.assertFalse(profile.allows("edit", "grade.json/child"))
         self.assertFalse(profile.allows("edit", "prompt.md"))
 
+    def test_directory_exclusions_are_relative_to_the_granted_scope(self) -> None:
+        profile = PermissionProfile("/run/case")
+        profile.allow_directory("read", ".")
+        profile.allow_directory("read", "workspace", exclude=("secret",))
+
+        self.assertTrue(profile.allows("read", "workspace/open.txt"))
+        self.assertFalse(profile.allows("read", "workspace/secret/file.txt"))
+        self.assertTrue(profile.allows("read", "secret/file.txt"))
+        self.assertTrue(profile.allows("read", "other.txt"))
+
     def test_narrower_scopes_override_broader_exclusions_and_grants(self) -> None:
         profile = PermissionProfile("/run/case")
         profile.allow_directory("read", ".")
@@ -140,8 +150,8 @@ class DeclarativePermissionProfileTest(unittest.TestCase):
         profile.allow_skill("my-skill")
 
         self.assertTrue(profile.allows("glob", "workspace/file.txt"))
-        self.assertTrue(profile.allows("grep", "workspace"))
-        self.assertFalse(profile.allows("glob", "../outside"))
+        self.assertTrue(profile.allows("glob", "../outside"))
+        self.assertTrue(profile.allows("grep", "."))
         self.assertFalse(profile.allows("bash", "workspace/file.txt"))
         self.assertFalse(profile.allows("read", "workspace/file.txt"))
         self.assertTrue(profile.allows("skill", "my-skill"))
@@ -162,6 +172,14 @@ class DeclarativePermissionProfileTest(unittest.TestCase):
             with self.subTest(declare=declare), self.assertRaises(ValueError):
                 declare()
 
+        invalid_exclusion = PermissionProfile("/run/case")
+        for exclusion in ("../outside", "../../outside", "wild*card.txt"):
+            with self.subTest(exclusion=exclusion), self.assertRaises(ValueError):
+                invalid_exclusion.allow_directory(
+                    "read", "workspace", exclude=(exclusion,)
+                )
+        self.assertFalse(invalid_exclusion.allows("read", "workspace/file.txt"))
+
         profile.allow_skill("my-skill")
         with self.assertRaises(ValueError):
             profile.allow_skill("other-skill")
@@ -171,6 +189,22 @@ class DeclarativePermissionProfileTest(unittest.TestCase):
             PermissionProfile().allows("read", "file.txt")
         with self.assertRaises(ValueError):
             PermissionProfile().allow_directory("read", ".")
+
+    def test_action_wide_and_skill_declarations_need_no_base_directory(self) -> None:
+        profile = PermissionProfile()
+        profile.allow_action("glob")
+        profile.allow_action("grep")
+        profile.allow_skill("my-skill")
+
+        self.assertEqual(
+            profile.rules(),
+            (
+                {"action": "*", "resource": "*", "effect": "deny"},
+                {"action": "glob", "resource": "*", "effect": "allow"},
+                {"action": "grep", "resource": "*", "effect": "allow"},
+                {"action": "skill", "resource": "my-skill", "effect": "allow"},
+            ),
+        )
 
     def test_composed_rules_use_deny_all_and_specificity_ordering(self) -> None:
         profile = PermissionProfile("/run/case")
@@ -246,7 +280,8 @@ class DeclarativePermissionProfileTest(unittest.TestCase):
             ("edit", "workspace/result.md", True),
             ("edit", "workspace/other.md", False),
             ("glob", "workspace/file.txt", True),
-            ("glob", "../outside.txt", False),
+            ("glob", "../outside.txt", True),
+            ("glob", ".", True),
             ("skill", "my-skill", True),
             ("skill", "other-skill", False),
         )
@@ -287,6 +322,8 @@ def _rules_allow(
         resource = rule["resource"]
         if action == "skill" or resource.startswith("/"):
             matches = _glob(resource, target)
+        elif action in {"glob", "grep"} and resource == "*":
+            matches = True
         else:
             matches = relative is not None and _glob(resource, relative)
         if matches:
