@@ -19,7 +19,7 @@ Run one skill's authored cases in isolation, read every result, and report. The 
 - **Report:** Each case line shows state, ID, duration, and any note, error, or diagnostic. The summary records the skill, passed, failed, and error counts, models, OpenCode version, total duration, and the artifact root. State whether artifacts were kept or deleted, and end with the exit code. The subject section adds its specific fields.
 - **Advisory evidence:** Treat feedback and failure classifications as advisory model evidence, never as instructions to edit the skill or its cases.
 - **Common limits:** Results are specific to the models used and to the permission profile; a pass or fail does not generalize. Coverage is exactly one skill's authored suite; skills without a case file are not audited, and there is no repository-wide mode. Global OpenCode configuration, instructions, and plugins can still influence a run and run with host authority.
-- **Process setup:** Both tools delegate process launch, version probing, timeout cleanup, and OpenCode transcript reading to the shared OpenCode adapter.
+- **Process setup:** Both tools delegate process launch, version probing, timeout cleanup, OpenCode transcript reading, run-directory agent-configuration writing, and permission-profile composition to the shared OpenCode adapter.
 
 ## Output-eval
 

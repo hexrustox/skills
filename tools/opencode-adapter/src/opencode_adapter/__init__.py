@@ -1,4 +1,4 @@
-"""Shared OpenCode adapter for runs, version probing, and transcript reading."""
+"""Shared OpenCode adapter for runs, version probing, transcripts, and config."""
 
 from __future__ import annotations
 
