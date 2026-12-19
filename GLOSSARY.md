@@ -13,7 +13,7 @@ The run of the `output-eval` command.
 _Avoid_: output evaluation, output eval, skill output evaluation
 
 **OpenCode adapter**:
-The shared workspace module that launches OpenCode runs, probes its installed version, and reads OpenCode transcripts for the skill-testing tools.
+The shared workspace module that launches OpenCode runs, probes its installed version, and reads **OpenCode transcript**s for the skill-testing tools.
 _Avoid_: OpenCode runner
 
 **OpenCode transcript**:
