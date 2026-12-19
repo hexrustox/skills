@@ -1,4 +1,8 @@
-"""Prepare an isolated target workspace and run an OpenCode agent."""
+"""Prepare an isolated target workspace and run an OpenCode agent.
+
+The shared OpenCode process adapter owns process launch, version probing, and
+timeout cleanup; this module owns workspace layout and artifact inputs.
+"""
 
 from __future__ import annotations
 
@@ -6,11 +10,10 @@ import hashlib
 import json
 import os
 import shutil
-import signal
-import subprocess
 import uuid
-from dataclasses import dataclass
 from pathlib import Path
+
+import opencode_process
 
 from output_eval.suite import (
     ASSERTION_FILE,
@@ -32,7 +35,6 @@ PROMPT_NAME = "prompt.md"
 OUTPUT_NAME = "output.md"
 TRANSCRIPT_NAME = "transcript.jsonl"
 STDERR_NAME = "stderr.txt"
-TERMINATION_GRACE_SECONDS = 1.0
 PROTECTED_EDIT_PATHS = (
     RESERVED_DIRECTORY,
     f"{RESERVED_DIRECTORY}/*",
@@ -55,16 +57,6 @@ DENIED_ACTIONS = (
 
 class EvaluationError(Exception):
     """Raised when an evaluation agent cannot be prepared or launched."""
-
-
-@dataclass(frozen=True)
-class AgentRun:
-    """The captured outcome of one OpenCode process."""
-
-    returncode: int
-    stdout: str
-    stderr: str
-    timed_out: bool = False
 
 
 def prepare_case(suite: EvalSuite, case: EvalCase, directory: Path) -> str:
@@ -98,102 +90,27 @@ def run_agent(
     *,
     timeout: float | None,
     standalone: bool,
-) -> AgentRun:
-    """Run OpenCode once in a directory and capture its streams.
-
-    When a timeout is configured and expires, send SIGTERM to the process
-    group, wait for the grace period, then send SIGKILL.
-    """
-    command = [
-        "opencode",
-        "run",
-        "--format",
-        "json",
-        "--agent",
-        agent_name,
-        "--model",
-        model,
-        "--archived",
-    ]
-    if standalone:
-        command.append("--standalone")
+) -> opencode_process.ProcessRun:
+    """Run OpenCode once through the shared process adapter."""
     try:
-        process = subprocess.Popen(
-            command,
-            cwd=directory,
-            env={**os.environ, "PWD": str(directory)},
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            start_new_session=True,
+        return opencode_process.run(
+            directory,
+            agent_name,
+            model,
+            prompt,
+            timeout,
+            standalone=standalone,
         )
-    except OSError as error:
-        raise EvaluationError(
-            f"could not run OpenCode in {directory}: {error}"
-        ) from error
-
-    timed_out = False
-    try:
-        stdout, stderr = process.communicate(input=prompt, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        _signal_process_group(process.pid, signal.SIGTERM)
-        try:
-            stdout, stderr = process.communicate(timeout=TERMINATION_GRACE_SECONDS)
-        except subprocess.TimeoutExpired:
-            _signal_process_group(process.pid, signal.SIGKILL)
-            try:
-                stdout, stderr = process.communicate(timeout=TERMINATION_GRACE_SECONDS)
-            except subprocess.TimeoutExpired:
-                # A descendant that escaped the process group can hold the
-                # capture pipes open after the direct process is gone.
-                if process.stdout is not None:
-                    process.stdout.close()
-                if process.stderr is not None:
-                    process.stderr.close()
-                process.wait()
-                stdout, stderr = "", ""
-    return AgentRun(
-        returncode=process.returncode,
-        stdout=stdout,
-        stderr=stderr,
-        timed_out=timed_out,
-    )
-
-
-def _signal_process_group(pid: int, number: int) -> None:
-    try:
-        os.killpg(pid, number)
-    except ProcessLookupError:
-        pass
+    except opencode_process.OpenCodeError as error:
+        raise EvaluationError(str(error)) from error
 
 
 def read_opencode_version() -> str:
     """Return the installed OpenCode version or reject the environment."""
     try:
-        completed = subprocess.run(
-            ["opencode", "--version"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-        )
-    except OSError as error:
-        raise EvaluationError(f"could not run OpenCode: {error}") from error
-
-    version = completed.stdout.strip() or completed.stderr.strip()
-    if completed.returncode != 0:
-        detail = f": {version}" if version else ""
-        raise EvaluationError(
-            f"opencode --version exited with {completed.returncode}{detail}"
-        )
-    if not version:
-        raise EvaluationError("opencode --version printed nothing")
-    return version
+        return opencode_process.read_version()
+    except opencode_process.OpenCodeError as error:
+        raise EvaluationError(str(error)) from error
 
 
 def combined_prompt(skill_id: str, prompt: str) -> str:

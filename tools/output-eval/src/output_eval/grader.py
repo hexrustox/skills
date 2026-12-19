@@ -6,6 +6,8 @@ import json
 import uuid
 from pathlib import Path
 
+import opencode_process
+
 from output_eval.suite import (
     RESERVED_DIRECTORY,
     Assertion,
@@ -16,7 +18,6 @@ from output_eval.target import (
     STDERR_NAME,
     TRANSCRIPT_NAME,
     WORKSPACE,
-    AgentRun,
     EvaluationError,
     run_agent,
     write_agent_config,
@@ -79,7 +80,7 @@ def run_grader(
     *,
     timeout: float | None,
     standalone: bool,
-) -> AgentRun:
+) -> opencode_process.ProcessRun:
     """Run one fresh grader session in the case directory."""
     return run_agent(
         directory,

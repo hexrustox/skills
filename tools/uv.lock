@@ -14,6 +14,12 @@ members = [
 name = "description-trigger"
 version = "0.1.0"
 source = { editable = "description-trigger" }
+dependencies = [
+    { name = "opencode-process" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "opencode-process", editable = "opencode-process" }]
 
 [[package]]
 name = "opencode-process"
@@ -24,6 +30,12 @@ source = { editable = "opencode-process" }
 name = "output-eval"
 version = "0.1.0"
 source = { editable = "output-eval" }
+dependencies = [
+    { name = "opencode-process" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "opencode-process", editable = "opencode-process" }]
 
 [[package]]
 name = "ruff"

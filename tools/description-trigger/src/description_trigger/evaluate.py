@@ -9,6 +9,8 @@ from enum import StrEnum
 from functools import partial
 from pathlib import Path
 
+import opencode_process
+
 from description_trigger.cases import Case, CaseSet
 from description_trigger.probe import (
     Probe,
@@ -196,7 +198,7 @@ def _evaluate_run(
             assert timeout is not None
             outcome = replace(
                 outcome,
-                diagnostics=outcome.diagnostics + (run.timeout_diagnostic(timeout),),
+                diagnostics=outcome.diagnostics + (_timeout_diagnostic(run, timeout),),
             )
     except ProbeError as probe_error:
         probe = probe_error.probe or probe
@@ -207,6 +209,19 @@ def _evaluate_run(
         probe=probe,
         outcome=outcome,
     )
+
+
+def _timeout_diagnostic(
+    run: opencode_process.ProcessRun,
+    timeout: float,
+) -> str:
+    """Describe the timeout and the signals used to stop the probe."""
+    diagnostic = f"probe timed out after {timeout:g}s"
+    if run.termination is opencode_process.Termination.SIGKILL:
+        return f"{diagnostic}; sent SIGTERM, then SIGKILL"
+    if run.termination is opencode_process.Termination.SIGTERM:
+        return f"{diagnostic}; sent SIGTERM"
+    return diagnostic
 
 
 def _aggregate_case(case: Case, runs: tuple[RunResult, ...]) -> CaseResult:

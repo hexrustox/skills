@@ -1244,7 +1244,7 @@ class EvaluateTimeoutTest(EvaluateTestCase):
     def setUp(self) -> None:
         super().setUp()
         grace = mock.patch(
-            "description_trigger.probe.TERMINATION_GRACE_SECONDS",
+            "opencode_process._TERMINATION_GRACE_SECONDS",
             TEST_GRACE_SECONDS,
         )
         grace.start()
@@ -1372,7 +1372,9 @@ class EvaluateTimeoutTest(EvaluateTestCase):
         self.assertIn("ERROR direct-request", result.stdout)
         self.assertTrue(marker.is_file(), "SIGTERM was not delivered")
         self.assertIn(
-            f"sent SIGTERM, then SIGKILL after {TEST_GRACE_SECONDS:g}s", result.stdout
+            f"Diagnostic: probe timed out after {TEST_TIMEOUT}s; "
+            "sent SIGTERM, then SIGKILL\n",
+            result.stdout,
         )
         self.assertGreaterEqual(elapsed, TEST_TIMEOUT + TEST_GRACE_SECONDS - 0.1)
         self.assertLess(elapsed, 10)

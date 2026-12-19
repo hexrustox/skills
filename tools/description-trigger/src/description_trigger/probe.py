@@ -1,17 +1,20 @@
-"""Create isolated OpenCode projects and run one probe in each."""
+"""Create isolated OpenCode projects and run one probe in each.
+
+The shared OpenCode process adapter owns process launch, version probing, and
+timeout cleanup; this module owns probe layout, config, and artifact writes.
+"""
 
 from __future__ import annotations
 
 import json
 import os
 import shutil
-import signal
-import subprocess
 import tempfile
 import uuid
 from dataclasses import dataclass
-from enum import StrEnum
 from pathlib import Path
+
+import opencode_process
 
 CONFIG_RELATIVE_PATH = Path(".opencode") / "opencode.json"
 SKILLS_RELATIVE_PATH = Path(".opencode") / "skills"
@@ -21,7 +24,6 @@ PROBE_AGENT_PREFIX = "description-trigger-probe"
 PROBE_ROOT = Path("/tmp") / "skill-description-trigger"
 PROBE_ROOT_ENV = "DESCRIPTION_TRIGGER_PROBE_ROOT"
 RUN_PREFIX = "run-"
-TERMINATION_GRACE_SECONDS = 1.0
 
 
 class ProbeError(Exception):
@@ -43,62 +45,12 @@ class Probe:
     stderr_path: Path
 
 
-class Termination(StrEnum):
-    """How a timed-out probe was stopped."""
-
-    SIGTERM = "SIGTERM"
-    SIGKILL = "SIGKILL"
-
-
-@dataclass(frozen=True)
-class ProbeRun:
-    """The process outcome used to interpret the transcript."""
-
-    returncode: int
-    stdout: str
-    termination: Termination | None = None
-
-    @property
-    def timed_out(self) -> bool:
-        """Whether the probe exceeded its timeout."""
-        return self.termination is not None
-
-    def timeout_diagnostic(self, timeout: float) -> str:
-        """Describe the timeout and the signals used to stop the probe."""
-        diagnostic = f"probe timed out after {timeout:g}s"
-        if self.termination is Termination.SIGKILL:
-            return (
-                f"{diagnostic}; sent SIGTERM, then SIGKILL "
-                f"after {TERMINATION_GRACE_SECONDS:g}s"
-            )
-        if self.termination is Termination.SIGTERM:
-            return f"{diagnostic}; sent SIGTERM"
-        return diagnostic
-
-
 def read_opencode_version() -> str:
     """Return the installed OpenCode version or reject the environment."""
     try:
-        completed = subprocess.run(
-            ["opencode", "--version"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-        )
-    except OSError as error:
-        raise ProbeError(f"could not run OpenCode: {error}") from error
-
-    version = completed.stdout.strip() or completed.stderr.strip()
-    if completed.returncode != 0:
-        detail = f": {version}" if version else ""
-        raise ProbeError(
-            f"opencode --version exited with {completed.returncode}{detail}"
-        )
-    if not version:
-        raise ProbeError("opencode --version printed nothing")
-    return version
+        return opencode_process.read_version()
+    except opencode_process.OpenCodeError as error:
+        raise ProbeError(str(error)) from error
 
 
 def create_run_root() -> Path:
@@ -164,80 +116,30 @@ def run_probe(
     model: str,
     timeout: float | None,
     standalone: bool = False,
-) -> ProbeRun:
-    """Run OpenCode once, terminating it if a configured timeout expires."""
-    command = [
-        "opencode",
-        "run",
-        "--format",
-        "json",
-        "--agent",
-        probe.agent_name,
-        "--model",
-        model,
-        "--archived",
-    ]
-    if standalone:
-        command.append("--standalone")
-    environment = {**os.environ, "PWD": str(probe.directory)}
+) -> opencode_process.ProcessRun:
+    """Run OpenCode once through the shared process adapter and retain output."""
     try:
-        process = subprocess.Popen(
-            command,
-            cwd=probe.directory,
-            env=environment,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            start_new_session=True,
+        run = opencode_process.run(
+            probe.directory,
+            probe.agent_name,
+            model,
+            prompt,
+            timeout,
+            standalone=standalone,
         )
-    except OSError as error:
-        raise ProbeError(
-            f"could not run OpenCode in {probe.directory}: {error}"
-        ) from error
-
-    termination: Termination | None = None
-    try:
-        stdout, stderr = process.communicate(input=prompt, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        stdout, stderr, termination = _terminate(process)
+    except opencode_process.OpenCodeError as error:
+        raise ProbeError(str(error), probe) from error
 
     try:
-        probe.transcript_path.write_text(stdout, encoding="utf-8")
-        probe.stderr_path.write_text(stderr, encoding="utf-8")
+        probe.transcript_path.write_text(run.stdout, encoding="utf-8")
+        probe.stderr_path.write_text(run.stderr, encoding="utf-8")
     except OSError as error:
         raise ProbeError(
             f"could not retain probe output in {probe.directory}: {error}",
             probe,
         ) from error
 
-    return ProbeRun(
-        returncode=process.returncode,
-        stdout=stdout,
-        termination=termination,
-    )
-
-
-def _terminate(
-    process: subprocess.Popen[str],
-) -> tuple[str, str, Termination]:
-    """Stop a hung probe with SIGTERM, escalating to SIGKILL after a grace."""
-    try:
-        os.killpg(process.pid, signal.SIGTERM)
-    except ProcessLookupError:
-        pass
-    try:
-        stdout, stderr = process.communicate(timeout=TERMINATION_GRACE_SECONDS)
-        return stdout, stderr, Termination.SIGTERM
-    except subprocess.TimeoutExpired:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        stdout, stderr = process.communicate()
-        return stdout, stderr, Termination.SIGKILL
+    return run
 
 
 def _probe_config(agent_name: str, skill_id: str) -> dict[str, object]:
