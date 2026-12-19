@@ -26,7 +26,7 @@ from output_eval.suite import (
 )
 
 TARGET_AGENT_PREFIX = "output-eval-target"
-TARGET_AGENT_DESCRIPTION = "Isolated skill output evaluation target."
+TARGET_ROLE_DESCRIPTION = "Isolated skill output evaluation target."
 
 
 class EvaluationError(Exception):
@@ -53,15 +53,13 @@ def prepare_case(
         layout.create_workspace()
         layout.stage_fixtures(case.path / FIXTURE_DIR, case.fixtures)
         layout.stage_skill_resources(suite.skill_dir)
-    except StagingError as error:
-        raise EvaluationError(str(error)) from error
-    except OSError as error:
+    except (StagingError, OSError) as error:
         raise EvaluationError(str(error)) from error
 
     try:
         return opencode_adapter.prepare_role(
             TARGET_AGENT_PREFIX,
-            TARGET_AGENT_DESCRIPTION,
+            TARGET_ROLE_DESCRIPTION,
             layout.workspace,
             target_profile(layout.workspace, suite.skill_id),
         )
