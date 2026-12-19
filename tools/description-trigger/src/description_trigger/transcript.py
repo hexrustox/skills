@@ -1,4 +1,4 @@
-"""Decide description-trigger verdicts from OpenCode transcript facts."""
+"""Decide description-trigger verdicts from OpenCode run outcomes."""
 
 from __future__ import annotations
 
@@ -18,11 +18,8 @@ class TranscriptResult:
 
 
 def interpret_transcript(
-    facts: opencode_adapter.TranscriptFacts,
-    returncode: int,
+    outcome: opencode_adapter.OpenCodeRunOutcome,
     skill_id: str,
-    *,
-    timed_out: bool = False,
 ) -> TranscriptResult:
     """Decide whether the target skill was loaded by a completed call.
 
@@ -34,28 +31,31 @@ def interpret_transcript(
     diagnostics = (
         tuple(
             _other_skill_diagnostic(call.skill, call.status)
-            for call in facts.other_skills
+            for call in outcome.other_skills
         )
-        + facts.run_errors
+        + outcome.run_errors
     )
 
-    if facts.run_errors:
+    if outcome.run_errors:
         return TranscriptResult(
             actual=None,
-            error="; ".join(facts.run_errors),
+            error="; ".join(outcome.run_errors),
             diagnostics=diagnostics,
         )
-    if facts.target_error is not None:
+    if outcome.target_call is opencode_adapter.TargetCallResult.ERROR:
+        target_error = outcome.target_error or "skill call did not complete"
         return TranscriptResult(
             actual=None,
-            error=f"target skill call failed: {facts.target_error}",
+            error=f"target skill call failed: {target_error}",
             diagnostics=diagnostics,
         )
-    if facts.target_completed:
-        if timed_out:
+    if outcome.target_call is opencode_adapter.TargetCallResult.COMPLETED:
+        if outcome.timed_out:
             note = "OpenCode timed out after the target skill call"
-        elif returncode != 0:
-            note = f"OpenCode exited with {returncode} after the target skill call"
+        elif outcome.returncode != 0:
+            note = (
+                f"OpenCode exited with {outcome.returncode} after the target skill call"
+            )
         else:
             note = None
         return TranscriptResult(
@@ -64,10 +64,10 @@ def interpret_transcript(
             diagnostics=diagnostics,
         )
 
-    if facts.target_incomplete:
+    if outcome.target_call is opencode_adapter.TargetCallResult.INCOMPLETE:
         error = (
             "OpenCode timed out before the target skill call completed"
-            if timed_out
+            if outcome.timed_out
             else "target skill call did not reach a terminal status"
         )
         return TranscriptResult(
@@ -75,19 +75,21 @@ def interpret_transcript(
             error=error,
             diagnostics=diagnostics,
         )
-    if timed_out:
+    if outcome.timed_out:
         return TranscriptResult(
             actual=None,
             error=f"OpenCode timed out before loading {skill_id}",
             diagnostics=diagnostics,
         )
-    if returncode != 0:
+    if outcome.returncode != 0:
         return TranscriptResult(
             actual=None,
-            error=f"OpenCode exited with {returncode} without loading {skill_id}",
+            error=(
+                f"OpenCode exited with {outcome.returncode} without loading {skill_id}"
+            ),
             diagnostics=diagnostics,
         )
-    if facts.malformed:
+    if outcome.malformed:
         return TranscriptResult(
             actual=None,
             error="transcript contained a malformed line",

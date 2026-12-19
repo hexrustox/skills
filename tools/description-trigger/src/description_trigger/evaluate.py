@@ -188,10 +188,8 @@ def _evaluate_run(
         probe = create_probe(skill_dir, skill_id, directory)
         run = run_probe(probe, case.prompt, model, timeout, standalone=standalone)
         outcome = interpret_transcript(
-            opencode_adapter.read_transcript(run.stdout, skill_id),
-            run.returncode,
+            opencode_adapter.interpret_run(run, skill_id),
             skill_id,
-            timed_out=run.timed_out,
         )
         if run.timed_out:
             outcome = replace(
