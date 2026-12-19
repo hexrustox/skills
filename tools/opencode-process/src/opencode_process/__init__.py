@@ -118,9 +118,9 @@ def run(
     )
 
 
-def _signal_process_group(pid: int, number: int) -> None:
+def _signal_process_group(pid: int, signal_number: int) -> None:
     try:
-        os.killpg(pid, number)
+        os.killpg(pid, signal_number)
     except ProcessLookupError:
         pass
 

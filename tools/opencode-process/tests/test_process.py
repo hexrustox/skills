@@ -160,6 +160,8 @@ class RunTest(OpenCodeProcessTestCase):
 
         self.assertTrue(result.timed_out)
         self.assertEqual(result.termination, Termination.SIGKILL)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(result.stderr, "")
         self.assertLess(elapsed, 5)
 
     def test_run_raises_when_opencode_cannot_be_launched(self) -> None:
