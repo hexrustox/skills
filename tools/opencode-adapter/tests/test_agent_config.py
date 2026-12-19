@@ -1,4 +1,4 @@
-"""Direct tests at the OpenCode adapter agent-config writer seam."""
+"""Direct public-interface tests for OpenCode adapter agent configuration."""
 
 from __future__ import annotations
 
@@ -8,10 +8,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from opencode_adapter import OpenCodeError, PermissionProfile, write_agent_config
+from opencode_adapter import OpenCodeError, PermissionProfile, prepare_role
 
 
-class WriteAgentConfigTest(unittest.TestCase):
+class PrepareRoleConfigTest(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.temp, ignore_errors=True)
@@ -21,18 +21,21 @@ class WriteAgentConfigTest(unittest.TestCase):
     def config_path(self) -> Path:
         return self.run_root / ".opencode" / "opencode.json"
 
-    def test_writes_run_directory_config_with_expected_shape_and_format(self) -> None:
+    def test_prepare_role_writes_config_with_expected_shape_and_format(
+        self,
+    ) -> None:
         profile = PermissionProfile(self.run_root)
         profile.allow_directory("read", ".")
         profile.allow_file("edit", "output.md")
 
-        result = write_agent_config(
-            self.run_root,
+        role = prepare_role(
             "test-agent",
             "Isolated test agent.",
+            self.run_root,
             profile,
         )
 
+        self.assertRegex(role.agent_name, r"^test-agent-[0-9a-f]{32}$")
         text = self.config_path().read_text(encoding="utf-8")
         self.assertTrue(text.endswith("\n"))
         self.assertEqual(
@@ -41,7 +44,7 @@ class WriteAgentConfigTest(unittest.TestCase):
                 {
                     "$schema": "https://opencode.ai/config.json",
                     "agents": {
-                        "test-agent": {
+                        role.agent_name: {
                             "description": "Isolated test agent.",
                             "mode": "primary",
                             "permissions": [
@@ -70,7 +73,6 @@ class WriteAgentConfigTest(unittest.TestCase):
             )
             + "\n",
         )
-        self.assertIsNone(result)
 
     def test_renders_a_declarative_permission_profile(self) -> None:
         profile = PermissionProfile(self.run_root)
@@ -79,15 +81,15 @@ class WriteAgentConfigTest(unittest.TestCase):
         profile.allow_action("glob")
         profile.allow_skill("my-skill")
 
-        write_agent_config(
-            self.run_root,
+        role = prepare_role(
             "test-agent",
             "Declarative test agent.",
+            self.run_root,
             profile,
         )
 
         document = json.loads(self.config_path().read_text(encoding="utf-8"))
-        definition = document["agents"]["test-agent"]
+        definition = document["agents"][role.agent_name]
         self.assertEqual(definition["permissions"][0]["effect"], "deny")
         self.assertEqual(
             definition["permissions"][0]["resource"],
@@ -113,44 +115,45 @@ class WriteAgentConfigTest(unittest.TestCase):
     def test_creates_missing_parent_directories(self) -> None:
         directory = self.temp / "missing" / "run"
 
-        write_agent_config(
-            directory,
+        role = prepare_role(
             "test-agent",
             "Missing parent agent.",
+            directory,
             PermissionProfile(),
         )
 
         self.assertTrue((directory / ".opencode" / "opencode.json").is_file())
+        self.assertTrue(role.agent_name.startswith("test-agent-"))
 
     def test_overwrites_existing_configuration(self) -> None:
-        write_agent_config(
-            self.run_root,
+        prepare_role(
             "first-agent",
             "First agent.",
+            self.run_root,
             PermissionProfile(),
         )
 
-        write_agent_config(
-            self.run_root,
+        second = prepare_role(
             "second-agent",
             "Second agent.",
+            self.run_root,
             PermissionProfile(),
         )
 
         document = json.loads(self.config_path().read_text(encoding="utf-8"))
-        self.assertEqual(list(document["agents"]), ["second-agent"])
+        self.assertEqual(list(document["agents"]), [second.agent_name])
         self.assertEqual(
-            document["agents"]["second-agent"]["description"], "Second agent."
+            document["agents"][second.agent_name]["description"], "Second agent."
         )
 
     def test_filesystem_failure_raises_adapter_error_with_cause(self) -> None:
         (self.run_root / ".opencode").write_text("not a directory", encoding="utf-8")
 
         with self.assertRaises(OpenCodeError) as caught:
-            write_agent_config(
-                self.run_root,
+            prepare_role(
                 "test-agent",
                 "Blocked agent.",
+                self.run_root,
                 PermissionProfile(),
             )
 

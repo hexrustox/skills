@@ -1,23 +1,20 @@
-"""Shared OpenCode adapter for runs, version probing, transcripts, and config."""
+"""Shared OpenCode adapter for role execution, version probing, and transcripts."""
 
 from __future__ import annotations
 
 import json
 import os
 import re
-import signal
 import subprocess
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import IntEnum, StrEnum
-from pathlib import Path
 from typing import Any
 
 __all__ = [
     "OpenCodeError",
     "OtherSkillCall",
     "PermissionProfile",
-    "ProcessRun",
     "Role",
     "RoleRun",
     "Termination",
@@ -25,9 +22,7 @@ __all__ = [
     "prepare_role",
     "read_transcript",
     "read_version",
-    "run",
     "run_role",
-    "write_agent_config",
 ]
 
 _TERMINATION_GRACE_SECONDS = 1.0
@@ -307,21 +302,6 @@ class Termination(StrEnum):
 
 
 @dataclass(frozen=True)
-class ProcessRun:
-    """The captured outcome of one OpenCode run."""
-
-    returncode: int
-    stdout: str
-    stderr: str
-    termination: Termination | None = None
-
-    @property
-    def timed_out(self) -> bool:
-        """Whether the process exceeded its timeout."""
-        return self.termination is not None
-
-
-@dataclass(frozen=True)
 class OtherSkillCall:
     """Another skill called in a transcript and its latest reported status."""
 
@@ -340,86 +320,6 @@ class TranscriptFacts:
     run_errors: tuple[str, ...] = ()
     malformed: bool = False
     final_output: str = ""
-
-
-def run(
-    cwd: str | os.PathLike[str],
-    agent: str,
-    model: str,
-    prompt: str,
-    timeout: float | None = None,
-    *,
-    standalone: bool = False,
-) -> ProcessRun:
-    """Run OpenCode once in ``cwd`` and capture its streams and exit status."""
-    directory = os.fspath(cwd)
-    command = [
-        "opencode",
-        "run",
-        "--format",
-        "json",
-        "--agent",
-        agent,
-        "--model",
-        model,
-        "--archived",
-    ]
-    if standalone:
-        command.append("--standalone")
-    try:
-        process = subprocess.Popen(
-            command,
-            cwd=directory,
-            env={**os.environ, "PWD": directory},
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            start_new_session=True,
-        )
-    except OSError as error:
-        raise OpenCodeError(
-            f"could not run OpenCode in {directory}: {error}"
-        ) from error
-
-    termination: Termination | None = None
-    try:
-        stdout, stderr = process.communicate(input=prompt, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        termination = Termination.SIGTERM
-        _signal_process_group(process.pid, signal.SIGTERM)
-        try:
-            stdout, stderr = process.communicate(timeout=_TERMINATION_GRACE_SECONDS)
-        except subprocess.TimeoutExpired:
-            termination = Termination.SIGKILL
-            _signal_process_group(process.pid, signal.SIGKILL)
-            try:
-                stdout, stderr = process.communicate(timeout=_TERMINATION_GRACE_SECONDS)
-            except subprocess.TimeoutExpired:
-                # A descendant that escaped the process group can hold the
-                # capture pipes open after the direct process is gone.
-                if process.stdout is not None:
-                    process.stdout.close()
-                if process.stderr is not None:
-                    process.stderr.close()
-                process.wait()
-                stdout, stderr = "", ""
-
-    return ProcessRun(
-        returncode=process.returncode,
-        stdout=stdout,
-        stderr=stderr,
-        termination=termination,
-    )
-
-
-def _signal_process_group(pid: int, signal_number: int) -> None:
-    try:
-        os.killpg(pid, signal_number)
-    except ProcessLookupError:
-        pass
 
 
 def read_transcript(text: str, skill_id: str) -> TranscriptFacts:
@@ -528,33 +428,6 @@ def _skill_identifiers(value: Any) -> tuple[str, ...]:
         for field in ("id", "name")
         if isinstance(candidate := value.get(field), str) and candidate
     )
-
-
-def write_agent_config(
-    directory: str | os.PathLike[str],
-    agent_name: str,
-    description: str,
-    profile: PermissionProfile,
-) -> None:
-    """Write the run directory's OpenCode agent configuration."""
-    config_path = Path(directory) / ".opencode" / "opencode.json"
-    config = {
-        "$schema": "https://opencode.ai/config.json",
-        "agents": {
-            agent_name: {
-                "description": description,
-                "mode": "primary",
-                "permissions": profile._render_rules(),
-            }
-        },
-    }
-    try:
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-        config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
-    except OSError as error:
-        raise OpenCodeError(
-            f"could not write OpenCode agent config in {directory}: {error}"
-        ) from error
 
 
 def read_version() -> str:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import signal
 import tempfile
 import time
 import unittest
@@ -247,6 +248,34 @@ class RunRoleTest(RoleAdapterTestCase):
         )
         self.assertGreaterEqual(elapsed, 1.1)
         self.assertLess(elapsed, 4)
+
+    def test_escaped_descendant_holding_pipes_does_not_hang_the_run(self) -> None:
+        descendant_marker = self.temp / "descendant-pid"
+        self.use_environment(
+            FAKE_OPENCODE_SLEEP="30",
+            FAKE_OPENCODE_IGNORE_SIGTERM="1",
+            FAKE_OPENCODE_SPAWN_DESCENDANT="1",
+            FAKE_OPENCODE_DESCENDANT_PID=str(descendant_marker),
+        )
+        role = self.prepared_role()
+
+        started = time.monotonic()
+        try:
+            result = run_role(role, "prompt", "test/model", timeout=0.2)
+        finally:
+            if descendant_marker.is_file():
+                descendant = int(descendant_marker.read_text(encoding="utf-8"))
+                try:
+                    os.kill(descendant, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        elapsed = time.monotonic() - started
+
+        self.assertTrue(result.timed_out)
+        self.assertEqual(result.termination, Termination.SIGKILL)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(result.stderr, "")
+        self.assertLess(elapsed, 5)
 
 
 class RoleRunTimeoutMessageTest(unittest.TestCase):

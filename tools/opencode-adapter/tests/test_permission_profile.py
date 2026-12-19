@@ -10,17 +10,17 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from opencode_adapter import PermissionProfile, write_agent_config
+from opencode_adapter import PermissionProfile, prepare_role
 
 
 def _rendered_permissions(profile: PermissionProfile) -> list[dict[str, str]]:
     directory = Path(tempfile.mkdtemp())
     try:
-        write_agent_config(directory, "test-agent", "Test agent.", profile)
+        role = prepare_role("test-role", "Test agent.", directory, profile)
         document = json.loads(
             (directory / ".opencode" / "opencode.json").read_text(encoding="utf-8")
         )
-        return document["agents"]["test-agent"]["permissions"]
+        return document["agents"][role.agent_name]["permissions"]
     finally:
         shutil.rmtree(directory, ignore_errors=True)
 
