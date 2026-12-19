@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from description_trigger.probe import ProbeError, create_probe, probe_profile
-from opencode_adapter import OpenCodeError
+from opencode_adapter import OpenCodeError, PermissionProfile
 
 
 class ProbeProfileTest(unittest.TestCase):
@@ -48,6 +48,31 @@ class ProbePreparationTest(unittest.TestCase):
             ).is_file()
         )
         self.assertTrue((self.directory / ".opencode" / "opencode.json").is_file())
+
+    def test_create_probe_configures_only_the_target_skill(self) -> None:
+        profiles = []
+
+        def capture_profile(
+            directory: Path,
+            agent_name: str,
+            description: str,
+            profile: PermissionProfile,
+        ) -> None:
+            profiles.append((directory, agent_name, description, profile))
+
+        with mock.patch(
+            "opencode_adapter.write_agent_config", side_effect=capture_profile
+        ):
+            probe = create_probe(self.skill, "my-skill", self.directory)
+
+        self.assertEqual(len(profiles), 1)
+        directory, agent_name, description, profile = profiles[0]
+        self.assertEqual(directory, self.directory)
+        self.assertEqual(agent_name, probe.agent_name)
+        self.assertEqual(description, "Isolated description-trigger probe.")
+        self.assertTrue(profile.allows("skill", "my-skill"))
+        self.assertFalse(profile.allows("skill", "other-skill"))
+        self.assertFalse(profile.allows("read", "SKILL.md"))
 
     def test_adapter_config_failure_carries_probe_context(self) -> None:
         with (
