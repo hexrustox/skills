@@ -50,6 +50,24 @@ class TargetCallPolicyTest(unittest.TestCase):
             ),
         )
 
+    def test_target_error_is_reported_before_nonzero_exit(self) -> None:
+        result = interpret_transcript(
+            outcome(
+                TargetCallResult.ERROR,
+                target_error="denied",
+                returncode=1,
+            ),
+            SKILL_ID,
+        )
+
+        self.assertEqual(
+            result,
+            TranscriptResult(
+                actual=None,
+                error="target skill call failed: denied",
+            ),
+        )
+
     def test_incomplete_target_call_is_undecidable(self) -> None:
         result = interpret_transcript(outcome(TargetCallResult.INCOMPLETE), SKILL_ID)
 

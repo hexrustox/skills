@@ -80,6 +80,10 @@ class TargetCallClassificationTest(unittest.TestCase):
 
         self.assertEqual(outcome.target_call, TargetCallResult.COMPLETED)
         self.assertIsNone(outcome.target_error)
+        self.assertEqual(outcome.other_skills, ())
+        self.assertEqual(outcome.run_errors, ())
+        self.assertFalse(outcome.malformed)
+        self.assertEqual(outcome.final_output, "")
 
     def test_target_error_produces_error_result_with_message(self) -> None:
         outcome = interpret_run(
@@ -432,6 +436,14 @@ class ObservationTest(unittest.TestCase):
 
         self.assertEqual(outcome.final_output, "second message!")
         self.assertFalse(outcome.malformed)
+
+    def test_final_output_is_empty_without_text_chunks(self) -> None:
+        for text in ("", "\n", json.dumps(text_event(""))):
+            with self.subTest(text=text):
+                outcome = interpret_run(captured_run(text), "target-skill")
+
+                self.assertEqual(outcome.final_output, "")
+                self.assertFalse(outcome.malformed)
 
     def test_text_parts_without_message_identities_are_ignored(self) -> None:
         outcome = interpret_run(

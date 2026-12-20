@@ -21,20 +21,27 @@ class PublicInterfaceTest(unittest.TestCase):
                 self.assertFalse(hasattr(opencode_adapter, retired))
                 self.assertNotIn(retired, opencode_adapter.__all__)
 
-    def test_version_transcript_and_permission_interfaces_remain_public(
+    def test_transcript_facts_entry_points_are_retired(self) -> None:
+        for retired in ("TranscriptFacts", "read_transcript"):
+            with self.subTest(retired=retired):
+                self.assertFalse(hasattr(opencode_adapter, retired))
+                self.assertNotIn(retired, opencode_adapter.__all__)
+
+    def test_version_outcome_and_permission_interfaces_remain_public(
         self,
     ) -> None:
         for public in (
             "OpenCodeError",
+            "OpenCodeRunOutcome",
             "OtherSkillCall",
             "PermissionProfile",
             "ProcessRun",
             "Role",
             "RoleRun",
+            "TargetCallResult",
             "Termination",
-            "TranscriptFacts",
+            "interpret_run",
             "prepare_role",
-            "read_transcript",
             "read_version",
             "run_role",
         ):

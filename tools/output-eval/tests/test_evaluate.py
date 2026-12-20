@@ -731,22 +731,6 @@ class EvaluateLoadTest(EvaluateTestCase):
         self.assertEqual(self.calls_for("grader"), [])
         self.assertEqual(len(self.calls_for("feedback")), 1)
 
-    def test_errored_target_call_after_a_completed_one_is_error(self) -> None:
-        self.write_case()
-        self.write_fake_responses(
-            default={
-                "stdout": skill_call_stdout("my-skill")
-                + skill_call_stdout("my-skill", status="error"),
-                "exit": 0,
-            }
-        )
-
-        result = self.evaluate()
-
-        self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn("ERROR summarize-invoice", result.stdout)
-        self.assertIn("Error: target skill call failed: denied", result.stdout)
-
     def test_other_skill_call_does_not_count_as_the_target_skill(self) -> None:
         self.write_case()
         self.write_fake_responses(
@@ -758,32 +742,6 @@ class EvaluateLoadTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("ERROR summarize-invoice", result.stdout)
         self.assertIn("Diagnostic: other skill loaded: another-skill", result.stdout)
-
-    def test_skill_id_match_is_exact(self) -> None:
-        self.write_case()
-        self.write_fake_responses(
-            default={"stdout": skill_call_stdout("my-skill-extra"), "exit": 0}
-        )
-
-        result = self.evaluate()
-
-        self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn("ERROR summarize-invoice", result.stdout)
-        self.assertIn("Diagnostic: other skill loaded: my-skill-extra", result.stdout)
-
-    def test_legacy_name_field_is_recognized(self) -> None:
-        self.write_case()
-        self.write_fake_responses(
-            default={
-                "stdout": skill_call_stdout("my-skill", field="name"),
-                "exit": 0,
-            }
-        )
-
-        result = self.evaluate()
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("PASS summarize-invoice load=LOADED", result.stdout)
 
     def test_run_level_error_after_completed_target_call_still_loads(self) -> None:
         self.write_case()
