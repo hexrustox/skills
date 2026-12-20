@@ -20,7 +20,7 @@ def outcome(
     target_call: TargetCallResult = TargetCallResult.ABSENT,
     *,
     target_error: str | None = None,
-    timed_out: bool = False,
+    timeout: TimeoutObservation | None = None,
     returncode: int = 0,
     other_skills: tuple[OtherSkillCall, ...] = (),
     run_errors: tuple[str, ...] = (),
@@ -29,16 +29,16 @@ def outcome(
     return OpenCodeRunOutcome(
         target_call=target_call,
         target_error=target_error,
-        timeout=(
-            TimeoutObservation(limit=30, termination=Termination.SIGTERM)
-            if timed_out
-            else None
-        ),
+        timeout=timeout,
         returncode=returncode,
         other_skills=other_skills,
         run_errors=run_errors,
         malformed=malformed,
     )
+
+
+TIMEOUT = TimeoutObservation(limit=30, termination=Termination.SIGTERM)
+TIMEOUT_DIAGNOSTIC = "probe timed out after 30s; sent SIGTERM"
 
 
 class TargetCallPolicyTest(unittest.TestCase):
@@ -87,7 +87,7 @@ class TargetCallPolicyTest(unittest.TestCase):
 
     def test_incomplete_target_call_with_timeout_is_undecidable(self) -> None:
         result = interpret_transcript(
-            outcome(TargetCallResult.INCOMPLETE, timed_out=True),
+            outcome(TargetCallResult.INCOMPLETE, timeout=TIMEOUT),
             SKILL_ID,
         )
 
@@ -96,6 +96,7 @@ class TargetCallPolicyTest(unittest.TestCase):
             TranscriptResult(
                 actual=None,
                 error="OpenCode timed out before the target skill call completed",
+                diagnostics=(TIMEOUT_DIAGNOSTIC,),
             ),
         )
 
@@ -167,7 +168,7 @@ class RunErrorPolicyTest(unittest.TestCase):
 class TimeoutPolicyTest(unittest.TestCase):
     def test_timeout_after_completed_target_call_triggers_with_note(self) -> None:
         result = interpret_transcript(
-            outcome(TargetCallResult.COMPLETED, timed_out=True),
+            outcome(TargetCallResult.COMPLETED, timeout=TIMEOUT),
             SKILL_ID,
         )
 
@@ -176,23 +177,25 @@ class TimeoutPolicyTest(unittest.TestCase):
             TranscriptResult(
                 actual=True,
                 note="OpenCode timed out after the target skill call",
+                diagnostics=(TIMEOUT_DIAGNOSTIC,),
             ),
         )
 
     def test_timeout_before_target_call_is_undecidable(self) -> None:
-        result = interpret_transcript(outcome(timed_out=True), SKILL_ID)
+        result = interpret_transcript(outcome(timeout=TIMEOUT), SKILL_ID)
 
         self.assertEqual(
             result,
             TranscriptResult(
                 actual=None,
                 error="OpenCode timed out before loading my-skill",
+                diagnostics=(TIMEOUT_DIAGNOSTIC,),
             ),
         )
 
     def test_timeout_note_outranks_nonzero_exit_note(self) -> None:
         result = interpret_transcript(
-            outcome(TargetCallResult.COMPLETED, timed_out=True, returncode=143),
+            outcome(TargetCallResult.COMPLETED, timeout=TIMEOUT, returncode=143),
             SKILL_ID,
         )
 
@@ -201,6 +204,62 @@ class TimeoutPolicyTest(unittest.TestCase):
             TranscriptResult(
                 actual=True,
                 note="OpenCode timed out after the target skill call",
+                diagnostics=(TIMEOUT_DIAGNOSTIC,),
+            ),
+        )
+
+    def test_timeout_diagnostic_survives_a_run_error(self) -> None:
+        result = interpret_transcript(
+            outcome(
+                TargetCallResult.COMPLETED,
+                run_errors=("probe failed",),
+                timeout=TIMEOUT,
+            ),
+            SKILL_ID,
+        )
+
+        self.assertEqual(
+            result,
+            TranscriptResult(
+                actual=None,
+                error="probe failed",
+                diagnostics=("probe failed", TIMEOUT_DIAGNOSTIC),
+            ),
+        )
+
+    def test_timeout_diagnostic_survives_a_target_call_error(self) -> None:
+        result = interpret_transcript(
+            outcome(
+                TargetCallResult.ERROR,
+                target_error="denied",
+                timeout=TIMEOUT,
+            ),
+            SKILL_ID,
+        )
+
+        self.assertEqual(
+            result,
+            TranscriptResult(
+                actual=None,
+                error="target skill call failed: denied",
+                diagnostics=(TIMEOUT_DIAGNOSTIC,),
+            ),
+        )
+
+    def test_timeout_diagnostic_reports_limit_and_sigkill_termination(self) -> None:
+        result = interpret_transcript(
+            outcome(
+                timeout=TimeoutObservation(limit=0.5, termination=Termination.SIGKILL)
+            ),
+            SKILL_ID,
+        )
+
+        self.assertEqual(
+            result,
+            TranscriptResult(
+                actual=None,
+                error="OpenCode timed out before loading my-skill",
+                diagnostics=("probe timed out after 0.5s; sent SIGTERM, then SIGKILL",),
             ),
         )
 

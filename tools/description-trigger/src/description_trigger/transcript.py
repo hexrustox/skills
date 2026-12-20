@@ -35,6 +35,8 @@ def interpret_transcript(
         )
         + outcome.run_errors
     )
+    if outcome.timeout is not None:
+        diagnostics += (opencode_adapter.format_timeout(outcome.timeout, "probe"),)
 
     if outcome.run_errors:
         return TranscriptResult(
