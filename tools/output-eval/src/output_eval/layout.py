@@ -21,6 +21,7 @@ RESERVED_DIRECTORY = ".opencode"
 HARNESS_DIRECTORY = ".harness"
 HARNESS_SKILL_DIRECTORY = Path(HARNESS_DIRECTORY) / "skill"
 WORKSPACE_DIRECTORY = "workspace"
+ORIGINAL_WORKSPACE_DIRECTORY = "original"
 SKILL_FILE = "SKILL.md"
 SPEC_FILE = "SPEC.md"
 SKILLS_DIRECTORY = Path(RESERVED_DIRECTORY) / "skills"
@@ -86,12 +87,13 @@ def is_reserved_harness_path(destination: str) -> bool:
 
 @dataclass(frozen=True)
 class CaseLayout:
-    """One case's directory, workspace, and artifact locations."""
+    """One case's directory, workspace, original workspace, and artifacts."""
 
     case_id: str
     skill_id: str
     directory: Path
     workspace: Path
+    original_workspace: Path
 
     def create_case_directory(self) -> None:
         """Create the case directory."""
@@ -102,12 +104,14 @@ class CaseLayout:
         self.workspace.mkdir()
 
     def stage_fixtures(self, fixtures_dir: Path, fixtures: Iterable[Fixture]) -> None:
-        """Copy mapped fixture files into the workspace, preserving their modes."""
+        """Copy mapped fixture files into workspace and original, preserving modes."""
+        self.original_workspace.mkdir(parents=True, exist_ok=True)
         for fixture in fixtures:
             source = fixtures_dir / fixture.source
-            destination = self.workspace / fixture.destination
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, destination)
+            for destination_root in (self.workspace, self.original_workspace):
+                destination = destination_root / fixture.destination
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, destination)
 
     def stage_skill_resources(self, skill_dir: Path) -> None:
         """Stage the target workspace copy of the skill, excluding its SPEC."""
@@ -155,6 +159,7 @@ class RunLayout:
             skill_id=self.skill_id,
             directory=directory,
             workspace=directory / WORKSPACE_DIRECTORY,
+            original_workspace=directory / ORIGINAL_WORKSPACE_DIRECTORY,
         )
 
     def stage_harness_skill_resources(self, skill_dir: Path) -> None:

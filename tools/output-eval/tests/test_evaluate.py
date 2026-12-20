@@ -175,6 +175,9 @@ class EvaluateTestCase(unittest.TestCase):
     def workspace(self, identifier: str = "summarize-invoice") -> Path:
         return self.case_directory(identifier) / "workspace"
 
+    def original_workspace(self, identifier: str = "summarize-invoice") -> Path:
+        return self.case_directory(identifier) / "original"
+
     def invocation(self, identifier: str = "summarize-invoice") -> dict[str, Any]:
         return json.loads(
             (self.capture / f"{identifier}.json").read_text(encoding="utf-8")
@@ -445,6 +448,111 @@ class EvaluateLayoutTest(EvaluateTestCase):
             result.stdout,
         )
         self.assertFalse(self.marker.exists(), "rejected skill launched OpenCode")
+
+    def test_case_without_fixtures_gets_an_empty_original_workspace(self) -> None:
+        self.write_case()
+        self.write_fake_responses(default=self.loaded_response())
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        original = self.original_workspace()
+        self.assertTrue(original.is_dir())
+        self.assertEqual(list(original.iterdir()), [])
+        self.assertFalse((original / ".opencode").exists())
+
+    def test_original_workspace_keeps_nested_fixtures_and_modes_and_leaves_sources(
+        self,
+    ) -> None:
+        case = self.write_case(files={"source/invoice.txt": "docs/nested/invoice.txt"})
+        source = self.write_fixture(case, "source/invoice.txt", "Total: 42\n")
+        source.chmod(0o640)
+        self.write_fake_responses(default=self.loaded_response())
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        original = self.original_workspace()
+        destination = original / "docs" / "nested" / "invoice.txt"
+        self.assertEqual(
+            sorted(
+                path.relative_to(original).as_posix()
+                for path in original.rglob("*")
+                if path.is_file()
+            ),
+            ["docs/nested/invoice.txt"],
+        )
+        self.assertEqual(destination.read_text(encoding="utf-8"), "Total: 42\n")
+        self.assertEqual(os.stat(destination).st_mode & 0o777, 0o640)
+        self.assertEqual(
+            (self.workspace() / "docs" / "nested" / "invoice.txt").read_text(
+                encoding="utf-8"
+            ),
+            "Total: 42\n",
+        )
+        self.assertEqual(source.read_text(encoding="utf-8"), "Total: 42\n")
+        self.assertEqual(os.stat(source).st_mode & 0o777, 0o640)
+
+    def test_target_edits_and_deletions_leave_the_original_workspace_unchanged(
+        self,
+    ) -> None:
+        case = self.write_case(
+            files={
+                "input.txt": "input.txt",
+                "remove.txt": "remove.txt",
+            }
+        )
+        self.write_fixture(case, "input.txt", "original input\n")
+        self.write_fixture(case, "remove.txt", "original remove\n")
+        self.write_fake_responses(
+            default={
+                **self.loaded_response(),
+                "write_files": {"input.txt": "edited input\n", "new.txt": "new\n"},
+                "delete_files": ["remove.txt"],
+            }
+        )
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        workspace = self.workspace()
+        original = self.original_workspace()
+        self.assertEqual(
+            (workspace / "input.txt").read_text(encoding="utf-8"), "edited input\n"
+        )
+        self.assertFalse((workspace / "remove.txt").exists())
+        self.assertTrue((workspace / "new.txt").is_file())
+        self.assertEqual(
+            (original / "input.txt").read_text(encoding="utf-8"),
+            "original input\n",
+        )
+        self.assertEqual(
+            (original / "remove.txt").read_text(encoding="utf-8"),
+            "original remove\n",
+        )
+        self.assertFalse((original / "new.txt").exists())
+
+    def test_original_workspace_staging_failure_is_a_case_error_before_target(
+        self,
+    ) -> None:
+        case = self.write_case(files={"input.txt": "input.txt"})
+        self.write_fixture(case, "input.txt")
+        self.write_fake_responses(default=self.loaded_response())
+        from shutil import copy2 as real_copy2
+
+        def copy2(source: str, destination: str, *args: Any, **kwargs: Any) -> Any:
+            if "original" in Path(destination).parts:
+                raise OSError("original staging failed")
+            return real_copy2(source, destination, *args, **kwargs)
+
+        with mock.patch("output_eval.layout.shutil.copy2", side_effect=copy2):
+            result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR summarize-invoice", result.stdout)
+        self.assertIn("Error: original staging failed", result.stdout)
+        self.assertEqual(self.calls_for("target"), [])
+        self.assertFalse((self.capture / "summarize-invoice.json").exists())
 
     def test_each_case_gets_a_fresh_workspace_and_target_agent(self) -> None:
         first = self.write_case(files={"input.txt": "input.txt"})
@@ -1732,7 +1840,8 @@ class EvaluateCleanupTest(EvaluateTestCase):
         self.assertIn(feedback_text.rstrip("\n"), result.stdout)
 
     def test_keep_retains_a_clean_run_and_reports_it_as_kept(self) -> None:
-        self.write_case()
+        case = self.write_case(files={"input.txt": "input.txt"})
+        self.write_fixture(case, "input.txt")
         self.write_fake_responses(default=self.loaded_response())
 
         result = self.evaluate()
@@ -1741,6 +1850,12 @@ class EvaluateCleanupTest(EvaluateTestCase):
         run_root = self.run_root_from(result.stdout, "kept")
         self.assertTrue(run_root.is_dir(), "--keep did not retain the run root")
         self.assertEqual(self.run_directories(), [run_root])
+        self.assertEqual(
+            (run_root / "summarize-invoice" / "original" / "input.txt").read_text(
+                encoding="utf-8"
+            ),
+            "fixture\n",
+        )
 
     def test_failed_case_keeps_the_run_root(self) -> None:
         self.write_case()
@@ -1868,6 +1983,7 @@ class EvaluateCleanupTest(EvaluateTestCase):
         result = self.evaluate(keep=False)
 
         self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("(deleted)", result.stdout)
         self.assertEqual(list(self.tmp.iterdir()), [])
         self.assertTrue(self.tmp.is_dir())
 

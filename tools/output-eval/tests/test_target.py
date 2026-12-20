@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import stat
 import tempfile
 import unittest
 from pathlib import Path
@@ -34,8 +35,12 @@ class TargetProfileTest(unittest.TestCase):
         for path in (
             "../outside.txt",
             "../other/input.txt",
+            "../original",
+            "../original/input.txt",
             "/etc/passwd",
             str(self.workspace.parent / "outside.txt"),
+            str(self.workspace.parent / "original"),
+            str(self.workspace.parent / "original" / "input.txt"),
         ):
             with self.subTest(path=path):
                 self.assertFalse(self.profile.allows("read", path))
@@ -60,8 +65,12 @@ class TargetProfileTest(unittest.TestCase):
             str(self.workspace / ".opencode" / "opencode.json"),
             str(self.workspace / "AGENTS.md"),
             "../outside.txt",
+            "../original",
+            "../original/input.txt",
             "/etc/passwd",
             str(self.workspace.parent / "outside.txt"),
+            str(self.workspace.parent / "original"),
+            str(self.workspace.parent / "original" / "input.txt"),
         ):
             with self.subTest(path=path):
                 self.assertFalse(self.profile.allows("edit", path))
@@ -115,6 +124,51 @@ class TargetPreparationTest(unittest.TestCase):
             )
         )
         self.assertEqual(set(config["agents"]), {role.agent_name})
+        self.assertTrue(self.layout.original_workspace.is_dir())
+        self.assertEqual(list(self.layout.original_workspace.iterdir()), [])
+
+    def test_prepare_case_populates_the_original_workspace_from_fixture_sources(
+        self,
+    ) -> None:
+        fixtures = self.case / "files"
+        source = fixtures / "input" / "invoice.txt"
+        source.parent.mkdir(parents=True)
+        source.write_text("Total: 42\n", encoding="utf-8")
+        source.chmod(0o640)
+        (self.case / "eval.json").write_text(
+            json.dumps(
+                {
+                    "prompt": "Summarize the invoice.",
+                    "files": {"input/invoice.txt": "docs/nested/invoice.txt"},
+                }
+            ),
+            encoding="utf-8",
+        )
+        suite = load_suite(self.skill)
+
+        prepare_case(suite, suite.cases[0], self.layout)
+
+        original = self.layout.original_workspace
+        self.assertEqual(
+            sorted(
+                path.relative_to(original).as_posix()
+                for path in original.rglob("*")
+                if path.is_file()
+            ),
+            ["docs/nested/invoice.txt"],
+        )
+        destination = original / "docs" / "nested" / "invoice.txt"
+        self.assertEqual(destination.read_text(encoding="utf-8"), "Total: 42\n")
+        self.assertEqual(
+            stat.S_IMODE(destination.stat().st_mode),
+            0o640,
+        )
+        self.assertEqual(
+            stat.S_IMODE(source.stat().st_mode),
+            0o640,
+        )
+        self.assertEqual(source.read_text(encoding="utf-8"), "Total: 42\n")
+        self.assertFalse((original / ".opencode").exists())
 
     def test_prepare_case_wraps_target_filesystem_failure(self) -> None:
         suite = load_suite(self.skill)

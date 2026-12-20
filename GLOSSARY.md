@@ -34,3 +34,11 @@ _Avoid_: agent run, process run
 **permission profile**:
 The composed policy for one OpenCode role, owning both its effective access and its OpenCode permission representation.
 _Avoid_: permission rules, rule list
+
+**workspace**:
+The per-case mutable area holding the case's fixture files and any files the target role creates or edits.
+_Avoid_: working folder, target folder, sandbox
+
+**original workspace**:
+The read-only pre-target fixture state of a **workspace**, kept for the grader and feedback roles to compare the produced result against.
+_Avoid_: baseline, fixture copy, initial workspace, snapshot

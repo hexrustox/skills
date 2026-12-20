@@ -49,6 +49,7 @@ class RunLayoutLocationTest(LayoutTestCase):
         self.assertEqual(case.case_id, "summarize-invoice")
         self.assertEqual(case.directory, self.run_root / "summarize-invoice")
         self.assertEqual(case.workspace, case.directory / "workspace")
+        self.assertEqual(case.original_workspace, case.directory / "original")
 
     def test_layout_exposes_harness_and_role_working_directories(self) -> None:
         self.assertEqual(self.layout.run_root, self.run_root)
@@ -209,6 +210,22 @@ class WorkspaceDigestTest(LayoutTestCase):
 
         self.assertEqual(set(digests), {"regular.txt"})
 
+    def test_digests_cover_only_the_workspace_not_the_original_workspace(self) -> None:
+        case = self.layout.case("summarize-invoice")
+        case.workspace.mkdir(parents=True)
+        case.original_workspace.mkdir()
+        (case.workspace / "edited.txt").write_text("edited\n", encoding="utf-8")
+        (case.original_workspace / "fixture.txt").write_text(
+            "fixture\n", encoding="utf-8"
+        )
+
+        digests = case.workspace_digests()
+
+        self.assertEqual(
+            digests,
+            {"edited.txt": hashlib.sha256(b"edited\n").hexdigest()},
+        )
+
 
 class WorkspaceStagingTest(LayoutTestCase):
     def fixtures_directory(self, case_id: str = "summarize-invoice") -> Path:
@@ -229,6 +246,20 @@ class WorkspaceStagingTest(LayoutTestCase):
 
         self.assertTrue(case.workspace.is_dir())
         self.assertEqual(list(case.directory.iterdir()), [case.workspace])
+
+    def test_stage_fixtures_creates_an_empty_original_workspace_without_fixtures(
+        self,
+    ) -> None:
+        self.run_root.mkdir()
+        case = self.layout.case("summarize-invoice")
+        case.create_case_directory()
+        case.create_workspace()
+
+        case.stage_fixtures(self.fixtures_directory(), ())
+
+        self.assertTrue(case.original_workspace.is_dir())
+        self.assertEqual(list(case.original_workspace.iterdir()), [])
+        self.assertEqual(list(case.workspace.iterdir()), [])
 
     def test_stage_fixtures_copies_only_mapped_files_and_preserves_modes(
         self,
@@ -255,29 +286,40 @@ class WorkspaceStagingTest(LayoutTestCase):
             ),
         )
 
-        workspace = case.workspace
+        for destination in (case.workspace, case.original_workspace):
+            with self.subTest(destination=destination.name):
+                self.assertEqual(
+                    sorted(
+                        path.relative_to(destination).as_posix()
+                        for path in destination.rglob("*")
+                        if path.is_file()
+                    ),
+                    ["docs/notes.md", "input/invoice.txt"],
+                )
+                self.assertEqual(
+                    (destination / "input" / "invoice.txt").read_text(encoding="utf-8"),
+                    "Total: 42\n",
+                )
+                self.assertEqual(
+                    (destination / "docs" / "notes.md").read_text(encoding="utf-8"),
+                    "Notes\n",
+                )
+                self.assertEqual(
+                    stat.S_IMODE(
+                        (destination / "input" / "invoice.txt").stat().st_mode
+                    ),
+                    0o640,
+                )
+                self.assertEqual(
+                    stat.S_IMODE((destination / "docs" / "notes.md").stat().st_mode),
+                    0o600,
+                )
         self.assertEqual(
-            sorted(
-                path.relative_to(workspace).as_posix()
-                for path in workspace.rglob("*")
-                if path.is_file()
-            ),
-            ["docs/notes.md", "input/invoice.txt"],
-        )
-        self.assertEqual(
-            (workspace / "input" / "invoice.txt").read_text(encoding="utf-8"),
-            "Total: 42\n",
-        )
-        self.assertEqual(
-            (workspace / "docs" / "notes.md").read_text(encoding="utf-8"),
-            "Notes\n",
-        )
-        self.assertEqual(
-            stat.S_IMODE((workspace / "input" / "invoice.txt").stat().st_mode),
+            stat.S_IMODE(invoice.stat().st_mode),
             0o640,
         )
         self.assertEqual(
-            stat.S_IMODE((workspace / "docs" / "notes.md").stat().st_mode),
+            stat.S_IMODE(notes.stat().st_mode),
             0o600,
         )
 

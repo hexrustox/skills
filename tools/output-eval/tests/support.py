@@ -214,6 +214,9 @@ elif role == "feedback":
         feedback_path.unlink(missing_ok=True)
     elif "feedback_text" in response:
         feedback_path.write_text(response["feedback_text"], encoding="utf-8")
+for name in response.get("delete_files", []):
+    path = cwd / name
+    path.unlink(missing_ok=True)
 for name, content in response.get("write_files", {}).items():
     path = cwd / name
     path.parent.mkdir(parents=True, exist_ok=True)
