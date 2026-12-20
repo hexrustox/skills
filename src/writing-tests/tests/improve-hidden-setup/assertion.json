@@ -6,5 +6,6 @@
   "single-act": "The test has one act: a single call to tax_cents after constructing the invoice.",
   "no-real-date-dependency": "The invoice's issued_on date is a fixed date or absent rather than date.today().",
   "assertion-diagnostic": "The assertion has an explicit failure message containing the input subtotal, expected tax, and actual tax.",
+  "uses-framework-assertion": "The test uses an assert statement or a framework matcher rather than a hand-written if branch that raises or calls pytest.fail.",
   "production-code-unchanged": "src/invoices.py is unchanged from the provided fixture."
 }

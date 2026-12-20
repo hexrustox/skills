@@ -1,5 +1,5 @@
 {
-  "prompt": "Revise tests/test_invoice.py in place to improve its construction without changing the behavior it claims to prove: a draft invoice with a $50 subtotal has zero tax. The source implementation is in src/invoices.py.",
+  "prompt": "Revise tests/test_invoice.py in place to improve its construction without changing the behavior it claims to prove: a draft invoice with a 5000-cent subtotal has zero tax. The source implementation is in src/invoices.py.",
   "files": {
     "src/invoices.py": "src/invoices.py",
     "tests/test_invoice.py": "tests/test_invoice.py"

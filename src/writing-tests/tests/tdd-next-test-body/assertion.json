@@ -3,7 +3,8 @@
   "test-shows-relevant-order-data": "The test makes the outcome-determining order data—the 10000-cent subtotal and the placed-on date before 2026-01-01—visible as concrete values; incidental identifiers such as customer_id may be hidden in a small local helper or factory.",
   "test-uses-fake-repository-and-fixed-clock": "The test injects a fake OrderRepository and a fixed clock into OrderService instead of using the real repository or system clock.",
   "test-has-one-act": "The test performs one act: a single call to OrderService.checkout.",
-  "test-asserts-discounted-total": "The test asserts that the order's subtotal changes from 10000 cents to 9000 cents.",
-  "test-failure-message-reports-input-expected-actual": "The discount assertion has an explicit failure message containing the input subtotal, expected discounted total, and actual discounted total.",
+  "test-asserts-discounted-total": "The test asserts that checkout returns an order with a 9000-cent subtotal, down from the 10000-cent input subtotal.",
+  "test-failure-message-reports-input-expected-actual": "The discount assertion's explicit failure message contains the input subtotal, expected discounted total, and actual discounted total.",
+  "uses-framework-assertion": "The test uses an assert statement or a framework matcher rather than a hand-written if branch that raises or calls pytest.fail.",
   "production-code-unchanged": "src/orders.py is unchanged from the provided fixture."
 }

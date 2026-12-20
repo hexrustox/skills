@@ -25,7 +25,7 @@ Done when each touched test:
 
 - states its condition and expected outcome in its name;
 - makes outcome-relevant data visible and hides only incidental setup;
-- shows one act, or a clearly marked workflow when the sequence is the behavior;
+- shows one act, or a clearly marked workflow—an explicit comment in the test body naming the sequence as one workflow—when the sequence is the behavior;
 - asserts the chosen outcome with assertions that distinguish it from a plausible wrong outcome and have an explicit failure message reporting the input, expected value, and actual value;
 - reaches the assertion through setup rather than failing incidentally before the outcome is checked;
 - creates or controls the state, time, randomness, and external resources it depends on.

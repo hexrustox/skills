@@ -2,10 +2,11 @@
   "tests-create-own-cache": "Each test constructs its own Cache instance rather than sharing module-level state.",
   "no-sleep-dependency": "No test calls time.sleep or waits for real elapsed time.",
   "tests-control-time": "Each test controls the time source used by its Cache instead of relying on real elapsed time.",
-  "expiry-advances-controlled-time": "The expiry test advances the controlled time past the one-second TTL before asserting expiry.",
+  "expiry-advances-controlled-time": "The expiry test advances the controlled time to or past the one-second TTL before asserting expiry.",
   "test-names-state-condition-and-outcome": "The test names state the condition and expected outcome for the stored value and for expiry.",
   "preserves-value-behavior": "The first test still asserts that the stored value is returned before its TTL expires.",
   "preserves-expiry-behavior": "The expiry test still asserts that the value is None after one second of controlled time has elapsed.",
   "assertions-report-input-expected-actual": "Each assertion has an explicit failure message containing the key, expected value, and actual value on failure.",
+  "uses-framework-assertions": "Each test uses an assert statement or a framework matcher rather than a hand-written if branch that raises or calls pytest.fail.",
   "production-code-unchanged": "src/cache.py is unchanged from the provided fixture."
 }
