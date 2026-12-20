@@ -1552,9 +1552,7 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
         self.assertEqual(len(self.calls_for("feedback")), 0)
 
-    def test_feedback_prompt_uses_run_details_and_keeps_a_harness_copy(
-        self,
-    ) -> None:
+    def test_feedback_prompt_keeps_a_harness_copy(self) -> None:
         self.write_case()
         self.write_fake_responses(default=self.loaded_response())
 
@@ -1567,10 +1565,9 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         self.assertTrue((harness / "SPEC.md").is_file())
 
         prompt = self.feedback_stdin()
-        self.assertIn("Skill: my-skill", prompt)
-        self.assertIn("Target model: test/model", prompt)
-        self.assertIn("Grader model: test/model", prompt)
-        self.assertIn("Feedback model: test/model", prompt)
+        self.assertIn(
+            "Write advisory feedback for the my-skill skill evaluation.", prompt
+        )
         self.assertIn("summarize-invoice: PASS load=LOADED", prompt)
 
     def test_report_prints_the_complete_feedback(self) -> None:

@@ -156,8 +156,6 @@ def evaluate_cases(
     feedback = run_feedback(
         suite,
         layout,
-        target_model=model,
-        grader_model=resolved_grader_model,
         feedback_model=resolved_feedback_model,
         case_summaries=_feedback_summaries(results),
         timeout=timeout,
