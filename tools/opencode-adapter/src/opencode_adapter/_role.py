@@ -14,7 +14,6 @@ from . import (
     _TERMINATION_GRACE_SECONDS,
     OpenCodeError,
     PermissionProfile,
-    ProcessRun,
     Termination,
     TimeoutObservation,
 )
@@ -51,7 +50,7 @@ def run(
     timeout: float | None = None,
     *,
     standalone: bool = False,
-) -> ProcessRun:
+) -> RoleRun:
     """Run OpenCode once in ``cwd`` and capture its streams and exit status."""
     directory = os.fspath(cwd)
     command = [
@@ -114,7 +113,7 @@ def run(
             termination=termination,
         )
 
-    return ProcessRun(
+    return RoleRun(
         returncode=process.returncode,
         stdout=stdout,
         stderr=stderr,
@@ -180,17 +179,11 @@ def run_role(
     standalone: bool = False,
 ) -> RoleRun:
     """Run a prepared role through OpenCode and capture its outcome."""
-    result = run(
+    return run(
         role.working_directory,
         role.agent_name,
         model,
         prompt,
         timeout,
         standalone=standalone,
-    )
-    return RoleRun(
-        returncode=result.returncode,
-        stdout=result.stdout,
-        stderr=result.stderr,
-        timeout=result.timeout,
     )

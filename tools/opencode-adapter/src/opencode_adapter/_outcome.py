@@ -5,20 +5,10 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import Any
 
 from . import OtherSkillCall, TimeoutObservation
-
-
-class _CapturedRun(Protocol):
-    @property
-    def returncode(self) -> int: ...
-
-    @property
-    def stdout(self) -> str: ...
-
-    @property
-    def timeout(self) -> TimeoutObservation | None: ...
+from ._role import RoleRun
 
 
 class TargetCallResult(StrEnum):
@@ -49,7 +39,7 @@ class OpenCodeRunOutcome:
         return self.timeout is not None
 
 
-def interpret_run(run: _CapturedRun, skill_id: str) -> OpenCodeRunOutcome:
+def interpret_run(run: RoleRun, skill_id: str) -> OpenCodeRunOutcome:
     """Interpret one captured OpenCode run and target skill into its outcome."""
     completed_target = False
     target_error: str | None = None

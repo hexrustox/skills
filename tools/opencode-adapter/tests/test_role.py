@@ -173,6 +173,7 @@ class RunRoleTest(RoleAdapterTestCase):
         self.assertEqual(capture["cwd"], str(self.work))
         self.assertEqual(capture["pwd"], str(self.work))
         self.assertTrue(capture["new_session"])
+        self.assertIsInstance(result, RoleRun)
         self.assertEqual(result.stdout, "hello\n")
         self.assertEqual(result.stderr, "noise\n")
         self.assertEqual(result.returncode, 3)

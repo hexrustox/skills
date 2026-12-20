@@ -14,7 +14,6 @@ __all__ = [
     "OpenCodeRunOutcome",
     "OtherSkillCall",
     "PermissionProfile",
-    "ProcessRun",
     "Role",
     "RoleRun",
     "TargetCallResult",
@@ -318,21 +317,6 @@ def format_timeout(timeout: TimeoutObservation, label: str) -> str:
     if timeout.termination is Termination.SIGKILL:
         return f"{message}; sent SIGTERM, then SIGKILL"
     return f"{message}; sent SIGTERM"
-
-
-@dataclass(frozen=True)
-class ProcessRun:
-    """The captured outcome of one raw OpenCode launch."""
-
-    returncode: int
-    stdout: str
-    stderr: str
-    timeout: TimeoutObservation | None = None
-
-    @property
-    def timed_out(self) -> bool:
-        """Whether the process exceeded its timeout."""
-        return self.timeout is not None
 
 
 @dataclass(frozen=True)

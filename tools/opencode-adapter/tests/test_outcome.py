@@ -9,7 +9,6 @@ from typing import Any
 from opencode_adapter import (
     OpenCodeRunOutcome,
     OtherSkillCall,
-    ProcessRun,
     RoleRun,
     TargetCallResult,
     Termination,
@@ -284,22 +283,6 @@ class ProcessFactIndependenceTest(unittest.TestCase):
                     self.assertEqual(outcome.target_call, expected)
                     self.assertEqual(outcome.returncode, returncode)
                     self.assertEqual(outcome.timed_out, timed_out)
-
-    def test_process_run_is_accepted_as_a_captured_run(self) -> None:
-        timeout = TimeoutObservation(limit=30, termination=Termination.SIGKILL)
-        run = ProcessRun(
-            returncode=2,
-            stdout=transcript(skill_call({"id": "target-skill"})),
-            stderr="",
-            timeout=timeout,
-        )
-
-        outcome = interpret_run(run, "target-skill")
-
-        self.assertEqual(outcome.target_call, TargetCallResult.COMPLETED)
-        self.assertEqual(outcome.timeout, timeout)
-        self.assertTrue(outcome.timed_out)
-        self.assertEqual(outcome.returncode, 2)
 
 
 class ObservationTest(unittest.TestCase):
