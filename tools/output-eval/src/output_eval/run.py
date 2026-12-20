@@ -12,6 +12,14 @@ from enum import StrEnum
 from pathlib import Path
 
 import opencode_adapter
+from skill_report import (
+    CommonSummary,
+    Report,
+    ReportSection,
+    RunRootState,
+    SummaryField,
+)
+from skill_report import format_report as format_shared_report
 
 from output_eval.errors import EvaluationError, translate_adapter_error
 from output_eval.feedback import FeedbackReport, run_feedback
@@ -82,7 +90,8 @@ class EvaluationReport:
     duration: float
     results: tuple[CaseResult, ...]
     feedback: FeedbackReport
-    run_root_kept: bool
+    run_root_state: RunRootState
+    warnings: tuple[str, ...] = ()
 
     @property
     def passed(self) -> int:
@@ -164,6 +173,16 @@ def evaluate_cases(
     clean = all(result.state is ResultState.PASS for result in results) and not (
         feedback.failed
     )
+    warnings: list[str] = []
+    if feedback.failed:
+        warnings.append("feedback failed; keeping the run root.")
+    run_root_state = RunRootState.KEPT
+    if not keep and clean:
+        cleanup_error = _cleanup_run_root(layout.run_root)
+        if cleanup_error is None:
+            run_root_state = RunRootState.DELETED
+        else:
+            warnings.append(cleanup_error)
     return EvaluationReport(
         skill_id=suite.skill_id,
         run_root=layout.run_root,
@@ -174,22 +193,19 @@ def evaluate_cases(
         duration=time.monotonic() - started,
         results=results,
         feedback=feedback,
-        run_root_kept=keep or not clean,
+        run_root_state=run_root_state,
+        warnings=tuple(warnings),
     )
 
 
-def cleanup_run_root(report: EvaluationReport) -> str | None:
-    """Delete the run root when the report marks it disposable.
-
-    The caller must print the report before calling this so the feedback and
-    the disposition survive the deletion. Returns an error when deletion fails.
-    """
-    if report.run_root_kept:
-        return None
+def _cleanup_run_root(run_root: Path) -> str | None:
+    """Delete the run root and return an error when deletion fails."""
     try:
-        shutil.rmtree(report.run_root)
+        shutil.rmtree(run_root)
+    except FileNotFoundError:
+        return None
     except OSError as error:
-        return f"could not delete the run root {report.run_root}: {error}"
+        return f"could not delete the run root {run_root}: {error}"
     return None
 
 
@@ -365,56 +381,63 @@ def _error_result(
 
 
 def format_report(report: EvaluationReport) -> str:
-    """Render the per-case results, feedback, and run metadata.
+    """Render the tool-local evaluation report through the shared seam."""
+    return format_shared_report(_shared_report(report))
 
-    The run-root disposition is left to ``format_run_root`` so the CLI can
-    report the outcome after attempting cleanup.
-    """
-    lines: list[str] = []
-    for result in report.results:
-        lines.append(
+
+def _shared_report(report: EvaluationReport) -> Report:
+    sections = tuple(
+        ReportSection(heading=None, lines=_case_lines(result))
+        for result in report.results
+    )
+    sections = (
+        *sections,
+        ReportSection(heading="Feedback", lines=_feedback_lines(report.feedback)),
+    )
+    summary = CommonSummary(
+        passed=report.passed,
+        failed=report.failed,
+        errored=report.errored,
+        cases=len(report.results),
+        skill_id=report.skill_id,
+        model=report.model,
+        opencode_version=report.opencode_version,
+        total_duration=report.duration,
+        run_root=report.run_root,
+        run_root_state=report.run_root_state,
+    )
+    fields = (
+        SummaryField(label="Grader model", value=report.grader_model),
+        SummaryField(label="Feedback model", value=report.feedback_model),
+    )
+    return Report(
+        sections=sections,
+        summary=summary,
+        fields=fields,
+        warnings=report.warnings,
+    )
+
+
+def _case_lines(result: CaseResult) -> tuple[str, ...]:
+    lines = [
+        (
             f"{result.state} {result.case_id} load={result.load} "
             f"duration={result.duration:.2f}s"
         )
-        if result.note:
-            lines.append(f"  Note: {result.note}")
-        if result.error:
-            lines.append(f"  Error: {result.error}")
-        for diagnostic in result.diagnostics:
-            lines.append(f"  Diagnostic: {diagnostic}")
-        for assertion in result.assertions:
-            lines.append(
-                f"  Assertion {assertion.name}: {_format_value(assertion.value)}"
-            )
-
-    lines.extend(_format_feedback(report.feedback))
-    lines.extend(
-        [
-            "",
-            "Summary:",
-            f"  Passed: {report.passed}",
-            f"  Failed: {report.failed}",
-            f"  Error: {report.errored}",
-            f"  Cases: {len(report.results)}",
-            f"  Skill: {report.skill_id}",
-            f"  Model: {report.model}",
-            f"  Grader model: {report.grader_model}",
-            f"  Feedback model: {report.feedback_model}",
-            f"  OpenCode version: {report.opencode_version}",
-            f"  Total duration: {report.duration:.2f}s",
-        ]
-    )
-    return "\n".join(lines)
+    ]
+    if result.note:
+        lines.append(f"  Note: {result.note}")
+    if result.error:
+        lines.append(f"  Error: {result.error}")
+    for diagnostic in result.diagnostics:
+        lines.append(f"  Diagnostic: {diagnostic}")
+    for assertion in result.assertions:
+        lines.append(f"  Assertion {assertion.name}: {_format_value(assertion.value)}")
+    return tuple(lines)
 
 
-def format_run_root(report: EvaluationReport, *, deleted: bool) -> str:
-    """Render the run-root path and its actual disposition after cleanup."""
-    disposition = "deleted" if deleted else "kept"
-    return f"  Run root: {report.run_root} ({disposition})"
-
-
-def _format_feedback(feedback: FeedbackReport) -> list[str]:
-    lines = ["", "Feedback:"]
+def _feedback_lines(feedback: FeedbackReport) -> tuple[str, ...]:
+    lines: list[str] = []
     if feedback.content is None:
         lines.append("  (no feedback.md was written)")
     else:
@@ -424,8 +447,7 @@ def _format_feedback(feedback: FeedbackReport) -> list[str]:
         if feedback.stderr:
             lines.append("Feedback stderr:")
             lines.extend(feedback.stderr.rstrip("\n").splitlines())
-        lines.extend(["", "Warning: feedback failed; keeping the run root."])
-    return lines
+    return tuple(lines)
 
 
 def _format_value(value: bool | None) -> str:

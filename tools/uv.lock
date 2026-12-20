@@ -37,10 +37,14 @@ version = "0.1.0"
 source = { editable = "output-eval" }
 dependencies = [
     { name = "opencode-adapter" },
+    { name = "skill-report" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "opencode-adapter", editable = "opencode-adapter" }]
+requires-dist = [
+    { name = "opencode-adapter", editable = "opencode-adapter" },
+    { name = "skill-report", editable = "skill-report" },
+]
 
 [[package]]
 name = "ruff"

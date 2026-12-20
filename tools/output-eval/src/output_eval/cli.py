@@ -10,10 +10,8 @@ from pathlib import Path
 from output_eval.run import (
     DEFAULT_TIMEOUT,
     EvaluationError,
-    cleanup_run_root,
     evaluate_cases,
     format_report,
-    format_run_root,
 )
 from output_eval.suite import SuiteError, load_suite
 
@@ -162,15 +160,6 @@ def _run_evaluate(arguments: argparse.Namespace) -> int:
         return 2
 
     print(format_report(report))
-    cleanup_error = cleanup_run_root(report)
-    if cleanup_error is not None:
-        print(f"warning: {cleanup_error}", file=sys.stderr)
-    print(
-        format_run_root(
-            report,
-            deleted=not report.run_root_kept and cleanup_error is None,
-        )
-    )
     return report.exit_code
 
 

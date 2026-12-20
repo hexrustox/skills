@@ -1599,12 +1599,29 @@ class EvaluateGradeTest(EvaluateTestCase):
             r"PASS summarize-invoice load=LOADED duration=\d+\.\d+s",
         )
         self.assertIn("Assertion output-states-total: true", result.stdout)
-        self.assertIn("Model: test/model", result.stdout)
-        self.assertIn("Grader model: test/model", result.stdout)
-        self.assertIn("Feedback model: test/model", result.stdout)
-        self.assertIn("OpenCode version: fake-opencode 9.9.9", result.stdout)
-        self.assertRegex(result.stdout, r"Total duration: \d+\.\d+s")
-        self.assertIn(f"Run root: {self.run_directories()[0]}", result.stdout)
+        labels = [
+            "  Passed:",
+            "  Failed:",
+            "  Error:",
+            "  Cases:",
+            "  Skill:",
+            "  Model:",
+            "  OpenCode version:",
+            "  Total duration:",
+            "  Grader model:",
+            "  Feedback model:",
+            "  Run root:",
+        ]
+        positions = [result.stdout.index(label) for label in labels]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn("  Model: test/model", result.stdout)
+        self.assertIn("  Grader model: test/model", result.stdout)
+        self.assertIn("  Feedback model: test/model", result.stdout)
+        self.assertIn("  OpenCode version: fake-opencode 9.9.9", result.stdout)
+        self.assertEqual(result.stdout.count("Run root:"), 1)
+        last_line = result.stdout.rstrip("\n").splitlines()[-1]
+        self.assertTrue(last_line.startswith("  Run root: "), last_line)
+        self.assertTrue(last_line.endswith(" (kept)"), last_line)
 
 
 class EvaluateFeedbackTest(EvaluateTestCase):
@@ -1791,6 +1808,21 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         self.assertIn("Feedback error: feedback agent exited with 1", result.stdout)
         self.assertIn("feedback exploded", result.stdout)
         self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
+        self.assertEqual(
+            result.stdout.count("Warning: feedback failed; keeping the run root."), 1
+        )
+        feedback_index = result.stdout.index("Feedback:\n")
+        error_index = result.stdout.index("Feedback error:")
+        stderr_index = result.stdout.index("feedback exploded")
+        warning_index = result.stdout.index(
+            "Warning: feedback failed; keeping the run root."
+        )
+        summary_index = result.stdout.index("Summary:\n")
+        self.assertLess(feedback_index, error_index)
+        self.assertLess(error_index, stderr_index)
+        self.assertLess(stderr_index, warning_index)
+        self.assertLess(warning_index, summary_index)
+        self.assertNotIn("Warning:", result.stderr)
         self.assertEqual(len(self.calls_for("feedback")), 1)
         run_root = self.run_directories()[0]
         self.assertTrue(run_root.is_dir())
@@ -1988,7 +2020,9 @@ class EvaluateCleanupTest(EvaluateTestCase):
         run_root = self.run_root_from(result.stdout, "kept")
         self.assertTrue(run_root.is_dir())
 
-    def test_report_prints_results_then_feedback_then_the_disposition(self) -> None:
+    def test_report_prints_results_then_feedback_then_summary_with_terminal_run_root(
+        self,
+    ) -> None:
         feedback_text = "# Summary\n\nFeedback comes first.\n"
         self.write_case()
         self.write_fake_responses(
@@ -2000,14 +2034,41 @@ class EvaluateCleanupTest(EvaluateTestCase):
 
         self.assertEqual(result.returncode, 0, result.stdout)
         case_index = result.stdout.index("PASS summarize-invoice")
-        feedback_index = result.stdout.index(feedback_text.rstrip("\n"))
+        feedback_index = result.stdout.index("Feedback:\n")
+        feedback_text_index = result.stdout.index(feedback_text.rstrip("\n"))
         summary_index = result.stdout.index("Summary:\n")
         run_root_index = result.stdout.index("Run root: ")
         self.assertLess(case_index, feedback_index)
-        self.assertLess(feedback_index, summary_index)
+        self.assertLess(feedback_index, feedback_text_index)
+        self.assertLess(feedback_text_index, summary_index)
         self.assertLess(summary_index, run_root_index)
+        self.assertEqual(result.stdout.count("Run root:"), 1)
+        last_line = result.stdout.rstrip("\n").splitlines()[-1]
+        self.assertTrue(last_line.startswith("  Run root: "), last_line)
+        self.assertTrue(last_line.endswith(" (deleted)"), last_line)
 
-    def test_cleanup_failure_reports_the_run_root_as_kept(self) -> None:
+    def test_report_is_rendered_after_cleanup(self) -> None:
+        self.write_case()
+        self.write_fake_responses(default=self.loaded_response())
+        from output_eval import cli as cli_module
+
+        original_format_report = cli_module.format_report
+        roots_at_render: list[list[Path]] = []
+
+        def format_report(report: Any) -> str:
+            roots_at_render.append(self.run_directories())
+            return original_format_report(report)
+
+        with mock.patch("output_eval.cli.format_report", side_effect=format_report):
+            result = self.evaluate(keep=False)
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(roots_at_render, [[]])
+        self.assertRegex(result.stdout, r"Run root: .+ \(deleted\)")
+
+    def test_cleanup_failure_reports_the_run_root_as_kept_with_stdout_warning(
+        self,
+    ) -> None:
         self.write_case()
         self.write_fake_responses(
             default=self.loaded_response(),
@@ -2023,10 +2084,16 @@ class EvaluateCleanupTest(EvaluateTestCase):
         run_root = self.run_root_from(result.stdout, "kept")
         self.assertTrue(run_root.is_symlink(), "cleanup-failure setup did not run")
         self.assertTrue(run_root.is_dir(), "failed cleanup removed the run root")
-        self.assertIn(
-            f"warning: could not delete the run root {run_root}",
-            result.stderr,
+        warning_index = result.stdout.index(
+            f"Warning: could not delete the run root {run_root}"
         )
+        feedback_index = result.stdout.index("Feedback:\n")
+        summary_index = result.stdout.index("Summary:\n")
+        self.assertLess(feedback_index, warning_index)
+        self.assertLess(warning_index, summary_index)
+        self.assertNotIn("Warning:", result.stderr)
+        self.assertNotIn("warning", result.stderr.lower())
+        self.assertEqual(result.stdout.count("Run root:"), 1)
 
     def test_clean_run_removes_the_entire_run_root_and_its_empty_directories(
         self,
