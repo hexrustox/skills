@@ -250,36 +250,28 @@ def _evaluate_case(
             timeout=timeout,
             standalone=standalone,
         )
-        facts = opencode_adapter.read_transcript(run.stdout, suite.skill_id)
-        output = facts.final_output
+        run_outcome = opencode_adapter.interpret_run(run, suite.skill_id)
+        output = run_outcome.final_output
         case_layout.write(Artifact.TARGET_TRANSCRIPT, run.stdout)
         case_layout.write(Artifact.TARGET_STDERR, run.stderr)
         case_layout.write(Artifact.OUTPUT, output)
     except (EvaluationError, OSError) as error:
         return _error_result(case, started, str(error))
 
-    if run.timed_out:
-        load = interpret_transcript(facts, 0, suite.skill_id)
-        return _error_result(
-            case,
-            started,
-            run.timeout_message("target"),
-            load,
-        )
-
-    load = interpret_transcript(facts, run.returncode, suite.skill_id)
-    if not load.loaded:
-        return _error_result(
-            case, started, load.error or "target skill was not loaded", load
-        )
+    load = interpret_transcript(run_outcome, suite.skill_id)
+    if load.error is not None:
+        # The policy decides that a timeout fails; the run supplies the
+        # user-visible limit and termination detail.
+        error = run.timeout_message("target") if run_outcome.timed_out else load.error
+        return _error_result(case, started, error, load)
 
     workspace_changed = case_layout.workspace_digests() != workspace_before
-    if run.returncode != 0 and not output.strip() and not workspace_changed:
+    if run_outcome.returncode != 0 and not output.strip() and not workspace_changed:
         return _error_result(
             case,
             started,
-            f"target exited with {run.returncode} after loading {suite.skill_id} "
-            "with no output and no workspace changes",
+            f"target exited with {run_outcome.returncode} after loading "
+            f"{suite.skill_id} with no output and no workspace changes",
             load,
         )
 

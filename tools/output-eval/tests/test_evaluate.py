@@ -652,26 +652,26 @@ class EvaluateLayoutTest(EvaluateTestCase):
 
 
 class EvaluateLoadTest(EvaluateTestCase):
-    def test_each_target_run_reads_its_transcript_once(self) -> None:
+    def test_each_target_run_interprets_its_outcome_once(self) -> None:
         self.write_cases("first-case", "second-case")
         self.write_fake_responses(default=self.loaded_response())
-        original = opencode_adapter.read_transcript
-        reads: list[str] = []
+        original = opencode_adapter.interpret_run
+        interpretations: list[str] = []
 
-        def read_transcript(
-            text: str, skill_id: str
-        ) -> opencode_adapter.TranscriptFacts:
-            reads.append(skill_id)
-            return original(text, skill_id)
+        def interpret_run(
+            run: opencode_adapter.RoleRun, skill_id: str
+        ) -> opencode_adapter.OpenCodeRunOutcome:
+            interpretations.append(skill_id)
+            return original(run, skill_id)
 
         with mock.patch.object(
-            opencode_adapter, "read_transcript", side_effect=read_transcript
+            opencode_adapter, "interpret_run", side_effect=interpret_run
         ):
             result = self.evaluate()
 
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertEqual(len(self.calls_for("target")), 2)
-        self.assertEqual(reads, ["my-skill", "my-skill"])
+        self.assertEqual(interpretations, ["my-skill", "my-skill"])
 
     def test_completed_target_skill_call_reports_loaded_and_exits_zero(self) -> None:
         self.write_case()
