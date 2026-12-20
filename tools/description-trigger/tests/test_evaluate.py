@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from description_trigger import cli as cli_module
 from opencode_adapter import OpenCodeError
 from support import install_fake_opencode, run_cli, skill_call_stdout
 
@@ -1099,6 +1100,24 @@ class EvaluateCleanupTest(EvaluateTestCase):
         self.assertIn("could not delete run root", result.stdout)
         self.assertNotIn("Warning:", result.stderr)
         self.assertNotIn("warning", result.stderr.lower())
+
+    def test_report_is_rendered_after_cleanup(self) -> None:
+        self.trigger_expected_cases()
+        original_format_report = cli_module.format_report
+        roots_at_render: list[list[Path]] = []
+
+        def format_report(report: Any) -> str:
+            roots_at_render.append(self.run_directories())
+            return original_format_report(report)
+
+        with mock.patch(
+            "description_trigger.cli.format_report", side_effect=format_report
+        ):
+            result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(roots_at_render, [[]])
+        self.assertRegex(result.stdout, r"Run root: .+ \(deleted\)")
 
     def test_report_summary_uses_canonical_order_and_terminal_run_root(self) -> None:
         self.trigger_expected_cases()

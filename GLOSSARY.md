@@ -16,10 +16,6 @@ _Avoid_: output evaluation, output eval, skill output evaluation
 The shared workspace module that prepares and runs **role**s, probes its installed version, reads **OpenCode transcript**s, writes run-directory role configuration, and composes **permission profile**s for the skill-testing tools.
 _Avoid_: OpenCode runner
 
-**skill-report**:
-The shared workspace module that composes evaluation reports from immutable report values and formats them through one seam for the skill-testing tools.
-_Avoid_: report formatter, report model
-
 **OpenCode transcript**:
 The JSON event stream OpenCode writes to stdout during a run.
 

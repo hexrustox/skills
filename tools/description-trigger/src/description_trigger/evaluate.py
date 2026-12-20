@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import errno
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
@@ -267,9 +266,8 @@ def _discard_empty_run(run_root: Path, warnings: list[str]) -> RunRootState:
     except FileNotFoundError:
         return RunRootState.DELETED
     except OSError as error:
-        if _has_entries(run_root) or error.errno in (errno.ENOTEMPTY, errno.EEXIST):
-            return RunRootState.KEPT
-        warnings.append(f"could not delete run root {run_root}: {error}")
+        if not _has_entries(run_root):
+            warnings.append(f"could not delete run root {run_root}: {error}")
         return RunRootState.KEPT
     return RunRootState.DELETED
 
