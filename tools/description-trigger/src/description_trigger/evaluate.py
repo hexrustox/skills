@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
@@ -10,6 +11,14 @@ from functools import partial
 from pathlib import Path
 
 import opencode_adapter
+from skill_report import (
+    CommonSummary,
+    Report,
+    ReportSection,
+    RunRootState,
+    SummaryField,
+)
+from skill_report import format_report as format_shared_report
 
 from description_trigger.cases import Case, CaseSet
 from description_trigger.probe import (
@@ -75,11 +84,13 @@ class EvaluationReport:
 
     skill_id: str
     case_path: Path
-    probe_directory: Path
+    run_root: Path
+    run_root_state: RunRootState
     model: str
     opencode_version: str
     results: tuple[CaseResult, ...]
     total_duration: float
+    warnings: tuple[str, ...] = ()
 
     @property
     def passed(self) -> int:
@@ -155,17 +166,17 @@ def evaluate_cases(
         _aggregate_case(case, tuple(runs_by_case[case.identifier]))
         for case in case_set.cases
     )
-    if not keep:
-        results = tuple(_discard_passing_probes(result) for result in results)
-        _discard_empty_run(run_root)
+    results, run_root_state, warnings = _cleanup(run_root, results, keep)
     return EvaluationReport(
         skill_id=case_set.skill_id,
         case_path=case_set.path,
-        probe_directory=run_root,
+        run_root=run_root,
+        run_root_state=run_root_state,
         model=model,
         opencode_version=opencode_version,
         results=results,
         total_duration=total_duration,
+        warnings=warnings,
     )
 
 
@@ -218,69 +229,114 @@ def _aggregate_case(case: Case, runs: tuple[RunResult, ...]) -> CaseResult:
     )
 
 
-def _discard_passing_probes(result: CaseResult) -> CaseResult:
+def _cleanup(
+    run_root: Path,
+    results: tuple[CaseResult, ...],
+    keep: bool,
+) -> tuple[tuple[CaseResult, ...], RunRootState, tuple[str, ...]]:
+    if keep:
+        return results, RunRootState.KEPT, ()
+    warnings: list[str] = []
+    results = tuple(_discard_passing_probes(result, warnings) for result in results)
+    state = _discard_empty_run(run_root, warnings)
+    return results, state, tuple(warnings)
+
+
+def _discard_passing_probes(
+    result: CaseResult,
+    warnings: list[str],
+) -> CaseResult:
     if result.state is not ResultState.PASS:
         return result
-    runs = tuple(_discard_probe(run) for run in result.runs)
+    runs = tuple(_discard_probe(run, warnings) for run in result.runs)
     return replace(result, runs=runs)
 
 
-def _discard_probe(run: RunResult) -> RunResult:
-    if run.probe is None or not remove_probe(run.probe):
+def _discard_probe(run: RunResult, warnings: list[str]) -> RunResult:
+    if run.probe is None:
         return run
-    return replace(run, probe=None)
+    if remove_probe(run.probe):
+        return replace(run, probe=None)
+    warnings.append(f"could not delete probe directory {run.probe.directory}")
+    return run
 
 
-def _discard_empty_run(run_root: Path) -> None:
+def _discard_empty_run(run_root: Path, warnings: list[str]) -> RunRootState:
     try:
         run_root.rmdir()
+    except FileNotFoundError:
+        return RunRootState.DELETED
+    except OSError as error:
+        if _has_entries(run_root) or error.errno in (errno.ENOTEMPTY, errno.EEXIST):
+            return RunRootState.KEPT
+        warnings.append(f"could not delete run root {run_root}: {error}")
+        return RunRootState.KEPT
+    return RunRootState.DELETED
+
+
+def _has_entries(directory: Path) -> bool:
+    try:
+        return next(directory.iterdir(), None) is not None
     except OSError:
-        pass
+        return False
 
 
 def format_report(report: EvaluationReport) -> str:
-    """Render the per-case results and run metadata."""
-    lines: list[str] = []
-    for result in report.results:
-        actuals = ",".join(_format_actual(actual) for actual in result.actuals)
-        matched = (
-            f" matched={result.matched}/{len(result.runs)}"
-            if len(result.runs) > 1
-            else ""
-        )
-        lines.append(
+    """Render the tool-local evaluation report through the shared seam."""
+    return format_shared_report(_shared_report(report))
+
+
+def _shared_report(report: EvaluationReport) -> Report:
+    sections = tuple(
+        ReportSection(heading=None, lines=_case_lines(result))
+        for result in report.results
+    )
+    summary = CommonSummary(
+        passed=report.passed,
+        failed=report.failed,
+        errored=report.errored,
+        cases=len(report.results),
+        skill_id=report.skill_id,
+        model=report.model,
+        opencode_version=report.opencode_version,
+        total_duration=report.total_duration,
+        run_root=report.run_root,
+        run_root_state=report.run_root_state,
+    )
+    fields = (
+        SummaryField(label="Runs", value=str(report.total_runs)),
+        SummaryField(label="Case file", value=str(report.case_path)),
+    )
+    return Report(
+        sections=sections,
+        summary=summary,
+        fields=fields,
+        warnings=report.warnings,
+    )
+
+
+def _case_lines(result: CaseResult) -> tuple[str, ...]:
+    actuals = ",".join(_format_actual(actual) for actual in result.actuals)
+    matched = (
+        f" matched={result.matched}/{len(result.runs)}" if len(result.runs) > 1 else ""
+    )
+    lines = [
+        (
             f"{result.state} {result.case_id} "
             f"expected={_format_trigger(result.expected)} "
             f"actual={actuals}{matched} "
             f"duration={result.duration:.2f}s"
         )
-        for index, run in enumerate(result.runs, start=1):
-            prefix = f"Run {index}: " if len(result.runs) > 1 else ""
-            if run.outcome.note:
-                lines.append(f"  {prefix}Note: {run.outcome.note}")
-            if run.outcome.error:
-                lines.append(f"  {prefix}Error: {run.outcome.error}")
-            for diagnostic in run.outcome.diagnostics:
-                lines.append(f"  {prefix}Diagnostic: {diagnostic}")
-
-    lines.extend(
-        [
-            "",
-            "Summary:",
-            f"  Passed: {report.passed}",
-            f"  Failed: {report.failed}",
-            f"  Error: {report.errored}",
-            f"  Cases: {len(report.results)}",
-            f"  Runs: {report.total_runs}",
-            f"  Total duration: {report.total_duration:.2f}s",
-            f"  Skill: {report.skill_id}",
-            f"  Case file: {report.case_path}",
-            f"  Probe directory: {report.probe_directory}",
-            f"  Model: {report.model}",
-            f"  OpenCode version: {report.opencode_version}",
-        ]
-    )
-    return "\n".join(lines)
+    ]
+    for index, run in enumerate(result.runs, start=1):
+        prefix = f"Run {index}: " if len(result.runs) > 1 else ""
+        if run.outcome.note:
+            lines.append(f"  {prefix}Note: {run.outcome.note}")
+        if run.outcome.error:
+            lines.append(f"  {prefix}Error: {run.outcome.error}")
+        for diagnostic in run.outcome.diagnostics:
+            lines.append(f"  {prefix}Diagnostic: {diagnostic}")
+    return tuple(lines)
 
 
 def _format_trigger(value: bool) -> str:

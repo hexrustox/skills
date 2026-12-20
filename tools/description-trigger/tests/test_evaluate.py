@@ -376,8 +376,9 @@ class EvaluateLayoutTest(EvaluateTestCase):
             sorted(path.name for path in run_directories[0].iterdir() if path.is_dir()),
             sorted(self.cases),
         )
-        self.assertEqual(result.stdout.count("Probe directory:"), 1)
-        self.assertIn(f"Probe directory: {run_directories[0]}", result.stdout)
+        self.assertEqual(result.stdout.count("Run root:"), 1)
+        self.assertIn(f"Run root: {run_directories[0]} (kept)", result.stdout)
+        self.assertNotIn("Probe directory", result.stdout)
 
     def test_repeat_directories_add_a_numeric_suffix(self) -> None:
         self.trigger_expected_cases()
@@ -879,8 +880,8 @@ class EvaluateProbeTest(EvaluateTestCase):
         probes = self.probe_directories()
         self.assertEqual(len(probes), len(self.cases))
         run_directory = probes[0].parent
-        self.assertEqual(result.stdout.count("Probe directory:"), 1)
-        self.assertIn(f"Probe directory: {run_directory}", result.stdout)
+        self.assertEqual(result.stdout.count("Run root:"), 1)
+        self.assertIn(f"Run root: {run_directory} (kept)", result.stdout)
         self.assertNotIn("Transcript:", result.stdout)
         self.assertNotIn("Stderr:", result.stdout)
         for probe in probes:
@@ -910,8 +911,8 @@ class EvaluateProbeTest(EvaluateTestCase):
         probes = self.probe_directories()
         self.assertEqual(len(probes), len(self.cases))
         run_directory = probes[0].parent
-        self.assertEqual(result.stdout.count("Probe directory:"), 1)
-        self.assertIn(f"Probe directory: {run_directory}", result.stdout)
+        self.assertEqual(result.stdout.count("Run root:"), 1)
+        self.assertIn(f"Run root: {run_directory} (kept)", result.stdout)
         self.assertNotIn("Transcript:", result.stdout)
         self.assertNotIn("Stderr:", result.stdout)
         for probe in probes:
@@ -965,8 +966,9 @@ class EvaluateProbeTest(EvaluateTestCase):
         self.assertRegex(result.stdout, r"Total duration: \d+\.\d{2}s")
         self.assertIn("Skill: my-skill", result.stdout)
         self.assertIn(f"Case file: {self.default_cases}", result.stdout)
-        self.assertIn("Probe directory:", result.stdout)
-        self.assertEqual(result.stdout.count("Probe directory:"), 1)
+        self.assertRegex(result.stdout, r"Run root: .+ \(deleted\)")
+        self.assertEqual(result.stdout.count("Run root:"), 1)
+        self.assertNotIn("Probe directory", result.stdout)
         self.assertIn("Model: test/model", result.stdout)
         self.assertIn("OpenCode version: fake-opencode 9.9.9", result.stdout)
 
@@ -980,8 +982,13 @@ class EvaluateCleanupTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.probe_directories(), [])
         self.assertEqual(self.run_directories(), [])
-        self.assertEqual(result.stdout.count("Probe directory:"), 1)
-        self.assertIn(f"Probe directory: {self.tmp}/run-", result.stdout)
+        self.assertEqual(result.stdout.count("Run root:"), 1)
+        self.assertRegex(
+            result.stdout,
+            rf"Run root: {self.tmp}/run-\S+ \(deleted\)",
+        )
+        self.assertNotIn("Probe directory", result.stdout)
+        self.assertNotIn("Warning:", result.stdout)
         self.assertNotIn("Transcript:", result.stdout)
         self.assertNotIn("Stderr:", result.stdout)
 
@@ -997,8 +1004,9 @@ class EvaluateCleanupTest(EvaluateTestCase):
         probes = self.probe_directories()
         self.assertEqual(len(probes), len(failing_prompts))
         run_directory = probes[0].parent
-        self.assertEqual(result.stdout.count("Probe directory:"), 1)
-        self.assertIn(f"Probe directory: {run_directory}", result.stdout)
+        self.assertEqual(result.stdout.count("Run root:"), 1)
+        self.assertIn(f"Run root: {run_directory} (kept)", result.stdout)
+        self.assertNotIn("Warning:", result.stdout)
         self.assertNotIn("Transcript:", result.stdout)
         self.assertNotIn("Stderr:", result.stdout)
         for probe in probes:
@@ -1024,13 +1032,100 @@ class EvaluateCleanupTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 1, result.stdout)
         probes = self.probe_directories()
         self.assertEqual(len(probes), 2)
-        self.assertEqual(result.stdout.count("Probe directory:"), 1)
-        self.assertIn(f"Probe directory: {probes[0].parent}", result.stdout)
+        self.assertEqual(result.stdout.count("Run root:"), 1)
+        self.assertIn(f"Run root: {probes[0].parent} (kept)", result.stdout)
+        self.assertNotIn("Warning:", result.stdout)
         for probe in probes:
             prompt = (probe / "fake-prompt.txt").read_text(encoding="utf-8")
             self.assertEqual(prompt, self.cases["direct-request"]["prompt"])
             self.assertTrue((probe / "transcript.jsonl").is_file())
             self.assertTrue((probe / "stderr.txt").is_file())
+
+    def test_keep_reports_the_run_root_as_kept_without_a_warning(self) -> None:
+        self.trigger_expected_cases()
+
+        result = self.evaluate("--keep")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        run_directories = self.run_directories()
+        self.assertEqual(len(run_directories), 1)
+        self.assertIn(f"Run root: {run_directories[0]} (kept)", result.stdout)
+        self.assertNotIn("Warning:", result.stdout)
+        self.assertNotIn("Warning:", result.stderr)
+
+    def test_errored_cases_keep_the_run_root_without_a_warning(self) -> None:
+        self.write_spec(default={"stdout": "", "stderr": "probe failed\n", "exit": 1})
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout)
+        run_directories = self.run_directories()
+        self.assertEqual(len(run_directories), 1)
+        self.assertIn(f"Run root: {run_directories[0]} (kept)", result.stdout)
+        self.assertNotIn("Warning:", result.stdout)
+        self.assertNotIn("Warning:", result.stderr)
+
+    def test_failed_probe_deletion_keeps_evidence_and_warns_on_stdout(self) -> None:
+        self.trigger_expected_cases()
+
+        with mock.patch(
+            "description_trigger.evaluate.remove_probe", return_value=False
+        ):
+            result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        probes = self.probe_directories()
+        self.assertEqual(len(probes), len(self.cases))
+        run_directories = self.run_directories()
+        self.assertEqual(len(run_directories), 1)
+        self.assertIn(f"Run root: {run_directories[0]} (kept)", result.stdout)
+        self.assertIn("Warning:", result.stdout)
+        self.assertIn("could not delete probe directory", result.stdout)
+        self.assertNotIn("Warning:", result.stderr)
+        self.assertNotIn("warning", result.stderr.lower())
+
+    def test_failed_run_root_deletion_keeps_root_and_warns_on_stdout(self) -> None:
+        self.trigger_expected_cases()
+
+        with mock.patch("pathlib.Path.rmdir", side_effect=OSError("blocked")):
+            result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(self.probe_directories(), [])
+        run_directories = self.run_directories()
+        self.assertEqual(len(run_directories), 1)
+        self.assertIn(f"Run root: {run_directories[0]} (kept)", result.stdout)
+        self.assertIn("Warning:", result.stdout)
+        self.assertIn("could not delete run root", result.stdout)
+        self.assertNotIn("Warning:", result.stderr)
+        self.assertNotIn("warning", result.stderr.lower())
+
+    def test_report_summary_uses_canonical_order_and_terminal_run_root(self) -> None:
+        self.trigger_expected_cases()
+
+        result = self.evaluate("--keep")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        labels = [
+            "  Passed:",
+            "  Failed:",
+            "  Error:",
+            "  Cases:",
+            "  Skill:",
+            "  Model:",
+            "  OpenCode version:",
+            "  Total duration:",
+            "  Runs:",
+            "  Case file:",
+            "  Run root:",
+        ]
+        positions = [result.stdout.index(label) for label in labels]
+        self.assertEqual(positions, sorted(positions))
+        self.assertNotIn("Probe directory", result.stdout)
+        self.assertEqual(result.stdout.count("Run root:"), 1)
+        last_line = result.stdout.rstrip("\n").splitlines()[-1]
+        self.assertTrue(last_line.startswith("  Run root: "))
+        self.assertTrue(last_line.endswith(" (kept)"))
 
 
 class EvaluateTimeoutTest(EvaluateTestCase):

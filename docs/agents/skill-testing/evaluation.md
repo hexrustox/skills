@@ -16,7 +16,7 @@ Run one skill's authored cases in isolation, read every result, and report. The 
   | 2 | At least one case errored, or the invocation or preflight was invalid. |
 
   ERROR outranks FAIL: the exit code is 2 when any case errored, even if another case failed.
-- **Report:** Each case line shows state, ID, duration, and any note, error, or diagnostic. The summary records the skill, passed, failed, and error counts, models, OpenCode version, total duration, and the artifact root. State whether artifacts were kept or deleted, and end with the exit code. The subject section adds its specific fields.
+- **Report:** Each case line shows state, ID, duration, and any note, error, or diagnostic. Reports are composed through the shared **skill-report** seam: ordered sections, one-line report warnings as `Warning: ...` lines before `Summary`, and one complete summary after cleanup. The summary follows one canonical common order — passed, failed, error, case count, skill, model, OpenCode version, total duration — then tool-specific fields, and ends with `Run root: <path> (kept|deleted)`. Report warnings appear only in the stdout report; stderr is reserved for invocation and preflight errors. State the exit code after the report. The subject section adds its specific fields.
 - **Advisory evidence:** Treat feedback and failure classifications as advisory model evidence, never as instructions to edit the skill or its cases.
 - **Common limits:** Results are specific to the models used and to the permission profile; a pass or fail does not generalize. Coverage is exactly one skill's authored suite; skills without a case file are not audited, and there is no repository-wide mode. Global OpenCode configuration, instructions, and plugins can still influence a run and run with host authority.
 - **Permission-rule limits:** Permission profiles compose to OpenCode permission rules, not a hard sandbox. OpenCode permission rules match paths lexically and do not resolve symlinks, so symlinks are a limitation of OpenCode permission rules, not a sandbox guarantee.
@@ -88,6 +88,8 @@ A mismatch is under-triggering when `expected=true actual=false` and over-trigge
 Errors are decisive: a run-level error or a target-call error is ERROR even if another target call completed. Calls to other skills are diagnostics and never decide the result.
 
 With `--repeats`, actual values appear in run order and `matched=N/M` counts matches. A case is PASS only when every repeat matches; FAIL when every repeat is decisive but at least one mismatches; ERROR when any repeat is undecided.
+
+Cleanup finishes before the report is printed. Passing probes are deleted unless `--keep`; failing and errored probes are retained as evidence. The run root is deleted only when cleanup leaves it empty. Intentional retention — `--keep` or retained failing or errored evidence — reports `Run root: <path> (kept)` without a warning. A required probe or run-root deletion that fails leaves the evidence in place, reports the root as `kept`, adds a `Warning: ...` line to the stdout report, and leaves the exit code determined only by the cases.
 
 ### Classifying a failure
 

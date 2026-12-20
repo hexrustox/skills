@@ -4,6 +4,8 @@ uv workspace for this repo's standard-library Python CLIs. Keep one `uv.lock` at
 
 The shared **OpenCode adapter** (`opencode-adapter`) is the sole owner of **role** preparation and **role run** execution for both tools: role naming and configuration writing, process launch, timeout cleanup, version probing, **OpenCode transcript** reading, and **permission profile** composition. Each tool declares its **role**s — working directory, role description, and permission intent; the adapter validates and composes permission intent into OpenCode permission rules. OpenCode permission rules are not a hard sandbox: symlinks are a limitation of OpenCode permission rules, not a sandbox guarantee.
 
+The shared **skill-report** (`skill-report`) package owns evaluation report composition through immutable data values and one `format_report` seam: ordered sections, canonical common summary fields, tool-specific summary rows in caller order, one-line `Warning:` lines rendered before `Summary`, and the terminal `Run root: <path> (kept|deleted)` row. It depends only on the Python standard library. Each tool keeps its local evaluation-result model, maps it to the shared report values through a thin adapter, and finishes cleanup before rendering one complete stdout report. Report warnings stay in that stdout report; stderr remains for invocation and preflight errors.
+
 ## Verify
 
 From this directory, run the workspace checks:
