@@ -55,7 +55,7 @@ A grader timeout or invalid grade is ERROR with no retry. A feedback timeout is 
 ### Limits
 
 - The target is file-only. Shell is denied, so a skill that needs commands, package managers, git, or network access cannot be evaluated; neither can one that needs web access, subagents, MCP, questions, or image generation.
-- The target may read the skill and its workspace but may not edit the skill. Fixtures are copied into a fresh workspace per case.
+- The target may read the skill and its workspace but may not edit the skill. Fixtures are copied into a fresh workspace per case, and each case keeps a pre-target original workspace copy in `original/` for grader and feedback reference.
 - The permission profile is enforced by OpenCode permission rules, not a hard sandbox; symlinks are not contained by those rules, as noted in the common permission-rule limits. Concurrent cases keep their own workspaces and configs but still share the global state.
 - The suite does not compare skills, repeat runs, or aggregate stability.
 
