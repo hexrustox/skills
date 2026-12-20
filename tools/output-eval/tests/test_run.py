@@ -8,12 +8,12 @@ from output_eval.run import (
     AssertionResult,
     CaseResult,
     LoadState,
+    RepeatResult,
     ResultState,
-    RunResult,
 )
 
 
-def run_result(
+def repeat_result(
     *,
     state: ResultState = ResultState.PASS,
     load: LoadState = LoadState.LOADED,
@@ -22,8 +22,8 @@ def run_result(
     note: str | None = None,
     error: str | None = None,
     diagnostics: tuple[str, ...] = (),
-) -> RunResult:
-    return RunResult(
+) -> RepeatResult:
+    return RepeatResult(
         state=state,
         load=load,
         duration=duration,
@@ -35,9 +35,9 @@ def run_result(
 
 
 class CaseResultTest(unittest.TestCase):
-    def test_keeps_run_results_in_order_and_sums_their_durations(self) -> None:
-        first = run_result(duration=1.25)
-        second = run_result(duration=2.5)
+    def test_keeps_repeat_results_in_order_and_sums_their_durations(self) -> None:
+        first = repeat_result(duration=1.25)
+        second = repeat_result(duration=2.5)
 
         result = CaseResult(case_id="summarize-invoice", runs=(first, second))
 
@@ -49,8 +49,8 @@ class CaseResultTest(unittest.TestCase):
         result = CaseResult(
             case_id="summarize-invoice",
             runs=(
-                run_result(state=ResultState.PASS),
-                run_result(state=ResultState.PASS),
+                repeat_result(state=ResultState.PASS),
+                repeat_result(state=ResultState.PASS),
             ),
         )
 
@@ -60,8 +60,8 @@ class CaseResultTest(unittest.TestCase):
         result = CaseResult(
             case_id="summarize-invoice",
             runs=(
-                run_result(state=ResultState.PASS),
-                run_result(state=ResultState.FAIL),
+                repeat_result(state=ResultState.PASS),
+                repeat_result(state=ResultState.FAIL),
             ),
         )
 
@@ -76,7 +76,7 @@ class CaseResultTest(unittest.TestCase):
             with self.subTest(states=states):
                 result = CaseResult(
                     case_id="summarize-invoice",
-                    runs=tuple(run_result(state=state) for state in states),
+                    runs=tuple(repeat_result(state=state) for state in states),
                 )
 
                 self.assertIs(result.state, ResultState.ERROR)
@@ -85,24 +85,28 @@ class CaseResultTest(unittest.TestCase):
         loaded = CaseResult(
             case_id="summarize-invoice",
             runs=(
-                run_result(load=LoadState.LOADED),
-                run_result(load=LoadState.LOADED),
+                repeat_result(load=LoadState.LOADED),
+                repeat_result(load=LoadState.LOADED),
             ),
         )
         partly_errored = CaseResult(
             case_id="summarize-invoice",
             runs=(
-                run_result(load=LoadState.LOADED),
-                run_result(load=LoadState.ERROR),
+                repeat_result(load=LoadState.LOADED),
+                repeat_result(load=LoadState.ERROR),
             ),
         )
 
         self.assertIs(loaded.load, LoadState.LOADED)
         self.assertIs(partly_errored.load, LoadState.ERROR)
 
-    def test_run_result_carries_its_detail_fields(self) -> None:
+    def test_case_result_rejects_an_empty_repeat_tuple(self) -> None:
+        with self.assertRaises(ValueError):
+            CaseResult(case_id="summarize-invoice", runs=())
+
+    def test_repeat_result_carries_its_detail_fields(self) -> None:
         assertion = AssertionResult(name="output-states-total", value=True)
-        result = run_result(
+        result = repeat_result(
             assertions=(assertion,),
             note="a note",
             error="an error",

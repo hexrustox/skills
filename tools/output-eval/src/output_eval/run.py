@@ -64,8 +64,8 @@ class AssertionResult:
 
 
 @dataclass(frozen=True)
-class RunResult:
-    """One independent run's state, load status, assertions, and detail."""
+class RepeatResult:
+    """One independent case repeat's state, load, assertions, and detail."""
 
     state: ResultState
     load: LoadState
@@ -78,10 +78,14 @@ class RunResult:
 
 @dataclass(frozen=True)
 class CaseResult:
-    """One case's ordered run results with aggregated case-level values."""
+    """One case's ordered repeat results with aggregated case-level values."""
 
     case_id: str
-    runs: tuple[RunResult, ...]
+    runs: tuple[RepeatResult, ...]
+
+    def __post_init__(self) -> None:
+        if not self.runs:
+            raise ValueError("case result requires at least one repeat")
 
     @property
     def state(self) -> ResultState:
@@ -253,7 +257,7 @@ def _run_cases(
     standalone: bool,
 ) -> tuple[CaseResult, ...]:
     def run_one(case: EvalCase) -> CaseResult:
-        run = _evaluate_run(
+        run = _evaluate_repeat(
             suite,
             case,
             1,
@@ -275,7 +279,7 @@ def _run_cases(
         return tuple(executor.map(run_one, suite.cases))
 
 
-def _evaluate_run(
+def _evaluate_repeat(
     suite: EvalSuite,
     case: EvalCase,
     repeat: int,
@@ -284,7 +288,7 @@ def _evaluate_run(
     grader_model: str,
     timeout: float | None,
     standalone: bool,
-) -> RunResult:
+) -> RepeatResult:
     started = time.monotonic()
     case_layout = layout.case(case.identifier, repeat)
     try:
@@ -362,7 +366,7 @@ def _evaluate_run(
         if all(assertion.value for assertion in assertions)
         else ResultState.FAIL
     )
-    return RunResult(
+    return RepeatResult(
         state=state,
         load=LoadState.LOADED,
         duration=time.monotonic() - started,
@@ -403,9 +407,9 @@ def _error_result(
     started: float,
     error: str,
     load: LoadResult | None = None,
-) -> RunResult:
+) -> RepeatResult:
     loaded = load is not None and load.loaded
-    return RunResult(
+    return RepeatResult(
         state=ResultState.ERROR,
         load=LoadState.LOADED if loaded else LoadState.ERROR,
         duration=time.monotonic() - started,
