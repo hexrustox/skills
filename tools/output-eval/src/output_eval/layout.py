@@ -11,6 +11,15 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from skill_staging import (
+    RUNTIME_DIRECTORIES,
+    SKILL_FILE,
+    SPEC_FILE,
+    StagingError,
+    stage_runtime_skill,
+    stage_skill_with_spec,
+)
+
 if TYPE_CHECKING:
     from output_eval.suite import Fixture
 
@@ -22,14 +31,30 @@ HARNESS_DIRECTORY = ".harness"
 HARNESS_SKILL_DIRECTORY = Path(HARNESS_DIRECTORY) / "skill"
 WORKSPACE_DIRECTORY = "workspace"
 ORIGINAL_WORKSPACE_DIRECTORY = "original"
-SKILL_FILE = "SKILL.md"
-SPEC_FILE = "SPEC.md"
 SKILLS_DIRECTORY = Path(RESERVED_DIRECTORY) / "skills"
-RUNTIME_DIRECTORIES = ("references", "scripts", "assets", "agents")
 
-
-class StagingError(Exception):
-    """Raised when a skill's runtime resources cannot be staged safely."""
+__all__ = [
+    "HARNESS_DIRECTORY",
+    "HARNESS_SKILL_DIRECTORY",
+    "ORIGINAL_WORKSPACE_DIRECTORY",
+    "RESERVED_DESTINATIONS",
+    "RESERVED_DIRECTORY",
+    "RUNTIME_DIRECTORIES",
+    "SKILLS_DIRECTORY",
+    "SKILL_FILE",
+    "SPEC_FILE",
+    "WORKSPACE_DIRECTORY",
+    "Artifact",
+    "CaseLayout",
+    "RunLayout",
+    "StagingError",
+    "feedback_writable_artifact",
+    "grader_hidden_read_paths",
+    "harness_skill_location",
+    "is_reserved_harness_path",
+    "target_edit_protected_paths",
+    "workspace_harness_path",
+]
 
 
 class Artifact(StrEnum):
@@ -115,10 +140,9 @@ class CaseLayout:
 
     def stage_skill_resources(self, skill_dir: Path) -> None:
         """Stage the target workspace copy of the skill, excluding its SPEC."""
-        _stage_skill_resources(
+        stage_runtime_skill(
             skill_dir,
             self.workspace / SKILLS_DIRECTORY / self.skill_id,
-            include_spec=False,
         )
 
     def read(self, artifact: Artifact) -> str:
@@ -164,11 +188,7 @@ class RunLayout:
 
     def stage_harness_skill_resources(self, skill_dir: Path) -> None:
         """Stage the run-root harness copy of the skill, including its SPEC."""
-        _stage_skill_resources(
-            skill_dir,
-            self.harness_skill_directory,
-            include_spec=True,
-        )
+        stage_skill_with_spec(skill_dir, self.harness_skill_directory)
 
     def read(self, artifact: Artifact) -> str:
         """Read a run-root artifact, preserving ordinary file errors."""
@@ -190,47 +210,6 @@ class RunLayout:
     def feedback_working_directory(self) -> Path:
         """Return the working directory for launching the feedback role."""
         return self.run_root
-
-
-def _stage_skill_resources(
-    skill_dir: Path,
-    destination: Path,
-    *,
-    include_spec: bool,
-) -> None:
-    destination.mkdir(parents=True)
-    manifest = skill_dir / SKILL_FILE
-    if manifest.is_symlink():
-        raise StagingError(f"skill manifest must not be a symlink: {manifest}")
-    shutil.copy2(manifest, destination / SKILL_FILE)
-    if include_spec:
-        spec = skill_dir / SPEC_FILE
-        if spec.is_symlink():
-            raise StagingError(f"skill spec must not be a symlink: {spec}")
-        if spec.is_file():
-            shutil.copy2(spec, destination / SPEC_FILE)
-    for name in RUNTIME_DIRECTORIES:
-        source = skill_dir / name
-        if source.is_symlink():
-            raise StagingError(
-                f"skill runtime resource must not be a symlink: {source}"
-            )
-        if not source.exists():
-            continue
-        if not source.is_dir():
-            raise StagingError(f"skill runtime resource must be a directory: {source}")
-        _require_no_symlinks(source)
-        shutil.copytree(source, destination / name)
-
-
-def _require_no_symlinks(directory: Path) -> None:
-    for root, directories, files in os.walk(directory, followlinks=False):
-        for name in (*directories, *files):
-            path = Path(root) / name
-            if path.is_symlink():
-                raise StagingError(
-                    f"skill runtime resource must not contain a symlink: {path}"
-                )
 
 
 def _run_artifact_path(run_root: Path, artifact: Artifact) -> Path:
