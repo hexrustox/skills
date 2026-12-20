@@ -40,6 +40,8 @@ class PublicInterfaceTest(unittest.TestCase):
             "RoleRun",
             "TargetCallResult",
             "Termination",
+            "TimeoutObservation",
+            "format_timeout",
             "interpret_run",
             "prepare_role",
             "read_version",

@@ -144,7 +144,7 @@ class ProbePreparationTest(unittest.TestCase):
             returncode=1,
             stdout="transcript line\n",
             stderr="probe note\n",
-            timeout_limit=None,
+            timeout=None,
         )
 
         with mock.patch.object(

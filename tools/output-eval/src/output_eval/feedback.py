@@ -77,8 +77,8 @@ def run_feedback(
     except EvaluationError as error:
         content = None
         read_error = str(error)
-    if run.timed_out:
-        error = run.timeout_message("feedback agent")
+    if run.timeout is not None:
+        error = opencode_adapter.format_timeout(run.timeout, "feedback agent")
         if read_error is not None:
             error = f"{error}; {read_error}"
         return FeedbackReport(content=content, error=error, stderr=run.stderr)

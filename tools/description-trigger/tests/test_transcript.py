@@ -9,6 +9,8 @@ from opencode_adapter import (
     OpenCodeRunOutcome,
     OtherSkillCall,
     TargetCallResult,
+    Termination,
+    TimeoutObservation,
 )
 
 SKILL_ID = "my-skill"
@@ -27,7 +29,11 @@ def outcome(
     return OpenCodeRunOutcome(
         target_call=target_call,
         target_error=target_error,
-        timed_out=timed_out,
+        timeout=(
+            TimeoutObservation(limit=30, termination=Termination.SIGTERM)
+            if timed_out
+            else None
+        ),
         returncode=returncode,
         other_skills=other_skills,
         run_errors=run_errors,

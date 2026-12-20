@@ -16,6 +16,7 @@ from . import (
     PermissionProfile,
     ProcessRun,
     Termination,
+    TimeoutObservation,
 )
 
 
@@ -34,23 +35,12 @@ class RoleRun:
     returncode: int
     stdout: str
     stderr: str
-    termination: Termination | None = None
-    timeout_limit: float | None = None
+    timeout: TimeoutObservation | None = None
 
     @property
     def timed_out(self) -> bool:
         """Whether the role run exceeded its timeout."""
-        return self.termination is not None
-
-    def timeout_message(self, label: str) -> str:
-        """Format the uniform timeout message with termination detail."""
-        if not self.timed_out or self.timeout_limit is None:
-            raise ValueError("role run did not time out")
-        limit = f"{float(self.timeout_limit):g}s"
-        message = f"{label} timed out after {limit}"
-        if self.termination is Termination.SIGKILL:
-            return f"{message}; sent SIGTERM, then SIGKILL"
-        return f"{message}; sent SIGTERM"
+        return self.timeout is not None
 
 
 def run(
@@ -95,16 +85,24 @@ def run(
             f"could not run OpenCode in {directory}: {error}"
         ) from error
 
-    termination: Termination | None = None
+    timeout_observation: TimeoutObservation | None = None
     try:
         stdout, stderr = process.communicate(input=prompt, timeout=timeout)
     except subprocess.TimeoutExpired:
-        termination = Termination.SIGTERM
+        if timeout is None:
+            raise
+        timeout_observation = TimeoutObservation(
+            limit=timeout,
+            termination=Termination.SIGTERM,
+        )
         _signal_process_group(process.pid, signal.SIGTERM)
         try:
             stdout, stderr = process.communicate(timeout=_TERMINATION_GRACE_SECONDS)
         except subprocess.TimeoutExpired:
-            termination = Termination.SIGKILL
+            timeout_observation = TimeoutObservation(
+                limit=timeout,
+                termination=Termination.SIGKILL,
+            )
             _signal_process_group(process.pid, signal.SIGKILL)
             try:
                 stdout, stderr = process.communicate(timeout=_TERMINATION_GRACE_SECONDS)
@@ -122,7 +120,7 @@ def run(
         returncode=process.returncode,
         stdout=stdout,
         stderr=stderr,
-        termination=termination,
+        timeout=timeout_observation,
     )
 
 
@@ -196,6 +194,5 @@ def run_role(
         returncode=result.returncode,
         stdout=result.stdout,
         stderr=result.stderr,
-        termination=result.termination,
-        timeout_limit=timeout,
+        timeout=result.timeout,
     )

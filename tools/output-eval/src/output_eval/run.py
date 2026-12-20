@@ -262,7 +262,10 @@ def _evaluate_case(
     if load.error is not None:
         # The policy decides that a timeout fails; the run supplies the
         # user-visible limit and termination detail.
-        error = run.timeout_message("target") if run_outcome.timed_out else load.error
+        if run_outcome.timeout is not None:
+            error = opencode_adapter.format_timeout(run_outcome.timeout, "target")
+        else:
+            error = load.error
         return _error_result(case, started, error, load)
 
     workspace_changed = case_layout.workspace_digests() != workspace_before
@@ -292,11 +295,11 @@ def _evaluate_case(
     except (EvaluationError, OSError) as error:
         return _error_result(case, started, str(error), load)
 
-    if grader_run.timed_out:
+    if grader_run.timeout is not None:
         return _error_result(
             case,
             started,
-            grader_run.timeout_message("grader"),
+            opencode_adapter.format_timeout(grader_run.timeout, "grader"),
             load,
         )
 

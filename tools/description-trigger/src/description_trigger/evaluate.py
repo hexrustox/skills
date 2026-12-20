@@ -189,10 +189,11 @@ def _evaluate_run(
         run = run_probe(probe, case.prompt, model, timeout, standalone=standalone)
         run_outcome = opencode_adapter.interpret_run(run, skill_id)
         outcome = interpret_transcript(run_outcome, skill_id)
-        if run_outcome.timed_out:
+        if run_outcome.timeout is not None:
             outcome = replace(
                 outcome,
-                diagnostics=outcome.diagnostics + (run.timeout_message("probe"),),
+                diagnostics=outcome.diagnostics
+                + (opencode_adapter.format_timeout(run_outcome.timeout, "probe"),),
             )
     except ProbeError as probe_error:
         probe = probe_error.probe or probe

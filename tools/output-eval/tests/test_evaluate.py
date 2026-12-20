@@ -1062,8 +1062,10 @@ class EvaluateTimeoutTest(EvaluateTestCase):
                     returncode=-15,
                     stdout="",
                     stderr="feedback still running\n",
-                    termination=opencode_adapter.Termination.SIGTERM,
-                    timeout_limit=TEST_TIMEOUT,
+                    timeout=opencode_adapter.TimeoutObservation(
+                        limit=TEST_TIMEOUT,
+                        termination=opencode_adapter.Termination.SIGTERM,
+                    ),
                 )
             return original(role, *args, **kwargs)
 

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Protocol
 
-from . import OtherSkillCall
+from . import OtherSkillCall, TimeoutObservation
 
 
 class _CapturedRun(Protocol):
@@ -18,7 +18,7 @@ class _CapturedRun(Protocol):
     def stdout(self) -> str: ...
 
     @property
-    def timed_out(self) -> bool: ...
+    def timeout(self) -> TimeoutObservation | None: ...
 
 
 class TargetCallResult(StrEnum):
@@ -36,12 +36,17 @@ class OpenCodeRunOutcome:
 
     target_call: TargetCallResult
     target_error: str | None = None
-    timed_out: bool = False
+    timeout: TimeoutObservation | None = None
     returncode: int = 0
     other_skills: tuple[OtherSkillCall, ...] = ()
     run_errors: tuple[str, ...] = ()
     malformed: bool = False
     final_output: str = ""
+
+    @property
+    def timed_out(self) -> bool:
+        """Whether the run exceeded its timeout."""
+        return self.timeout is not None
 
 
 def interpret_run(run: _CapturedRun, skill_id: str) -> OpenCodeRunOutcome:
@@ -131,7 +136,7 @@ def interpret_run(run: _CapturedRun, skill_id: str) -> OpenCodeRunOutcome:
     return OpenCodeRunOutcome(
         target_call=target_call,
         target_error=target_error,
-        timed_out=run.timed_out,
+        timeout=run.timeout,
         returncode=run.returncode,
         other_skills=tuple(
             OtherSkillCall(skill, status) for skill, status in other_skills.items()

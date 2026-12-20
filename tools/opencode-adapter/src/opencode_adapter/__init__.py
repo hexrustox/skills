@@ -19,6 +19,8 @@ __all__ = [
     "RoleRun",
     "TargetCallResult",
     "Termination",
+    "TimeoutObservation",
+    "format_timeout",
     "interpret_run",
     "prepare_role",
     "read_version",
@@ -302,18 +304,35 @@ class Termination(StrEnum):
 
 
 @dataclass(frozen=True)
+class TimeoutObservation:
+    """The configured limit and termination detail of a timed-out run."""
+
+    limit: float
+    termination: Termination
+
+
+def format_timeout(timeout: TimeoutObservation, label: str) -> str:
+    """Format a timeout observation with a caller-supplied label."""
+    limit = f"{float(timeout.limit):g}s"
+    message = f"{label} timed out after {limit}"
+    if timeout.termination is Termination.SIGKILL:
+        return f"{message}; sent SIGTERM, then SIGKILL"
+    return f"{message}; sent SIGTERM"
+
+
+@dataclass(frozen=True)
 class ProcessRun:
     """The captured outcome of one raw OpenCode launch."""
 
     returncode: int
     stdout: str
     stderr: str
-    termination: Termination | None = None
+    timeout: TimeoutObservation | None = None
 
     @property
     def timed_out(self) -> bool:
         """Whether the process exceeded its timeout."""
-        return self.termination is not None
+        return self.timeout is not None
 
 
 @dataclass(frozen=True)

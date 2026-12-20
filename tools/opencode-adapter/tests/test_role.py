@@ -19,6 +19,8 @@ from opencode_adapter import (
     Role,
     RoleRun,
     Termination,
+    TimeoutObservation,
+    format_timeout,
     prepare_role,
     run_role,
 )
@@ -174,9 +176,8 @@ class RunRoleTest(RoleAdapterTestCase):
         self.assertEqual(result.stdout, "hello\n")
         self.assertEqual(result.stderr, "noise\n")
         self.assertEqual(result.returncode, 3)
-        self.assertIsNone(result.termination)
+        self.assertIsNone(result.timeout)
         self.assertFalse(result.timed_out)
-        self.assertEqual(result.timeout_limit, 12)
         self.assertEqual(
             sorted(path.relative_to(self.work) for path in self.work.rglob("*")),
             files_before,
@@ -191,7 +192,7 @@ class RunRoleTest(RoleAdapterTestCase):
         self.assertEqual(self.capture()["arguments"][-1], "--standalone")
         self.assertEqual(result.returncode, 0)
         self.assertFalse(result.timed_out)
-        self.assertIsNone(result.timeout_limit)
+        self.assertIsNone(result.timeout)
 
     def test_run_role_raises_adapter_error_when_opencode_cannot_be_launched(
         self,
@@ -215,10 +216,13 @@ class RunRoleTest(RoleAdapterTestCase):
         elapsed = time.monotonic() - started
 
         self.assertTrue(result.timed_out)
-        self.assertEqual(result.termination, Termination.SIGTERM)
-        self.assertEqual(result.timeout_limit, 0.2)
+        expected = TimeoutObservation(
+            limit=0.2,
+            termination=Termination.SIGTERM,
+        )
+        self.assertEqual(result.timeout, expected)
         self.assertEqual(
-            result.timeout_message("probe"),
+            format_timeout(expected, "probe"),
             "probe timed out after 0.2s; sent SIGTERM",
         )
         self.assertLess(elapsed, 0.9)
@@ -239,11 +243,14 @@ class RunRoleTest(RoleAdapterTestCase):
         elapsed = time.monotonic() - started
 
         self.assertTrue(result.timed_out)
-        self.assertEqual(result.termination, Termination.SIGKILL)
-        self.assertEqual(result.timeout_limit, 0.2)
+        expected = TimeoutObservation(
+            limit=0.2,
+            termination=Termination.SIGKILL,
+        )
+        self.assertEqual(result.timeout, expected)
         self.assertTrue(marker.is_file(), "SIGTERM was not delivered")
         self.assertEqual(
-            result.timeout_message("feedback agent"),
+            format_timeout(expected, "feedback agent"),
             "feedback agent timed out after 0.2s; sent SIGTERM, then SIGKILL",
         )
         self.assertGreaterEqual(elapsed, 1.1)
@@ -272,26 +279,47 @@ class RunRoleTest(RoleAdapterTestCase):
         elapsed = time.monotonic() - started
 
         self.assertTrue(result.timed_out)
-        self.assertEqual(result.termination, Termination.SIGKILL)
+        self.assertEqual(
+            result.timeout,
+            TimeoutObservation(limit=0.2, termination=Termination.SIGKILL),
+        )
         self.assertEqual(result.stdout, "")
         self.assertEqual(result.stderr, "")
         self.assertLess(elapsed, 5)
 
 
-class RoleRunTimeoutMessageTest(unittest.TestCase):
+class TimeoutFormattingTest(unittest.TestCase):
     def test_formats_whole_second_limit_without_decimal(self) -> None:
-        result = RoleRun(
-            returncode=-15,
-            stdout="",
-            stderr="",
+        timeout = TimeoutObservation(
+            limit=300,
             termination=Termination.SIGTERM,
-            timeout_limit=300,
         )
 
         self.assertEqual(
-            result.timeout_message("target"),
+            format_timeout(timeout, "target"),
             "target timed out after 300s; sent SIGTERM",
         )
+
+    def test_formats_decimal_limit_and_sigkill_escalation(self) -> None:
+        timeout = TimeoutObservation(
+            limit=0.25,
+            termination=Termination.SIGKILL,
+        )
+
+        self.assertEqual(
+            format_timeout(timeout, "grader"),
+            "grader timed out after 0.25s; sent SIGTERM, then SIGKILL",
+        )
+
+    def test_timed_out_cannot_be_set_independently_on_records(self) -> None:
+        kwargs: Any = {
+            "returncode": 0,
+            "stdout": "",
+            "stderr": "",
+            "timed_out": True,
+        }
+        with self.assertRaises(TypeError):
+            RoleRun(**kwargs)
 
 
 if __name__ == "__main__":

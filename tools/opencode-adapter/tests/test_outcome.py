@@ -13,6 +13,7 @@ from opencode_adapter import (
     RoleRun,
     TargetCallResult,
     Termination,
+    TimeoutObservation,
     interpret_run,
 )
 
@@ -60,8 +61,11 @@ def captured_run(
         returncode=returncode,
         stdout=stdout,
         stderr="",
-        termination=Termination.SIGTERM if timed_out else None,
-        timeout_limit=30 if timed_out else None,
+        timeout=(
+            TimeoutObservation(limit=30, termination=Termination.SIGTERM)
+            if timed_out
+            else None
+        ),
     )
 
 
@@ -217,6 +221,7 @@ class TargetCallClassificationTest(unittest.TestCase):
 
 class ProcessFactIndependenceTest(unittest.TestCase):
     def test_timeout_after_completed_call_preserves_both_facts(self) -> None:
+        timeout = TimeoutObservation(limit=30, termination=Termination.SIGTERM)
         outcome = interpret_run(
             captured_run(
                 transcript(skill_call({"id": "target-skill"})),
@@ -227,8 +232,15 @@ class ProcessFactIndependenceTest(unittest.TestCase):
         )
 
         self.assertEqual(outcome.target_call, TargetCallResult.COMPLETED)
+        self.assertEqual(outcome.timeout, timeout)
         self.assertTrue(outcome.timed_out)
         self.assertEqual(outcome.returncode, 143)
+
+    def test_outcome_without_timeout_exposes_no_timeout_observation(self) -> None:
+        outcome = interpret_run(captured_run(), "target-skill")
+
+        self.assertIsNone(outcome.timeout)
+        self.assertFalse(outcome.timed_out)
 
     def test_timeout_and_exit_status_do_not_change_target_call_result(self) -> None:
         cases = [
@@ -274,16 +286,18 @@ class ProcessFactIndependenceTest(unittest.TestCase):
                     self.assertEqual(outcome.timed_out, timed_out)
 
     def test_process_run_is_accepted_as_a_captured_run(self) -> None:
+        timeout = TimeoutObservation(limit=30, termination=Termination.SIGKILL)
         run = ProcessRun(
             returncode=2,
             stdout=transcript(skill_call({"id": "target-skill"})),
             stderr="",
-            termination=Termination.SIGKILL,
+            timeout=timeout,
         )
 
         outcome = interpret_run(run, "target-skill")
 
         self.assertEqual(outcome.target_call, TargetCallResult.COMPLETED)
+        self.assertEqual(outcome.timeout, timeout)
         self.assertTrue(outcome.timed_out)
         self.assertEqual(outcome.returncode, 2)
 
@@ -473,7 +487,7 @@ class ObservationTest(unittest.TestCase):
                     outcome,
                     OpenCodeRunOutcome(
                         target_call=TargetCallResult.ABSENT,
-                        timed_out=False,
+                        timeout=None,
                         returncode=0,
                     ),
                 )
