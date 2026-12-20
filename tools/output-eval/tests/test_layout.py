@@ -261,7 +261,7 @@ class WorkspaceStagingTest(LayoutTestCase):
         self.assertEqual(list(case.original_workspace.iterdir()), [])
         self.assertEqual(list(case.workspace.iterdir()), [])
 
-    def test_stage_fixtures_copies_only_mapped_files_and_preserves_modes(
+    def test_stage_fixtures_copies_mapped_files_to_workspace_and_original(
         self,
     ) -> None:
         fixtures = self.fixtures_directory()

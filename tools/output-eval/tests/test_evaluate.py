@@ -493,6 +493,24 @@ class EvaluateLayoutTest(EvaluateTestCase):
         self.assertEqual(source.read_text(encoding="utf-8"), "Total: 42\n")
         self.assertEqual(os.stat(source).st_mode & 0o777, 0o640)
 
+    def test_target_runs_in_the_workspace_not_the_sibling_original_workspace(
+        self,
+    ) -> None:
+        case = self.write_case(files={"input.txt": "input.txt"})
+        self.write_fixture(case, "input.txt")
+        self.write_fake_responses(default=self.loaded_response())
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        workspace = self.workspace()
+        original = self.original_workspace()
+        self.assertTrue(original.is_dir())
+        self.assertEqual(self.invocation()["cwd"], str(workspace))
+        self.assertNotIn(str(original), self.stdin())
+        self.assertTrue((workspace / ".opencode" / "opencode.json").is_file())
+        self.assertFalse((original / ".opencode").exists())
+
     def test_target_edits_and_deletions_leave_the_original_workspace_unchanged(
         self,
     ) -> None:
