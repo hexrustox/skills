@@ -82,6 +82,7 @@ class EvaluationReport:
     """The complete outcome of one evaluation invocation."""
 
     skill_id: str
+    case_path: Path
     run_root: Path
     model: str
     grader_model: str
@@ -185,6 +186,7 @@ def evaluate_cases(
             warnings.append(cleanup_error)
     return EvaluationReport(
         skill_id=suite.skill_id,
+        case_path=suite.cases_dir,
         run_root=layout.run_root,
         model=model,
         grader_model=resolved_grader_model,
@@ -399,7 +401,9 @@ def _shared_report(report: EvaluationReport) -> Report:
         failed=report.failed,
         errored=report.errored,
         cases=len(report.results),
+        runs=len(report.results),
         skill_id=report.skill_id,
+        case_path=report.case_path,
         model=report.model,
         opencode_version=report.opencode_version,
         total_duration=report.duration,

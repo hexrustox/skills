@@ -342,6 +342,7 @@ class EvaluateInvocationTest(EvaluateTestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("PASS summarize-invoice load=LOADED", result.stdout)
+        self.assertIn(f"  Case path: {cases}", result.stdout)
         self.assertTrue(self.case_directory().is_dir())
 
     def test_explicit_cases_directory_ignores_the_skill_tests(self) -> None:
@@ -1588,7 +1589,8 @@ class EvaluateGradeTest(EvaluateTestCase):
     def test_report_lists_assertions_load_duration_models_version_and_run_root(
         self,
     ) -> None:
-        self.write_case()
+        self.write_case("summarize-invoice")
+        self.write_case("second-case", prompt="Second invoice.")
         self.write_fake_responses(default=self.loaded_response())
 
         result = self.evaluate()
@@ -1604,16 +1606,21 @@ class EvaluateGradeTest(EvaluateTestCase):
             "  Failed:",
             "  Error:",
             "  Cases:",
+            "  Runs:",
+            "  Total duration:",
             "  Skill:",
+            "  Case path:",
             "  Model:",
             "  OpenCode version:",
-            "  Total duration:",
             "  Grader model:",
             "  Feedback model:",
             "  Run root:",
         ]
         positions = [result.stdout.index(label) for label in labels]
         self.assertEqual(positions, sorted(positions))
+        self.assertIn("  Cases: 2", result.stdout)
+        self.assertIn("  Runs: 2", result.stdout)
+        self.assertIn(f"  Case path: {self.skill / 'tests'}", result.stdout)
         self.assertIn("  Model: test/model", result.stdout)
         self.assertIn("  Grader model: test/model", result.stdout)
         self.assertIn("  Feedback model: test/model", result.stdout)

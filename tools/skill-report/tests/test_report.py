@@ -27,7 +27,9 @@ def common_summary(
         failed=2,
         errored=1,
         cases=6,
+        runs=12,
         skill_id="my-skill",
+        case_path=Path("/repo/cases.json"),
         model="test/model",
         opencode_version="opencode 1.2.3",
         total_duration=total_duration,
@@ -43,7 +45,7 @@ class ReportValueTest(unittest.TestCase):
 
     def test_report_values_are_immutable(self) -> None:
         section = ReportSection(heading="Feedback", lines=("line",))
-        field = SummaryField(label="Runs", value="2")
+        field = SummaryField(label="Grader model", value="test/grader")
         report = Report(
             sections=(section,),
             summary=common_summary(),
@@ -84,36 +86,38 @@ class FormatReportTest(unittest.TestCase):
                 "  Failed: 2",
                 "  Error: 1",
                 "  Cases: 6",
+                "  Runs: 12",
+                "  Total duration: 1.23s",
                 "  Skill: my-skill",
+                "  Case path: /repo/cases.json",
                 "  Model: test/model",
                 "  OpenCode version: opencode 1.2.3",
-                "  Total duration: 1.23s",
                 "  Run root: /tmp/runs/run-abc (kept)",
             ],
         )
 
-    def test_custom_fields_follow_caller_order_before_terminal_run_root(self) -> None:
+    def test_custom_fields_follow_common_summary_before_terminal_run_root(self) -> None:
         report = Report(
             sections=(),
             summary=common_summary(run_root_state=RunRootState.DELETED),
             fields=(
-                SummaryField(label="Runs", value="6"),
-                SummaryField(label="Case file", value="/repo/cases.json"),
+                SummaryField(label="Grader model", value="test/grader"),
+                SummaryField(label="Feedback model", value="test/feedback"),
             ),
         )
 
         lines = format_report(report).splitlines()
 
         self.assertLess(
-            lines.index("  Total duration: 1.23s"),
-            lines.index("  Runs: 6"),
+            lines.index("  Case path: /repo/cases.json"),
+            lines.index("  Grader model: test/grader"),
         )
         self.assertLess(
-            lines.index("  Runs: 6"),
-            lines.index("  Case file: /repo/cases.json"),
+            lines.index("  Grader model: test/grader"),
+            lines.index("  Feedback model: test/feedback"),
         )
         self.assertLess(
-            lines.index("  Case file: /repo/cases.json"),
+            lines.index("  Feedback model: test/feedback"),
             lines.index("  Run root: /tmp/runs/run-abc (deleted)"),
         )
         self.assertEqual(lines[-1], "  Run root: /tmp/runs/run-abc (deleted)")
@@ -140,10 +144,12 @@ class FormatReportTest(unittest.TestCase):
             "  Failed: 2\n"
             "  Error: 1\n"
             "  Cases: 6\n"
+            "  Runs: 12\n"
+            "  Total duration: 1.23s\n"
             "  Skill: my-skill\n"
+            "  Case path: /repo/cases.json\n"
             "  Model: test/model\n"
             "  OpenCode version: opencode 1.2.3\n"
-            "  Total duration: 1.23s\n"
             "  Run root: /tmp/runs/run-abc (kept)"
         )
 
@@ -175,7 +181,7 @@ class FormatReportTest(unittest.TestCase):
                 ReportSection(heading="Feedback", lines=("Useful feedback.",)),
             ),
             summary=common_summary(),
-            fields=(SummaryField(label="Runs", value="1"),),
+            fields=(SummaryField(label="Grader model", value="test/grader"),),
             warnings=("cleanup failed",),
         )
 

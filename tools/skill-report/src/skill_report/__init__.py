@@ -30,10 +30,12 @@ class CommonSummary:
     failed: int
     errored: int
     cases: int
+    runs: int
+    total_duration: float
     skill_id: str
+    case_path: Path
     model: str
     opencode_version: str
-    total_duration: float
     run_root: Path
     run_root_state: RunRootState
 
@@ -90,10 +92,12 @@ def _summary_lines(
         f"  Failed: {summary.failed}",
         f"  Error: {summary.errored}",
         f"  Cases: {summary.cases}",
+        f"  Runs: {summary.runs}",
+        f"  Total duration: {summary.total_duration:.2f}s",
         f"  Skill: {summary.skill_id}",
+        f"  Case path: {summary.case_path}",
         f"  Model: {summary.model}",
         f"  OpenCode version: {summary.opencode_version}",
-        f"  Total duration: {summary.total_duration:.2f}s",
     ]
     lines.extend(f"  {field.label}: {field.value}" for field in fields)
     lines.append(f"  Run root: {summary.run_root} ({summary.run_root_state.value})")

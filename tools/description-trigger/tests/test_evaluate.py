@@ -269,7 +269,7 @@ class EvaluateInvocationTest(EvaluateTestCase):
         result = self.evaluate("--cases", cases)
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(f"Case file: {cases}", result.stdout)
+        self.assertIn(f"Case path: {cases}", result.stdout)
 
     def test_unusable_probe_root_exits_2_without_launching_a_probe(self) -> None:
         root_file = self.temp / "probe-root"
@@ -966,7 +966,7 @@ class EvaluateProbeTest(EvaluateTestCase):
         self.assertIn("Runs: 6", result.stdout)
         self.assertRegex(result.stdout, r"Total duration: \d+\.\d{2}s")
         self.assertIn("Skill: my-skill", result.stdout)
-        self.assertIn(f"Case file: {self.default_cases}", result.stdout)
+        self.assertIn(f"Case path: {self.default_cases}", result.stdout)
         self.assertRegex(result.stdout, r"Run root: .+ \(deleted\)")
         self.assertEqual(result.stdout.count("Run root:"), 1)
         self.assertNotIn("Probe directory", result.stdout)
@@ -1130,12 +1130,12 @@ class EvaluateCleanupTest(EvaluateTestCase):
             "  Failed:",
             "  Error:",
             "  Cases:",
+            "  Runs:",
+            "  Total duration:",
             "  Skill:",
+            "  Case path:",
             "  Model:",
             "  OpenCode version:",
-            "  Total duration:",
-            "  Runs:",
-            "  Case file:",
             "  Run root:",
         ]
         positions = [result.stdout.index(label) for label in labels]

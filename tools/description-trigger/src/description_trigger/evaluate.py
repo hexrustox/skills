@@ -15,7 +15,6 @@ from skill_report import (
     Report,
     ReportSection,
     RunRootState,
-    SummaryField,
 )
 from skill_report import format_report as format_shared_report
 
@@ -294,21 +293,18 @@ def _shared_report(report: EvaluationReport) -> Report:
         failed=report.failed,
         errored=report.errored,
         cases=len(report.results),
+        runs=report.total_runs,
         skill_id=report.skill_id,
+        case_path=report.case_path,
         model=report.model,
         opencode_version=report.opencode_version,
         total_duration=report.total_duration,
         run_root=report.run_root,
         run_root_state=report.run_root_state,
     )
-    fields = (
-        SummaryField(label="Runs", value=str(report.total_runs)),
-        SummaryField(label="Case file", value=str(report.case_path)),
-    )
     return Report(
         sections=sections,
         summary=summary,
-        fields=fields,
         warnings=report.warnings,
     )
 
