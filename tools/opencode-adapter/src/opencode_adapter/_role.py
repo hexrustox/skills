@@ -91,18 +91,12 @@ def run(
     except subprocess.TimeoutExpired:
         if timeout is None:
             raise
-        timeout_observation = TimeoutObservation(
-            limit=timeout,
-            termination=Termination.SIGTERM,
-        )
+        termination = Termination.SIGTERM
         _signal_process_group(process.pid, signal.SIGTERM)
         try:
             stdout, stderr = process.communicate(timeout=_TERMINATION_GRACE_SECONDS)
         except subprocess.TimeoutExpired:
-            timeout_observation = TimeoutObservation(
-                limit=timeout,
-                termination=Termination.SIGKILL,
-            )
+            termination = Termination.SIGKILL
             _signal_process_group(process.pid, signal.SIGKILL)
             try:
                 stdout, stderr = process.communicate(timeout=_TERMINATION_GRACE_SECONDS)
@@ -115,6 +109,10 @@ def run(
                     process.stderr.close()
                 process.wait()
                 stdout, stderr = "", ""
+        timeout_observation = TimeoutObservation(
+            limit=timeout,
+            termination=termination,
+        )
 
     return ProcessRun(
         returncode=process.returncode,

@@ -478,6 +478,14 @@ class ObservationTest(unittest.TestCase):
         self.assertEqual(outcome.final_output, "kept")
         self.assertFalse(outcome.malformed)
 
+    def test_timed_out_cannot_be_set_independently_on_outcome(self) -> None:
+        kwargs: Any = {
+            "target_call": TargetCallResult.ABSENT,
+            "timed_out": True,
+        }
+        with self.assertRaises(TypeError):
+            OpenCodeRunOutcome(**kwargs)
+
     def test_empty_and_blank_transcripts_produce_empty_observations(self) -> None:
         for text in ("", "\n   \n\t\n"):
             with self.subTest(text=text):
