@@ -119,6 +119,7 @@ For a case change, include in the recommendation:
 
 ### Limits
 
+- Probes receive only the runtime skill: `SKILL.md` and any existing `references/`, `scripts/`, `assets/`, and `agents/` directories. `SPEC.md`, `tests/`, loose files, and unknown directories are not exposed.
 - Tests description triggering only; it does not test execution, supporting files, tool use after loading, or output quality.
 - It cannot measure competition or selection among neighbouring skills.
 - User-invoked skills have no model-facing description or trigger cases, so they cannot be evaluated.

@@ -19,12 +19,14 @@ source = { editable = "description-trigger" }
 dependencies = [
     { name = "opencode-adapter" },
     { name = "skill-report" },
+    { name = "skill-staging" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "opencode-adapter", editable = "opencode-adapter" },
     { name = "skill-report", editable = "skill-report" },
+    { name = "skill-staging", editable = "skill-staging" },
 ]
 
 [[package]]

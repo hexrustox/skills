@@ -16,6 +16,7 @@ from description_trigger.probe import (
     run_probe,
 )
 from opencode_adapter import OpenCodeError, PermissionProfile
+from skill_staging import StagingError
 
 
 class ProbeProfileTest(unittest.TestCase):
@@ -55,6 +56,82 @@ class ProbePreparationTest(unittest.TestCase):
             ).is_file()
         )
         self.assertTrue((self.directory / ".opencode" / "opencode.json").is_file())
+
+    def test_create_probe_stages_only_runtime_skill_contents(self) -> None:
+        (self.skill / "SPEC.md").write_text("spec\n", encoding="utf-8")
+        (self.skill / "tests").mkdir()
+        (self.skill / "tests" / "cases.json").write_text("{}", encoding="utf-8")
+        (self.skill / "loose.txt").write_text("loose\n", encoding="utf-8")
+        (self.skill / "unknown").mkdir()
+        (self.skill / "unknown" / "file.txt").write_text("unknown\n", encoding="utf-8")
+        for directory in ("references", "scripts", "assets", "agents"):
+            (self.skill / directory).mkdir()
+        (self.skill / "references" / "guide.md").write_text("guide\n", encoding="utf-8")
+        (self.skill / "references" / "guide.md").chmod(0o640)
+        (self.skill / "scripts" / "run.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+        (self.skill / "scripts" / "run.sh").chmod(0o755)
+        (self.skill / "assets" / "logo.svg").write_text("<svg/>", encoding="utf-8")
+        (self.skill / "agents" / "reviewer.md").write_text("agent\n", encoding="utf-8")
+
+        create_probe(self.skill, "my-skill", self.directory)
+
+        target = self.directory / ".opencode" / "skills" / "my-skill"
+        self.assertEqual(
+            sorted(path.name for path in target.iterdir()),
+            ["SKILL.md", "agents", "assets", "references", "scripts"],
+        )
+        self.assertEqual(
+            (target / "references" / "guide.md").read_text(encoding="utf-8"),
+            "guide\n",
+        )
+        self.assertEqual(
+            (target / "scripts" / "run.sh").stat().st_mode & 0o777,
+            0o755,
+        )
+        self.assertEqual(
+            (target / "references" / "guide.md").stat().st_mode & 0o777,
+            0o640,
+        )
+
+    def test_create_probe_staging_rejection_carries_probe_context(self) -> None:
+        external = self.temp / "outside"
+        external.mkdir()
+        (self.skill / "references").symlink_to(external)
+
+        with self.assertRaises(ProbeError) as caught:
+            create_probe(self.skill, "my-skill", self.directory)
+
+        self.assertEqual(
+            str(caught.exception),
+            f"skill runtime resource must not be a symlink: {self.skill / 'references'}",
+        )
+        self.assertIsInstance(caught.exception.__cause__, StagingError)
+        probe = caught.exception.probe
+        self.assertIsNotNone(probe)
+        assert probe is not None
+        self.assertEqual(probe.directory, self.directory)
+        self.assertIsNone(probe.role)
+        self.assertEqual(probe.transcript_path, self.directory / "transcript.jsonl")
+        self.assertEqual(probe.stderr_path, self.directory / "stderr.txt")
+
+    def test_create_probe_staging_filesystem_failure_carries_probe_context(
+        self,
+    ) -> None:
+        (self.skill / "SKILL.md").unlink()
+
+        with self.assertRaises(ProbeError) as caught:
+            create_probe(self.skill, "my-skill", self.directory)
+
+        self.assertIn(
+            f"could not prepare probe directory {self.directory}:",
+            str(caught.exception),
+        )
+        self.assertIsInstance(caught.exception.__cause__, FileNotFoundError)
+        probe = caught.exception.probe
+        self.assertIsNotNone(probe)
+        assert probe is not None
+        self.assertEqual(probe.directory, self.directory)
+        self.assertIsNone(probe.role)
 
     def test_create_probe_configures_only_the_target_skill(self) -> None:
         profiles = []

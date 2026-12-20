@@ -187,14 +187,16 @@ class EvaluateInvocationTest(EvaluateTestCase):
         self.assertFalse(self.marker.exists(), "preflight launched OpenCode")
         self.assertEqual(self.probe_directories(), [])
 
-    def test_skill_without_manifest_is_evaluated(self) -> None:
+    def test_skill_without_manifest_is_evaluated_as_probe_errors(self) -> None:
         (self.skill / "SKILL.md").unlink()
 
         result = self.evaluate()
 
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("FAIL", result.stdout)
-        self.assertTrue(self.marker.exists(), "evaluation skipped the probes")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("ERROR direct-request", result.stdout)
+        self.assertIn("Error: 6", result.stdout)
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(len(self.probe_directories()), len(self.cases))
 
     def test_hidden_skill_is_evaluated(self) -> None:
         self.write_skill(
@@ -922,6 +924,31 @@ class EvaluateProbeTest(EvaluateTestCase):
             self.assertEqual(
                 (probe / "stderr.txt").read_text(encoding="utf-8"),
                 "probe failed\n",
+            )
+
+    def test_staging_rejection_becomes_a_case_error_and_retains_probe(self) -> None:
+        external = self.temp / "outside"
+        external.mkdir()
+        (self.skill / "references").symlink_to(external)
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("ERROR direct-request", result.stdout)
+        self.assertIn(
+            "Error: skill runtime resource must not be a symlink: "
+            f"{self.skill / 'references'}",
+            result.stdout,
+        )
+        self.assertIn("Error: 6", result.stdout)
+        probes = self.probe_directories()
+        self.assertEqual(len(probes), len(self.cases))
+        run_directory = probes[0].parent
+        self.assertIn(f"Run root: {run_directory} (kept)", result.stdout)
+        self.assertNotIn("Warning:", result.stdout)
+        for probe in probes:
+            self.assertTrue(
+                (probe / ".opencode" / "skills" / "my-skill" / "SKILL.md").is_file()
             )
 
     def test_adapter_prepare_failure_becomes_a_case_error(self) -> None:

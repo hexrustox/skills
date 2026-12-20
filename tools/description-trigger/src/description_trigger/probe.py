@@ -15,6 +15,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 import opencode_adapter
+from skill_staging import StagingError, stage_runtime_skill
 
 SKILLS_RELATIVE_PATH = Path(".opencode") / "skills"
 TRANSCRIPT_NAME = "transcript.jsonl"
@@ -82,8 +83,9 @@ def create_probe(skill_dir: Path, skill_id: str, directory: Path) -> Probe:
 
     local_skill = directory / SKILLS_RELATIVE_PATH / skill_id
     try:
-        local_skill.parent.mkdir(parents=True)
-        shutil.copytree(skill_dir, local_skill)
+        stage_runtime_skill(skill_dir, local_skill)
+    except StagingError as error:
+        raise ProbeError(str(error), probe) from error
     except OSError as error:
         raise ProbeError(
             f"could not prepare probe directory {directory}: {error}",
