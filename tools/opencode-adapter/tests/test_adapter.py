@@ -27,7 +27,7 @@ class PublicInterfaceTest(unittest.TestCase):
                 self.assertFalse(hasattr(opencode_adapter, retired))
                 self.assertNotIn(retired, opencode_adapter.__all__)
 
-    def test_process_run_record_is_retired(self) -> None:
+    def test_processrun_record_is_retired(self) -> None:
         self.assertFalse(hasattr(opencode_adapter, "ProcessRun"))
         self.assertNotIn("ProcessRun", opencode_adapter.__all__)
 
