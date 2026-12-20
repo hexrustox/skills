@@ -48,6 +48,7 @@ __all__ = [
     "CaseLayout",
     "RunLayout",
     "StagingError",
+    "case_directory_name",
     "feedback_writable_artifact",
     "grader_hidden_read_paths",
     "harness_skill_location",
@@ -79,6 +80,13 @@ def target_edit_protected_paths() -> tuple[str, ...]:
 def harness_skill_location(skill_id: str) -> str:
     """Return the run-root-relative location of a skill's harness copy."""
     return (HARNESS_SKILL_DIRECTORY / skill_id).as_posix()
+
+
+def case_directory_name(case_id: str, repeat: int) -> str:
+    """Return the run-root-relative directory name for one case repeat."""
+    if repeat < 1:
+        raise ValueError(f"repeat index must be at least 1: {repeat}")
+    return case_id if repeat == 1 else f"{case_id}-{repeat}"
 
 
 def workspace_harness_path() -> str:
@@ -175,9 +183,9 @@ class RunLayout:
         """Return the run-root harness copy of the evaluated skill."""
         return self.run_root / harness_skill_location(self.skill_id)
 
-    def case(self, case_id: str) -> CaseLayout:
-        """Return the layout view for one case ID."""
-        directory = self.run_root / case_id
+    def case(self, case_id: str, repeat: int = 1) -> CaseLayout:
+        """Return the layout view for one case ID and 1-based repeat index."""
+        directory = self.run_root / case_directory_name(case_id, repeat)
         return CaseLayout(
             case_id=case_id,
             skill_id=self.skill_id,
@@ -198,13 +206,13 @@ class RunLayout:
         """Write a run-root artifact, preserving ordinary file errors."""
         _write_text(_run_artifact_path(self.run_root, artifact), content)
 
-    def target_working_directory(self, case_id: str) -> Path:
+    def target_working_directory(self, case_id: str, repeat: int = 1) -> Path:
         """Return the working directory for launching the target role."""
-        return self.case(case_id).workspace
+        return self.case(case_id, repeat).workspace
 
-    def grader_working_directory(self, case_id: str) -> Path:
+    def grader_working_directory(self, case_id: str, repeat: int = 1) -> Path:
         """Return the working directory for launching the grader role."""
-        return self.case(case_id).directory
+        return self.case(case_id, repeat).directory
 
     @property
     def feedback_working_directory(self) -> Path:

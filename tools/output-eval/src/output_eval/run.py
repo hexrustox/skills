@@ -41,7 +41,7 @@ DEFAULT_TIMEOUT: float | None = None
 
 
 class ResultState(StrEnum):
-    """The user-visible outcome of one case."""
+    """The user-visible outcome of one case or run."""
 
     PASS = "PASS"
     FAIL = "FAIL"
@@ -49,7 +49,7 @@ class ResultState(StrEnum):
 
 
 class LoadState(StrEnum):
-    """The user-visible outcome of one case's skill-load check."""
+    """The user-visible outcome of one run's skill-load check."""
 
     LOADED = "LOADED"
     ERROR = "ERROR"
@@ -64,10 +64,9 @@ class AssertionResult:
 
 
 @dataclass(frozen=True)
-class CaseResult:
-    """One case's state, load status, and assertion results."""
+class RunResult:
+    """One independent run's state, load status, assertions, and detail."""
 
-    case_id: str
     state: ResultState
     load: LoadState
     duration: float
@@ -75,6 +74,35 @@ class CaseResult:
     note: str | None = None
     error: str | None = None
     diagnostics: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class CaseResult:
+    """One case's ordered run results with aggregated case-level values."""
+
+    case_id: str
+    runs: tuple[RunResult, ...]
+
+    @property
+    def state(self) -> ResultState:
+        """Return ERROR if any run errored, PASS if all passed, else FAIL."""
+        if any(run.state is ResultState.ERROR for run in self.runs):
+            return ResultState.ERROR
+        if all(run.state is ResultState.PASS for run in self.runs):
+            return ResultState.PASS
+        return ResultState.FAIL
+
+    @property
+    def load(self) -> LoadState:
+        """Return LOADED only when every run loaded the skill."""
+        if all(run.load is LoadState.LOADED for run in self.runs):
+            return LoadState.LOADED
+        return LoadState.ERROR
+
+    @property
+    def duration(self) -> float:
+        """Return the summed duration of every run."""
+        return sum((run.duration for run in self.runs), 0.0)
 
 
 @dataclass(frozen=True)
@@ -105,6 +133,10 @@ class EvaluationReport:
     @property
     def errored(self) -> int:
         return sum(result.state is ResultState.ERROR for result in self.results)
+
+    @property
+    def total_runs(self) -> int:
+        return sum(len(result.runs) for result in self.results)
 
     @property
     def exit_code(self) -> int:
@@ -221,15 +253,17 @@ def _run_cases(
     standalone: bool,
 ) -> tuple[CaseResult, ...]:
     def run_one(case: EvalCase) -> CaseResult:
-        return _evaluate_case(
+        run = _evaluate_run(
             suite,
             case,
+            1,
             layout,
             model,
             grader_model,
             timeout,
             standalone,
         )
+        return CaseResult(case_id=case.identifier, runs=(run,))
 
     if jobs == 1:
         # Keep the default path in-process so one job has no pool overhead.
@@ -241,17 +275,18 @@ def _run_cases(
         return tuple(executor.map(run_one, suite.cases))
 
 
-def _evaluate_case(
+def _evaluate_run(
     suite: EvalSuite,
     case: EvalCase,
+    repeat: int,
     layout: RunLayout,
     model: str,
     grader_model: str,
     timeout: float | None,
     standalone: bool,
-) -> CaseResult:
+) -> RunResult:
     started = time.monotonic()
-    case_layout = layout.case(case.identifier)
+    case_layout = layout.case(case.identifier, repeat)
     try:
         target_role = prepare_case(suite, case, case_layout)
     except EvaluationError as error:
@@ -327,8 +362,7 @@ def _evaluate_case(
         if all(assertion.value for assertion in assertions)
         else ResultState.FAIL
     )
-    return CaseResult(
-        case_id=case.identifier,
+    return RunResult(
         state=state,
         load=LoadState.LOADED,
         duration=time.monotonic() - started,
@@ -341,14 +375,15 @@ def _evaluate_case(
 def _feedback_summaries(results: tuple[CaseResult, ...]) -> tuple[str, ...]:
     summaries: list[str] = []
     for result in results:
-        line = f"{result.case_id}: {result.state} load={result.load}"
-        if result.error:
-            line += f"; Error: {_single_line(result.error)}"
-        if result.note:
-            line += f"; Note: {_single_line(result.note)}"
-        for diagnostic in result.diagnostics:
-            line += f"; Diagnostic: {_single_line(diagnostic)}"
-        summaries.append(line)
+        for run in result.runs:
+            line = f"{result.case_id}: {run.state} load={run.load}"
+            if run.error:
+                line += f"; Error: {_single_line(run.error)}"
+            if run.note:
+                line += f"; Note: {_single_line(run.note)}"
+            for diagnostic in run.diagnostics:
+                line += f"; Diagnostic: {_single_line(diagnostic)}"
+            summaries.append(line)
     return tuple(summaries)
 
 
@@ -368,10 +403,9 @@ def _error_result(
     started: float,
     error: str,
     load: LoadResult | None = None,
-) -> CaseResult:
+) -> RunResult:
     loaded = load is not None and load.loaded
-    return CaseResult(
-        case_id=case.identifier,
+    return RunResult(
         state=ResultState.ERROR,
         load=LoadState.LOADED if loaded else LoadState.ERROR,
         duration=time.monotonic() - started,
@@ -401,7 +435,7 @@ def _shared_report(report: EvaluationReport) -> Report:
         failed=report.failed,
         errored=report.errored,
         cases=len(report.results),
-        runs=len(report.results),
+        runs=report.total_runs,
         skill_id=report.skill_id,
         case_path=report.case_path,
         model=report.model,
@@ -433,14 +467,17 @@ def _case_lines(result: CaseResult) -> tuple[str, ...]:
             f"duration={result.duration:.2f}s"
         )
     ]
-    if result.note:
-        lines.append(f"  Note: {result.note}")
-    if result.error:
-        lines.append(f"  Error: {result.error}")
-    for diagnostic in result.diagnostics:
-        lines.append(f"  Diagnostic: {diagnostic}")
-    for assertion in result.assertions:
-        lines.append(f"  Assertion {assertion.name}: {_format_value(assertion.value)}")
+    for run in result.runs:
+        if run.note:
+            lines.append(f"  Note: {run.note}")
+        if run.error:
+            lines.append(f"  Error: {run.error}")
+        for diagnostic in run.diagnostics:
+            lines.append(f"  Diagnostic: {diagnostic}")
+        for assertion in run.assertions:
+            lines.append(
+                f"  Assertion {assertion.name}: {_format_value(assertion.value)}"
+            )
     return tuple(lines)
 
 

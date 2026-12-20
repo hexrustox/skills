@@ -76,6 +76,35 @@ class RunLayoutLocationTest(LayoutTestCase):
             self.run_root,
         )
 
+    def test_case_views_address_repeats_with_repeat_one_unsuffixed(self) -> None:
+        first = self.layout.case("summarize-invoice", 1)
+        default = self.layout.case("summarize-invoice")
+        second = self.layout.case("summarize-invoice", 2)
+        third = self.layout.case("summarize-invoice", repeat=3)
+
+        self.assertEqual(default.directory, self.run_root / "summarize-invoice")
+        self.assertEqual(first.directory, default.directory)
+        self.assertEqual(second.case_id, "summarize-invoice")
+        self.assertEqual(second.directory, self.run_root / "summarize-invoice-2")
+        self.assertEqual(second.workspace, second.directory / "workspace")
+        self.assertEqual(second.original_workspace, second.directory / "original")
+        self.assertEqual(third.directory, self.run_root / "summarize-invoice-3")
+
+    def test_role_working_directories_follow_the_repeat_index(self) -> None:
+        self.assertEqual(
+            self.layout.target_working_directory("summarize-invoice", 2),
+            self.run_root / "summarize-invoice-2" / "workspace",
+        )
+        self.assertEqual(
+            self.layout.grader_working_directory("summarize-invoice", 2),
+            self.run_root / "summarize-invoice-2",
+        )
+
+    def test_case_view_rejects_non_positive_repeat_indexes(self) -> None:
+        for repeat in (0, -1):
+            with self.subTest(repeat=repeat), self.assertRaises(ValueError):
+                self.layout.case("summarize-invoice", repeat)
+
 
 class RunLayoutArtifactTest(LayoutTestCase):
     def test_all_nine_logical_artifacts_round_trip_at_their_disk_locations(
