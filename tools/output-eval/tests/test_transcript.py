@@ -20,7 +20,7 @@ def outcome(
     target_call: TargetCallResult = TargetCallResult.ABSENT,
     *,
     target_error: str | None = None,
-    timed_out: bool = False,
+    timeout: TimeoutObservation | None = None,
     returncode: int = 0,
     other_skills: tuple[OtherSkillCall, ...] = (),
     run_errors: tuple[str, ...] = (),
@@ -29,16 +29,16 @@ def outcome(
     return OpenCodeRunOutcome(
         target_call=target_call,
         target_error=target_error,
-        timeout=(
-            TimeoutObservation(limit=30, termination=Termination.SIGTERM)
-            if timed_out
-            else None
-        ),
+        timeout=timeout,
         returncode=returncode,
         other_skills=other_skills,
         run_errors=run_errors,
         malformed=malformed,
     )
+
+
+TIMEOUT = TimeoutObservation(limit=30, termination=Termination.SIGTERM)
+TIMEOUT_ERROR = "target timed out after 30s; sent SIGTERM"
 
 
 class TargetCallPolicyTest(unittest.TestCase):
@@ -158,7 +158,7 @@ class RunErrorPolicyTest(unittest.TestCase):
 class TimeoutPolicyTest(unittest.TestCase):
     def test_timeout_after_completed_target_call_still_fails(self) -> None:
         result = interpret_transcript(
-            outcome(TargetCallResult.COMPLETED, timed_out=True),
+            outcome(TargetCallResult.COMPLETED, timeout=TIMEOUT),
             SKILL_ID,
         )
 
@@ -166,24 +166,24 @@ class TimeoutPolicyTest(unittest.TestCase):
             result,
             LoadResult(
                 loaded=True,
-                error="OpenCode timed out after the target skill call",
+                error=TIMEOUT_ERROR,
             ),
         )
 
     def test_timeout_before_target_call_fails(self) -> None:
-        result = interpret_transcript(outcome(timed_out=True), SKILL_ID)
+        result = interpret_transcript(outcome(timeout=TIMEOUT), SKILL_ID)
 
         self.assertEqual(
             result,
             LoadResult(
                 loaded=False,
-                error="OpenCode timed out before loading my-skill",
+                error=TIMEOUT_ERROR,
             ),
         )
 
     def test_timeout_with_incomplete_target_call_fails(self) -> None:
         result = interpret_transcript(
-            outcome(TargetCallResult.INCOMPLETE, timed_out=True),
+            outcome(TargetCallResult.INCOMPLETE, timeout=TIMEOUT),
             SKILL_ID,
         )
 
@@ -191,7 +191,25 @@ class TimeoutPolicyTest(unittest.TestCase):
             result,
             LoadResult(
                 loaded=False,
-                error="OpenCode timed out before the target skill call completed",
+                error=TIMEOUT_ERROR,
+            ),
+        )
+
+    def test_timeout_outranks_target_call_error(self) -> None:
+        result = interpret_transcript(
+            outcome(
+                TargetCallResult.ERROR,
+                target_error="denied",
+                timeout=TIMEOUT,
+            ),
+            SKILL_ID,
+        )
+
+        self.assertEqual(
+            result,
+            LoadResult(
+                loaded=False,
+                error=TIMEOUT_ERROR,
             ),
         )
 
@@ -199,7 +217,7 @@ class TimeoutPolicyTest(unittest.TestCase):
         result = interpret_transcript(
             outcome(
                 TargetCallResult.COMPLETED,
-                timed_out=True,
+                timeout=TIMEOUT,
                 returncode=143,
                 run_errors=("late error",),
             ),
@@ -210,8 +228,24 @@ class TimeoutPolicyTest(unittest.TestCase):
             result,
             LoadResult(
                 loaded=True,
-                error="OpenCode timed out after the target skill call",
+                error=TIMEOUT_ERROR,
                 diagnostics=("late error",),
+            ),
+        )
+
+    def test_timeout_reports_limit_and_sigkill_termination(self) -> None:
+        result = interpret_transcript(
+            outcome(
+                timeout=TimeoutObservation(limit=0.5, termination=Termination.SIGKILL)
+            ),
+            SKILL_ID,
+        )
+
+        self.assertEqual(
+            result,
+            LoadResult(
+                loaded=False,
+                error="target timed out after 0.5s; sent SIGTERM, then SIGKILL",
             ),
         )
 

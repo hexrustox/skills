@@ -260,13 +260,7 @@ def _evaluate_case(
 
     load = interpret_transcript(run_outcome, suite.skill_id)
     if load.error is not None:
-        # The policy decides that a timeout fails; the run supplies the
-        # user-visible limit and termination detail.
-        if run_outcome.timeout is not None:
-            error = opencode_adapter.format_timeout(run_outcome.timeout, "target")
-        else:
-            error = load.error
-        return _error_result(case, started, error, load)
+        return _error_result(case, started, load.error, load)
 
     workspace_changed = case_layout.workspace_digests() != workspace_before
     if run_outcome.returncode != 0 and not output.strip() and not workspace_changed:
