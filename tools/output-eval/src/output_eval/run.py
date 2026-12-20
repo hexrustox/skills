@@ -410,9 +410,13 @@ def _shared_report(report: EvaluationReport) -> Report:
         run_root=report.run_root,
         run_root_state=report.run_root_state,
     )
-    fields = (
-        SummaryField(label="Grader model", value=report.grader_model),
-        SummaryField(label="Feedback model", value=report.feedback_model),
+    fields = tuple(
+        SummaryField(label=label, value=value)
+        for label, value in (
+            ("Grader model", report.grader_model),
+            ("Feedback model", report.feedback_model),
+        )
+        if value != report.model
     )
     return Report(
         sections=sections,

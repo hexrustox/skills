@@ -1316,7 +1316,8 @@ class EvaluateGradeTest(EvaluateTestCase):
 
         self.assertEqual(default.returncode, 0, default.stdout)
         self.assertEqual(self.grader_invocation()["arguments"][6], "test/model")
-        self.assertIn("Grader model: test/model", default.stdout)
+        self.assertNotIn("Grader model:", default.stdout)
+        self.assertNotIn("Feedback model:", default.stdout)
 
         override = self.evaluate("--grader-model", "test/grader")
 
@@ -1324,6 +1325,11 @@ class EvaluateGradeTest(EvaluateTestCase):
         self.assertEqual(self.grader_invocation()["arguments"][6], "test/grader")
         self.assertIn("Model: test/model", override.stdout)
         self.assertIn("Grader model: test/grader", override.stdout)
+        self.assertIn("Feedback model: test/grader", override.stdout)
+        self.assertLess(
+            override.stdout.index("Grader model: test/grader"),
+            override.stdout.index("Feedback model: test/grader"),
+        )
 
     def test_each_case_gets_a_fresh_grader_agent(self) -> None:
         self.write_case("first-case")
@@ -1612,8 +1618,6 @@ class EvaluateGradeTest(EvaluateTestCase):
             "  Case path:",
             "  Model:",
             "  OpenCode version:",
-            "  Grader model:",
-            "  Feedback model:",
             "  Run root:",
         ]
         positions = [result.stdout.index(label) for label in labels]
@@ -1622,8 +1626,8 @@ class EvaluateGradeTest(EvaluateTestCase):
         self.assertIn("  Runs: 2", result.stdout)
         self.assertIn(f"  Case path: {self.skill / 'tests'}", result.stdout)
         self.assertIn("  Model: test/model", result.stdout)
-        self.assertIn("  Grader model: test/model", result.stdout)
-        self.assertIn("  Feedback model: test/model", result.stdout)
+        self.assertNotIn("  Grader model:", result.stdout)
+        self.assertNotIn("  Feedback model:", result.stdout)
         self.assertIn("  OpenCode version: fake-opencode 9.9.9", result.stdout)
         self.assertEqual(result.stdout.count("Run root:"), 1)
         last_line = result.stdout.rstrip("\n").splitlines()[-1]
@@ -1786,18 +1790,21 @@ class EvaluateFeedbackTest(EvaluateTestCase):
 
         self.assertEqual(default.returncode, 0, default.stdout)
         self.assertEqual(self.feedback_invocation()["arguments"][6], "test/model")
-        self.assertIn("Feedback model: test/model", default.stdout)
+        self.assertNotIn("Grader model:", default.stdout)
+        self.assertNotIn("Feedback model:", default.stdout)
 
         grader_override = self.evaluate("--grader-model", "test/grader")
 
         self.assertEqual(grader_override.returncode, 0, grader_override.stdout)
         self.assertEqual(self.feedback_invocation()["arguments"][6], "test/grader")
+        self.assertIn("Grader model: test/grader", grader_override.stdout)
         self.assertIn("Feedback model: test/grader", grader_override.stdout)
 
         feedback_override = self.evaluate("--feedback-model", "test/feedback")
 
         self.assertEqual(feedback_override.returncode, 0, feedback_override.stdout)
         self.assertEqual(self.feedback_invocation()["arguments"][6], "test/feedback")
+        self.assertNotIn("Grader model:", feedback_override.stdout)
         self.assertIn("Feedback model: test/feedback", feedback_override.stdout)
 
     def test_feedback_failure_prints_stderr_warns_and_keeps_the_exit_code(
