@@ -248,6 +248,32 @@ class MalformedPolicyTest(unittest.TestCase):
 
 
 class DiagnosticsPolicyTest(unittest.TestCase):
+    def test_other_skill_calls_are_diagnostics_without_deciding_the_verdict(
+        self,
+    ) -> None:
+        result = interpret_transcript(
+            outcome(
+                other_skills=(
+                    OtherSkillCall("loaded-skill", "completed"),
+                    OtherSkillCall("failed-skill", "error"),
+                    OtherSkillCall("pending-skill", "running"),
+                ),
+            ),
+            SKILL_ID,
+        )
+
+        self.assertEqual(
+            result,
+            TranscriptResult(
+                actual=False,
+                diagnostics=(
+                    "other skill loaded: loaded-skill",
+                    "other skill call failed: failed-skill",
+                    "other skill call: pending-skill (running)",
+                ),
+            ),
+        )
+
     def test_other_skill_calls_and_run_errors_keep_their_wording_and_order(
         self,
     ) -> None:

@@ -44,36 +44,8 @@ class OpenCodeRunOutcome:
     final_output: str = ""
 
 
-@dataclass(frozen=True)
-class _TranscriptFacts:
-    """Domain facts read from one OpenCode transcript."""
-
-    target_completed: bool = False
-    target_error: str | None = None
-    target_incomplete: bool = False
-    other_skills: tuple[OtherSkillCall, ...] = ()
-    run_errors: tuple[str, ...] = ()
-    malformed: bool = False
-    final_output: str = ""
-
-
 def interpret_run(run: _CapturedRun, skill_id: str) -> OpenCodeRunOutcome:
     """Interpret one captured OpenCode run and target skill into its outcome."""
-    facts = _read_transcript(run.stdout, skill_id)
-    return OpenCodeRunOutcome(
-        target_call=_target_call_result(facts),
-        target_error=facts.target_error,
-        timed_out=run.timed_out,
-        returncode=run.returncode,
-        other_skills=facts.other_skills,
-        run_errors=facts.run_errors,
-        malformed=facts.malformed,
-        final_output=facts.final_output,
-    )
-
-
-def _read_transcript(text: str, skill_id: str) -> _TranscriptFacts:
-    """Read target-skill, error, malformed, and final-output facts once."""
     completed_target = False
     target_error: str | None = None
     incomplete_target = False
@@ -81,7 +53,7 @@ def _read_transcript(text: str, skill_id: str) -> _TranscriptFacts:
     run_errors: list[str] = []
     messages: dict[str, list[str]] = {}
     malformed = False
-    for line in text.splitlines():
+    for line in run.stdout.splitlines():
         if not line.strip():
             continue
         try:
@@ -147,10 +119,20 @@ def _read_transcript(text: str, skill_id: str) -> _TranscriptFacts:
             target_error = _message(state.get("error"), "skill call did not complete")
         else:
             incomplete_target = True
-    return _TranscriptFacts(
-        target_completed=completed_target,
+
+    if target_error is not None:
+        target_call = TargetCallResult.ERROR
+    elif completed_target:
+        target_call = TargetCallResult.COMPLETED
+    elif incomplete_target:
+        target_call = TargetCallResult.INCOMPLETE
+    else:
+        target_call = TargetCallResult.ABSENT
+    return OpenCodeRunOutcome(
+        target_call=target_call,
         target_error=target_error,
-        target_incomplete=incomplete_target,
+        timed_out=run.timed_out,
+        returncode=run.returncode,
         other_skills=tuple(
             OtherSkillCall(skill, status) for skill, status in other_skills.items()
         ),
@@ -178,13 +160,3 @@ def _skill_identifiers(value: Any) -> tuple[str, ...]:
         for field in ("id", "name")
         if isinstance(candidate := value.get(field), str) and candidate
     )
-
-
-def _target_call_result(facts: _TranscriptFacts) -> TargetCallResult:
-    if facts.target_error is not None:
-        return TargetCallResult.ERROR
-    if facts.target_completed:
-        return TargetCallResult.COMPLETED
-    if facts.target_incomplete:
-        return TargetCallResult.INCOMPLETE
-    return TargetCallResult.ABSENT
