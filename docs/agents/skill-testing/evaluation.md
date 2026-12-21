@@ -35,8 +35,8 @@ Run one skill's authored cases in isolation, read every result, and report. The 
 
    Add `--grader-model` or `--feedback-model` to grade or synthesize with a different model. Add `--repeats N` to run each case N independent times for a stability read. Done when every repeat of every case and the run-level feedback have finished and the tool report is printed.
 3. **Read every case result.** Read each PASS, FAIL, and ERROR together with its load status, assertion values, duration, note, error, and diagnostics. With multiple repeats, also read the case's `matched=N/M` count and every repeat detail. Done when every case's and repeat's state, load status, assertion values, duration, and any note, error, or diagnostics are accounted for; every FAIL names its failing assertion and every ERROR its diagnostic.
-4. **Read the feedback.** The feedback agent runs once after all repeats finish over the whole run root. If the run root was kept, the feedback printed in the tool report is also in `feedback.md` for reference. For each recommendation, decide whether it points at a skill defect, an eval-case defect, or a harness limitation. Done when every recommendation is classified.
-5. **Report and stop.** In your response, include the feedback's recommended next step and your classification, and report every failure or error with its cause. Done when the response is delivered.
+4. **Verify the feedback.** The feedback agent runs once after all repeats finish over the whole run root. If the run root was kept, the feedback printed in the tool report is also in `feedback.md` for reference. Check each claim against the case results and artifacts, and judge whether a supported claim is material: significant enough to warrant a change. Done when every claim is marked refuted, immaterial, or material.
+5. **Report and stop.** In your response, give the next step you judge warranted by the material claims, naming any feedback recommendation you reject and why, and report every failure or error with its cause. Done when the response is delivered.
 
 ### Reading a result
 
