@@ -29,7 +29,7 @@ from output_eval.grader import (
     read_grade,
     run_grader,
 )
-from output_eval.layout import Artifact, RunLayout
+from output_eval.layout import Artifact, RunLayout, case_directory_name
 from output_eval.suite import EvalCase, EvalSuite
 from output_eval.target import combined_prompt, prepare_case, run_target
 from output_eval.transcript import LoadResult, interpret_transcript
@@ -108,6 +108,11 @@ class CaseResult:
         """Return the summed duration of every run."""
         return sum((run.duration for run in self.runs), 0.0)
 
+    @property
+    def matched(self) -> int:
+        """Return the number of repeats whose state passed."""
+        return sum(run.state is ResultState.PASS for run in self.runs)
+
 
 @dataclass(frozen=True)
 class EvaluationReport:
@@ -178,11 +183,16 @@ def evaluate_cases(
     grader_model: str | None = None,
     feedback_model: str | None = None,
     timeout: float | None = DEFAULT_TIMEOUT,
+    repeats: int = 1,
     jobs: int = 1,
     standalone: bool = False,
     keep: bool = False,
 ) -> EvaluationReport:
     """Run every case, grade it, then synthesize one run-level feedback file."""
+    if repeats < 1:
+        raise ValueError("repeats must be at least 1")
+    tasks = [(case, repeat) for case in suite.cases for repeat in range(1, repeats + 1)]
+    _validate_repeat_directories(tasks)
     started = time.monotonic()
     resolved_grader_model = grader_model if grader_model is not None else model
     resolved_feedback_model = (
@@ -196,6 +206,7 @@ def evaluate_cases(
         model,
         resolved_grader_model,
         timeout,
+        repeats,
         jobs,
         standalone,
     )
@@ -236,6 +247,20 @@ def evaluate_cases(
     )
 
 
+def _validate_repeat_directories(
+    tasks: list[tuple[EvalCase, int]],
+) -> None:
+    """Reject directory name collisions before creating the run root."""
+    names = [case_directory_name(case.identifier, repeat) for case, repeat in tasks]
+    duplicates = sorted({name for name in names if names.count(name) > 1})
+    if duplicates:
+        joined = ", ".join(duplicates)
+        raise EvaluationError(
+            f"case directory names collide: {joined}; "
+            "rename case IDs so no ID is another ID plus a repeat suffix"
+        )
+
+
 def _cleanup_run_root(run_root: Path) -> str | None:
     """Delete the run root and return an error when deletion fails."""
     try:
@@ -253,30 +278,47 @@ def _run_cases(
     model: str,
     grader_model: str,
     timeout: float | None,
+    repeats: int,
     jobs: int,
     standalone: bool,
 ) -> tuple[CaseResult, ...]:
-    def run_one(case: EvalCase) -> CaseResult:
-        run = _evaluate_repeat(
+    tasks = [(case, repeat) for case in suite.cases for repeat in range(1, repeats + 1)]
+
+    def run_one(task: tuple[EvalCase, int]) -> RepeatResult:
+        case, repeat = task
+        return _evaluate_repeat(
             suite,
             case,
-            1,
+            repeat,
             layout,
             model,
             grader_model,
             timeout,
             standalone,
         )
-        return CaseResult(case_id=case.identifier, runs=(run,))
 
     if jobs == 1:
         # Keep the default path in-process so one job has no pool overhead.
-        return tuple(run_one(case) for case in suite.cases)
-    with ThreadPoolExecutor(
-        max_workers=jobs, thread_name_prefix="output-eval"
-    ) as executor:
-        # map keeps the report in suite order rather than completion order.
-        return tuple(executor.map(run_one, suite.cases))
+        runs = [run_one(task) for task in tasks]
+    else:
+        with ThreadPoolExecutor(
+            max_workers=jobs, thread_name_prefix="output-eval"
+        ) as executor:
+            # map keeps results in task order rather than completion order.
+            runs = list(executor.map(run_one, tasks))
+
+    runs_by_case: dict[str, list[RepeatResult]] = {
+        case.identifier: [] for case in suite.cases
+    }
+    for (case, _), run in zip(tasks, runs, strict=True):
+        runs_by_case[case.identifier].append(run)
+    return tuple(
+        CaseResult(
+            case_id=case.identifier,
+            runs=tuple(runs_by_case[case.identifier]),
+        )
+        for case in suite.cases
+    )
 
 
 def _evaluate_repeat(
@@ -379,8 +421,11 @@ def _evaluate_repeat(
 def _feedback_summaries(results: tuple[CaseResult, ...]) -> tuple[str, ...]:
     summaries: list[str] = []
     for result in results:
-        for run in result.runs:
-            line = f"{result.case_id}: {run.state} load={run.load}"
+        total = len(result.runs)
+        for index, run in enumerate(result.runs, start=1):
+            line = (
+                f"{result.case_id}: {run.state} load={run.load} (run {index}/{total})"
+            )
             if run.error:
                 line += f"; Error: {_single_line(run.error)}"
             if run.note:
@@ -465,22 +510,32 @@ def _shared_report(report: EvaluationReport) -> Report:
 
 
 def _case_lines(result: CaseResult) -> tuple[str, ...]:
+    multiple = len(result.runs) > 1
+    matched = f" matched={result.matched}/{len(result.runs)}" if multiple else ""
     lines = [
         (
-            f"{result.state} {result.case_id} load={result.load} "
+            f"{result.state} {result.case_id} load={result.load}{matched} "
             f"duration={result.duration:.2f}s"
         )
     ]
-    for run in result.runs:
+    for index, run in enumerate(result.runs, start=1):
+        if multiple:
+            lines.append(
+                f"  Run {index}: {run.state} load={run.load} "
+                f"duration={run.duration:.2f}s"
+            )
+            prefix = "    "
+        else:
+            prefix = "  "
         if run.note:
-            lines.append(f"  Note: {run.note}")
+            lines.append(f"{prefix}Note: {run.note}")
         if run.error:
-            lines.append(f"  Error: {run.error}")
+            lines.append(f"{prefix}Error: {run.error}")
         for diagnostic in run.diagnostics:
-            lines.append(f"  Diagnostic: {diagnostic}")
+            lines.append(f"{prefix}Diagnostic: {diagnostic}")
         for assertion in run.assertions:
             lines.append(
-                f"  Assertion {assertion.name}: {_format_value(assertion.value)}"
+                f"{prefix}Assertion {assertion.name}: {_format_value(assertion.value)}"
             )
     return tuple(lines)
 

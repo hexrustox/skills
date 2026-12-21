@@ -248,13 +248,34 @@ class EvaluateInvocationTest(EvaluateTestCase):
         self.assertIn(
             "Timeout for each OpenCode run in seconds (default: None).", help_text
         )
+        self.assertIn("--repeats", help_text)
+        self.assertIn("Run each case N times (default: 1).", help_text)
         self.assertIn("--jobs", help_text)
         self.assertIn("Maximum cases to run concurrently (default: 1)", help_text)
         self.assertIn("--parallel", help_text)
         self.assertIn("--standalone", help_text)
         self.assertIn("--keep", help_text)
         self.assertIn("--cases", help_text)
-        self.assertNotIn("--repeats", help_text)
+
+    def test_invalid_repeats_exits_2_without_launching_opencode(self) -> None:
+        self.write_case()
+
+        for value in ("0", "-1", "two"):
+            with self.subTest(value=value):
+                self.marker.unlink(missing_ok=True)
+
+                result = self.evaluate("--repeats", value)
+
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn("--repeats", result.stderr)
+                if value == "two":
+                    self.assertIn("integer", result.stderr)
+                else:
+                    self.assertIn("greater than zero", result.stderr)
+                self.assertFalse(
+                    self.marker.exists(), "invalid repeats launched OpenCode"
+                )
+                self.assertEqual(self.run_directories(), [])
 
     def test_nonpositive_timeout_exits_2_without_launching_opencode(self) -> None:
         self.write_case()
@@ -1635,6 +1656,232 @@ class EvaluateGradeTest(EvaluateTestCase):
         self.assertTrue(last_line.endswith(" (kept)"), last_line)
 
 
+class EvaluateRepeatTest(EvaluateTestCase):
+    def test_repeat_directories_use_suffixes_with_fresh_workspaces_and_sessions(
+        self,
+    ) -> None:
+        case = self.write_case(files={"input.txt": "input.txt"})
+        self.write_fixture(case, "input.txt", "fixture\n")
+        self.write_fake_responses(
+            responses={
+                "summarize-invoice": {
+                    **self.loaded_response(),
+                    "write_files": {"result.txt": "first\n"},
+                },
+                "summarize-invoice-2": {
+                    **self.loaded_response(),
+                    "write_files": {"result.txt": "second\n"},
+                },
+            }
+        )
+
+        result = self.evaluate("--repeats", "2")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        run_root = self.run_directories()[0]
+        self.assertEqual(
+            sorted(
+                path.name
+                for path in run_root.iterdir()
+                if path.is_dir() and not path.name.startswith(".")
+            ),
+            ["summarize-invoice", "summarize-invoice-2"],
+        )
+        for name, result_text in (
+            ("summarize-invoice", "first\n"),
+            ("summarize-invoice-2", "second\n"),
+        ):
+            with self.subTest(name=name):
+                directory = self.case_directory(name)
+                self.assertTrue((directory / "prompt.md").is_file())
+                self.assertTrue((directory / "assertion.json").is_file())
+                self.assertTrue((directory / "output.md").is_file())
+                self.assertTrue((directory / "transcript.jsonl").is_file())
+                self.assertTrue((directory / "grade.json").is_file())
+                self.assertEqual(
+                    (directory / "original" / "input.txt").read_text(encoding="utf-8"),
+                    "fixture\n",
+                )
+                self.assertEqual(
+                    (directory / "workspace" / "input.txt").read_text(encoding="utf-8"),
+                    "fixture\n",
+                )
+                self.assertEqual(
+                    (directory / "workspace" / "result.txt").read_text(
+                        encoding="utf-8"
+                    ),
+                    result_text,
+                )
+                self.assertEqual(
+                    self.invocation(name)["cwd"], str(self.workspace(name))
+                )
+                self.assertEqual(self.grader_invocation(name)["cwd"], str(directory))
+
+        target_calls = self.calls_for("target")
+        grader_calls = self.calls_for("grader")
+        self.assertEqual(len(target_calls), 2)
+        self.assertEqual(len(grader_calls), 2)
+        self.assertEqual(len({call["agent"] for call in target_calls}), 2)
+        self.assertEqual(len({call["agent"] for call in grader_calls}), 2)
+
+    def test_stable_repeats_pass_with_matched_counts_and_run_details(self) -> None:
+        self.write_case()
+        self.write_fake_responses(default=self.loaded_response())
+
+        result = self.evaluate("--repeats", "2")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertRegex(
+            result.stdout,
+            r"PASS summarize-invoice load=LOADED matched=2/2 "
+            r"duration=\d+\.\d{2}s",
+        )
+        self.assertRegex(result.stdout, r"Run 1: PASS load=LOADED duration=\d+\.\d{2}s")
+        self.assertRegex(result.stdout, r"Run 2: PASS load=LOADED duration=\d+\.\d{2}s")
+        self.assertEqual(result.stdout.count("Assertion output-states-total: true"), 2)
+        self.assertIn("Passed: 1", result.stdout)
+        self.assertIn("Failed: 0", result.stdout)
+        self.assertIn("Error: 0", result.stdout)
+        self.assertIn("Cases: 1", result.stdout)
+        self.assertIn("Runs: 2", result.stdout)
+        self.assertNotIn("Warning:", result.stdout)
+
+    def test_single_repeat_report_stays_unchanged(self) -> None:
+        self.write_case()
+        self.write_fake_responses(default=self.loaded_response())
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertRegex(
+            result.stdout,
+            r"PASS summarize-invoice load=LOADED duration=\d+\.\d{2}s",
+        )
+        self.assertNotIn("matched=", result.stdout)
+        self.assertNotIn("Run 1:", result.stdout)
+        self.assertIn("Cases: 1", result.stdout)
+        self.assertIn("Runs: 1", result.stdout)
+
+    def test_mixed_repeats_fail_and_keep_every_repeat_directory(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            graders={
+                "summarize-invoice": {
+                    "grade": {"output-states-total": True},
+                },
+                "summarize-invoice-2": {
+                    "grade": {"output-states-total": False},
+                },
+            },
+        )
+
+        result = self.evaluate("--repeats", "2", keep=False)
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertRegex(
+            result.stdout,
+            r"FAIL summarize-invoice load=LOADED matched=1/2 "
+            r"duration=\d+\.\d{2}s",
+        )
+        self.assertRegex(result.stdout, r"Run 1: PASS load=LOADED duration=\d+\.\d{2}s")
+        self.assertRegex(result.stdout, r"Run 2: FAIL load=LOADED duration=\d+\.\d{2}s")
+        self.assertIn("Assertion output-states-total: true", result.stdout)
+        self.assertIn("Assertion output-states-total: false", result.stdout)
+        self.assertIn("Passed: 0", result.stdout)
+        self.assertIn("Failed: 1", result.stdout)
+        self.assertIn("Error: 0", result.stdout)
+        self.assertIn("Cases: 1", result.stdout)
+        self.assertIn("Runs: 2", result.stdout)
+        run_root = self.run_directories()[0]
+        self.assertIn(f"Run root: {run_root} (kept)", result.stdout)
+        self.assertNotIn("Warning:", result.stdout)
+        for name in ("summarize-invoice", "summarize-invoice-2"):
+            with self.subTest(name=name):
+                self.assertTrue((run_root / name / "grade.json").is_file())
+
+    def test_error_repeat_outranks_failure_and_sets_case_load_error(self) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            responses={
+                "summarize-invoice": self.loaded_response(),
+                "summarize-invoice-2": {
+                    "stdout": text_stdout("No skill.\n"),
+                    "exit": 0,
+                },
+            },
+            graders={
+                "summarize-invoice": {
+                    "grade": {"output-states-total": False},
+                }
+            },
+        )
+
+        result = self.evaluate("--repeats", "2", keep=False)
+
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertRegex(
+            result.stdout,
+            r"ERROR summarize-invoice load=ERROR matched=0/2 "
+            r"duration=\d+\.\d{2}s",
+        )
+        self.assertRegex(result.stdout, r"Run 1: FAIL load=LOADED duration=\d+\.\d{2}s")
+        self.assertRegex(result.stdout, r"Run 2: ERROR load=ERROR duration=\d+\.\d{2}s")
+        self.assertIn("Error: target skill my-skill was not loaded", result.stdout)
+        self.assertIn("Passed: 0", result.stdout)
+        self.assertIn("Failed: 0", result.stdout)
+        self.assertIn("Error: 1", result.stdout)
+        self.assertIn("Cases: 1", result.stdout)
+        self.assertIn("Runs: 2", result.stdout)
+        self.assertTrue(self.run_directories()[0].is_dir())
+        prompt = self.feedback_stdin()
+        self.assertIn("summarize-invoice: FAIL load=LOADED (run 1/2)", prompt)
+        self.assertIn(
+            "summarize-invoice: ERROR load=ERROR (run 2/2); "
+            "Error: target skill my-skill was not loaded",
+            prompt,
+        )
+
+    def test_case_load_stays_loaded_when_every_repeat_loaded_before_an_error(
+        self,
+    ) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            graders={
+                "summarize-invoice-2": {
+                    "grade": {"output-states-total": None},
+                }
+            },
+        )
+
+        result = self.evaluate("--repeats", "2")
+
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertRegex(
+            result.stdout,
+            r"ERROR summarize-invoice load=LOADED matched=1/2 "
+            r"duration=\d+\.\d{2}s",
+        )
+        self.assertRegex(result.stdout, r"Run 1: PASS load=LOADED duration=\d+\.\d{2}s")
+        self.assertRegex(
+            result.stdout, r"Run 2: ERROR load=LOADED duration=\d+\.\d{2}s"
+        )
+
+    def test_colliding_repeat_directory_names_are_rejected_before_launch(
+        self,
+    ) -> None:
+        self.write_case("foo")
+        self.write_case("foo-2", prompt="Summarize foo-2.")
+
+        result = self.evaluate("--repeats", "2", keep=False)
+
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("case directory names collide", result.stderr)
+        self.assertFalse(self.marker.exists(), "collided names launched OpenCode")
+        self.assertEqual(self.run_directories(), [])
+
+
 class EvaluateFeedbackTest(EvaluateTestCase):
     def test_one_feedback_agent_runs_after_all_cases(self) -> None:
         self.write_case("first-case")
@@ -1902,6 +2149,26 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         self.assertIn("Feedback error: feedback.md is missing", result.stdout)
         self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
 
+    def test_feedback_runs_once_with_a_summary_line_per_repeat(self) -> None:
+        self.write_case("first-case")
+        self.write_case("second-case", prompt="Second invoice.")
+        self.write_fake_responses(default=self.loaded_response())
+
+        result = self.evaluate("--repeats", "2", "--jobs", "2")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(self.calls_for("feedback")), 1)
+        self.assertEqual(self.calls()[-1]["role"], "feedback")
+        prompt = self.feedback_stdin()
+        for case_id in ("first-case", "second-case"):
+            for repeat in (1, 2):
+                with self.subTest(case_id=case_id, repeat=repeat):
+                    self.assertIn(
+                        f"{case_id}: PASS load=LOADED (run {repeat}/2)", prompt
+                    )
+        self.assertIn("multiple repeat directories", prompt)
+        self.assertIn("read every repeat's artifacts", prompt)
+
     def test_feedback_still_runs_after_a_load_error(self) -> None:
         self.write_case()
         self.write_fake_responses(
@@ -2123,15 +2390,16 @@ class EvaluateCleanupTest(EvaluateTestCase):
         self.assertEqual(list(self.tmp.iterdir()), [])
         self.assertTrue(self.tmp.is_dir())
 
-    def test_repeats_option_is_rejected(self) -> None:
+    def test_repeated_clean_run_deletes_the_entire_run_root(self) -> None:
         self.write_case()
+        self.write_fake_responses(default=self.loaded_response())
 
         result = self.evaluate("--repeats", "2", keep=False)
 
-        self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn("unrecognized arguments", result.stderr)
-        self.assertFalse(self.marker.exists(), "repeats invocation launched OpenCode")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"Run root: .+ \(deleted\)")
         self.assertEqual(self.run_directories(), [])
+        self.assertEqual(list(self.tmp.iterdir()), [])
 
     def test_cleanup_command_does_not_exist(self) -> None:
         result = self.run_cli("cleanup", self.tmp)
@@ -2205,6 +2473,34 @@ class EvaluateConcurrencyTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertEqual(len(self.calls_for("target")), len(cases))
         self.assertEqual(max_concurrency(self.timeline()), len(cases))
+
+    def test_parallel_runs_every_case_and_repeat_at_once(self) -> None:
+        self.write_cases("first-case", "second-case")
+        response = self.concurrent_response()
+        response["barrier"]["count"] = 4
+        self.write_fake_responses(default=response)
+
+        result = self.evaluate("--repeats", "2", "--parallel")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(self.calls_for("target")), 4)
+        self.assertEqual(len(self.calls_for("grader")), 4)
+        self.assertEqual(max_concurrency(self.timeline()), 4)
+        self.assertIn("Cases: 2", result.stdout)
+        self.assertIn("Runs: 4", result.stdout)
+
+    def test_jobs_bounds_concurrent_repeat_tasks(self) -> None:
+        self.write_cases("first-case", "second-case")
+        self.write_fake_responses(default={**self.loaded_response(), "sleep": 0.1})
+
+        result = self.evaluate("--repeats", "2", "--jobs", "2")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(self.calls_for("target")), 4)
+        self.assertEqual(len(self.calls_for("grader")), 4)
+        self.assertEqual(max_concurrency(self.timeline()), 2)
+        self.assertIn("Cases: 2", result.stdout)
+        self.assertIn("Runs: 4", result.stdout)
 
     def test_concurrent_cases_keep_artifacts_and_workspaces_isolated(self) -> None:
         first = self.write_case(

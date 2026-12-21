@@ -66,6 +66,13 @@ def main(argv: list[str] | None = None) -> int:
         metavar="MODEL",
         help="Model for the run-level feedback agent; defaults to the grader model.",
     )
+    evaluate.add_argument(
+        "--repeats",
+        type=_positive_repeats,
+        default=1,
+        metavar="N",
+        help="Run each case N times (default: %(default)s).",
+    )
     concurrency = evaluate.add_mutually_exclusive_group()
     concurrency.add_argument(
         "--jobs",
@@ -73,15 +80,15 @@ def main(argv: list[str] | None = None) -> int:
         default=1,
         metavar="N",
         help=(
-            "Maximum cases to run concurrently (default: %(default)s); "
-            "cannot be combined with --parallel."
+            "Maximum cases to run concurrently (default: %(default)s), "
+            "counting each repeat separately; cannot be combined with --parallel."
         ),
     )
     concurrency.add_argument(
         "--parallel",
         action="store_true",
         help=(
-            "Run every case at once by setting jobs to the number of cases; "
+            "Run every case and repeat at once by setting jobs to cases * repeats; "
             "cannot be combined with --jobs."
         ),
     )
@@ -143,7 +150,9 @@ def _run_evaluate(arguments: argparse.Namespace) -> int:
         print(f"error: {error}", file=sys.stderr)
         return 2
 
-    jobs = len(suite.cases) if arguments.parallel else arguments.jobs
+    jobs = (
+        len(suite.cases) * arguments.repeats if arguments.parallel else arguments.jobs
+    )
     try:
         report = evaluate_cases(
             suite,
@@ -151,6 +160,7 @@ def _run_evaluate(arguments: argparse.Namespace) -> int:
             grader_model=arguments.grader_model,
             feedback_model=arguments.feedback_model,
             timeout=arguments.timeout,
+            repeats=arguments.repeats,
             jobs=jobs,
             standalone=arguments.standalone,
             keep=arguments.keep,
@@ -184,4 +194,14 @@ def _positive_integer(value: str) -> int:
         ) from error
     if number < 1:
         raise argparse.ArgumentTypeError("must be at least 1 job")
+    return number
+
+
+def _positive_repeats(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("must be an integer") from error
+    if number <= 0:
+        raise argparse.ArgumentTypeError("must be greater than zero")
     return number

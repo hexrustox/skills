@@ -104,6 +104,19 @@ class CaseResultTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             CaseResult(case_id="summarize-invoice", runs=())
 
+    def test_matched_counts_only_passing_repeats(self) -> None:
+        result = CaseResult(
+            case_id="summarize-invoice",
+            runs=(
+                repeat_result(state=ResultState.PASS),
+                repeat_result(state=ResultState.FAIL),
+                repeat_result(state=ResultState.ERROR),
+                repeat_result(state=ResultState.PASS),
+            ),
+        )
+
+        self.assertEqual(result.matched, 2)
+
     def test_repeat_result_carries_its_detail_fields(self) -> None:
         assertion = AssertionResult(name="output-states-total", value=True)
         result = repeat_result(
