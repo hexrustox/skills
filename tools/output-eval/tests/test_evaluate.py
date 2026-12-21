@@ -2157,17 +2157,100 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         result = self.evaluate("--repeats", "2", "--jobs", "2")
 
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(self.calls_for("target")), 4)
+        self.assertEqual(len(self.calls_for("grader")), 4)
         self.assertEqual(len(self.calls_for("feedback")), 1)
         self.assertEqual(self.calls()[-1]["role"], "feedback")
         prompt = self.feedback_stdin()
-        for case_id in ("first-case", "second-case"):
-            for repeat in (1, 2):
-                with self.subTest(case_id=case_id, repeat=repeat):
-                    self.assertIn(
-                        f"{case_id}: PASS load=LOADED (run {repeat}/2)", prompt
-                    )
+        expected_lines = [
+            f"{case_id}: PASS load=LOADED (run {repeat}/2)"
+            for case_id in ("first-case", "second-case")
+            for repeat in (1, 2)
+        ]
+        positions = [prompt.index(f"- {line}\n") for line in expected_lines]
+        self.assertEqual(positions, sorted(positions))
         self.assertIn("multiple repeat directories", prompt)
+        self.assertIn(
+            "<case-id> for its first run and <case-id>-2, <case-id>-3, ... "
+            "for later runs",
+            prompt,
+        )
         self.assertIn("read every repeat's artifacts", prompt)
+
+    def test_feedback_summaries_each_repeat_with_its_note_error_and_diagnostic(
+        self,
+    ) -> None:
+        error_event = json.dumps(
+            {
+                "type": "error",
+                "timestamp": 1,
+                "sessionID": "ses_evaluation",
+                "error": {"type": "unknown", "message": "evaluation failed"},
+            }
+        )
+        self.write_case()
+        self.write_fake_responses(
+            responses={
+                "summarize-invoice": {
+                    "stdout": (
+                        text_stdout("Late answer.\n")
+                        + skill_call_stdout("my-skill")
+                        + error_event
+                        + "\n"
+                    ),
+                    "exit": 1,
+                },
+                "summarize-invoice-2": {
+                    "stdout": skill_call_stdout("another-skill"),
+                    "exit": 0,
+                },
+            }
+        )
+
+        result = self.evaluate("--repeats", "2", keep=False)
+
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertEqual(len(self.calls_for("feedback")), 1)
+        self.assertEqual(self.calls()[-1]["role"], "feedback")
+        prompt = self.feedback_stdin()
+        self.assertIn(
+            "- summarize-invoice: PASS load=LOADED (run 1/2); "
+            "Note: OpenCode exited with 1 after the target skill call; "
+            "Diagnostic: evaluation failed\n",
+            prompt,
+        )
+        self.assertIn(
+            "- summarize-invoice: ERROR load=ERROR (run 2/2); "
+            "Error: target skill my-skill was not loaded; "
+            "Diagnostic: other skill loaded: another-skill\n",
+            prompt,
+        )
+
+    def test_feedback_failure_with_repeats_warns_once_and_keeps_the_run_root(
+        self,
+    ) -> None:
+        self.write_case()
+        self.write_fake_responses(
+            default=self.loaded_response(),
+            feedback={"stderr": "feedback exploded\n", "exit": 1},
+        )
+
+        result = self.evaluate("--repeats", "2", keep=False)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(self.calls_for("target")), 2)
+        self.assertEqual(len(self.calls_for("grader")), 2)
+        self.assertEqual(len(self.calls_for("feedback")), 1)
+        self.assertIn("Feedback error: feedback agent exited with 1", result.stdout)
+        self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
+        self.assertEqual(
+            result.stdout.count("Warning: feedback failed; keeping the run root."), 1
+        )
+        run_root = self.run_directories()[0]
+        self.assertIn(f"Run root: {run_root} (kept)", result.stdout)
+        for name in ("summarize-invoice", "summarize-invoice-2"):
+            with self.subTest(name=name):
+                self.assertTrue((run_root / name / "grade.json").is_file())
 
     def test_feedback_still_runs_after_a_load_error(self) -> None:
         self.write_case()
