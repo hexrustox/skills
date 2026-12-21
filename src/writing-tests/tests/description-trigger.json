@@ -1,0 +1,30 @@
+{
+  "tdd-next-test-body": {
+    "prompt": "The behavior and seam are already chosen. Write the next test body for the retry policy so we can run it against the unimplemented code.",
+    "expect": true
+  },
+  "review-and-improve-tests": {
+    "prompt": "I have existing tests whose setup is unclear and whose failures do not explain what went wrong. Review and revise them for clear setup, diagnostic assertions, isolation, and deterministic execution.",
+    "expect": true
+  },
+  "rework-opaque-timing-test": {
+    "prompt": "A test I'm working on hides what it checks behind shared setup, passes or fails depending on timing, and only reports 'expected true' when it fails. Can you rework it so the condition is clear and the failure explains what went wrong?",
+    "expect": true
+  },
+  "agreed-behavior-and-seam": {
+    "prompt": "We already agreed that expired tokens are rejected and that the clock is injected at the validator seam. Write the test that shows this, with a failure reporting the token and clock value.",
+    "expect": true
+  },
+  "choose-behavior-seam-and-loop": {
+    "prompt": "We haven't decided what retry behavior to test, where to put the seam, what to mock, how to sequence the red-green loop, or how much to implement first. Help us make those choices.",
+    "expect": false
+  },
+  "diagnose-product-bug": {
+    "prompt": "The invoice total looks wrong in production. Decide whether the observed total is correct, diagnose the cause, and change the production code if it is wrong.",
+    "expect": false
+  },
+  "set-suite-policy-and-ci": {
+    "prompt": "Choose our coverage policy, pick the test framework configuration, and wire the test suite into CI.",
+    "expect": false
+  }
+}

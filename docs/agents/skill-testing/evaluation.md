@@ -18,7 +18,7 @@ Run one skill's authored cases in isolation, read every result, and report. The 
 
 - **Cleanup and warnings:** Cleanup finishes before the tool report is printed. Each subject states what is deleted. Intentional retention — `--keep` or evidence retained after a case or feedback failure — reports `Run root: <path> (kept)` without a retention warning. A failed required deletion leaves the root in place, reports it as `kept`, adds a `Warning: ...` line to the tool report, and leaves the exit code determined only by the cases. Tool report warnings appear only in the tool report; stderr is reserved for invocation and preflight errors.
 - **Report:** The tool report lists each case with its state, ID, duration, and any note, error, or diagnostic; output-eval also prints load status. Its Summary records the skill, passed, failed, and error counts, models, OpenCode version, total duration, runs, case path, and run root. `Runs` counts executed runs (`cases * repeats`) for both subjects. `Case path` is the description-trigger case JSON file or the output-eval directory containing its case directories. The tool report ends with `Run root: <path> (kept|deleted)`. In your response, state whether artifacts were kept or deleted, and end with the exit code.
-- **Advisory evidence:** Treat feedback and model-produced classifications as advisory evidence: recommend changes, and edit the skill or cases only when the user asks.
+- **Advisory evidence:** Treat feedback, diagnoses, classifications, and recommendations as advisory evidence: verify each against the case results and artifacts, then mark it `refuted` (not supported), `immaterial` (supported but not significant enough to warrant a change), or `material` (significant enough to warrant a change). Recommend changes; edit the skill or cases only when the user asks.
 - **Common limits:** Results are specific to the models used and to the permission profile; a pass or fail does not generalize. Coverage is exactly one skill's authored suite; skills without a case file are not audited, and there is no repository-wide mode. Global OpenCode configuration, instructions, and plugins can still influence a run and run with host authority.
 - **Permission-rule limits:** Permission profiles compose to OpenCode permission rules, not a hard sandbox: rules match paths lexically and do not resolve symlinks.
 
@@ -34,8 +34,8 @@ Run one skill's authored cases in isolation, read every result, and report. The 
    ```
 
    Add `--grader-model` or `--feedback-model` to grade or synthesize with a different model. Add `--repeats N` to run each case N independent times for a stability read. Done when every repeat of every case and the run-level feedback have finished and the tool report is printed.
-3. **Read every case result.** Read each PASS, FAIL, and ERROR together with its load status, assertion values, duration, note, error, and diagnostics. With multiple repeats, also read the case's `matched=N/M` count and every repeat detail. Done when every case's and repeat's state, load status, assertion values, duration, and any note, error, or diagnostics are accounted for; every FAIL names its failing assertion and every ERROR its diagnostic.
-4. **Verify the feedback.** The feedback agent runs once after all repeats finish over the whole run root. If the run root was kept, the feedback printed in the tool report is also in `feedback.md` for reference. Check each claim against the case results and artifacts, and judge whether a supported claim is material: significant enough to warrant a change. Done when every claim is marked refuted, immaterial, or material.
+3. **Read every case result.** Read each PASS, FAIL, and ERROR together with its load status, assertion values, duration, note, error, and diagnostics, including each repeat when repeats are used. Done when every case's and repeat's state, load status, assertion values, duration, and any note, error, or diagnostics are accounted for; every FAIL names its failing assertion and every ERROR its diagnostic.
+4. **Verify the feedback.** The feedback agent runs once after all repeats finish over the whole run root. If the run root was kept, the feedback printed in the tool report is also in `feedback.md` for reference. Check each claim against the case results and artifacts and mark it `refuted`, `immaterial`, or `material`. Done when every claim is marked with its basis.
 5. **Report and stop.** In your response, give the next step you judge warranted by the material claims, naming any feedback recommendation you reject and why, and report every failure or error with its cause. Done when the response is delivered.
 
 ### Reading a result
@@ -60,7 +60,7 @@ The run root is deleted only when every repeat of every case passed, feedback su
 
 - The target is file-only. Shell is denied, so a skill that needs commands, package managers, git, or network access cannot be evaluated; neither can one that needs web access, subagents, MCP, questions, or image generation.
 - The target may read the skill and its workspace but may not edit the skill. Fixtures are copied into a fresh workspace per case repeat, and each repeat keeps a pre-target original workspace copy in `original/` for grader and feedback reference.
-- Permission-rule limits apply. Concurrent cases keep their own workspaces and configs but still share the global state.
+- Concurrent cases keep their own workspaces and configs but still share the global state.
 - The suite does not compare skills. Stability is reported only as repeat states and `matched=N/M`; there are no other statistics.
 
 ## Description-trigger
@@ -75,9 +75,10 @@ The run root is deleted only when every repeat of every case passed, feedback su
    ```
 
    Add `--repeats N` for a stability read. Done when every probe has finished and the tool report is printed.
-3. **Read every result.** Read each PASS, FAIL, and ERROR with the rules below. Done when every case has a state, with matched counts when repeats are used, and every FAIL or ERROR has its actual value and diagnostic.
-4. **Classify each FAIL.** Skip this step when every case passed. For each FAIL, classify it with the rules below and recommend one targeted next step. Done when every FAIL has a classification and recommended next step.
-5. **Report and stop.** In your response, include each failure's classification and recommended next step, and report every failure or error with its cause. Done when the response is delivered.
+3. **Read every result.** Read each PASS, FAIL, and ERROR with the rules below, including every repeat when `--repeats` is used. Done when every case and repeat has a state, with `matched=N/M` when repeats are used, and every FAIL or ERROR has its actual value and diagnostic.
+4. **Verify each FAIL.** Check it against the prompt, run artifacts, and the skill's promise using the rules below, and mark the failure's implied defect `refuted`, `immaterial`, or `material`. Done when every FAIL has a verdict and its basis.
+5. **Classify each material FAIL.** Skip this step when no FAIL is material. For each material FAIL, classify it with the rules below and recommend one targeted next step. Done when every material FAIL has a classification and one recommended next step; refuted and immaterial FAILs get no change recommendation.
+6. **Report and stop.** In your response, report each FAIL with its verification judgment and cause, and each ERROR with its cause. For each material FAIL, include its classification and recommended next step. Done when the response is delivered.
 
 ### Reading a result
 
@@ -95,15 +96,24 @@ With `--repeats`, a repeat is PASS when its actual value matches `expect`, FAIL 
 
 Passing probes are deleted unless `--keep`; failing and errored probes are retained as evidence. The run root is deleted only when cleanup leaves it empty.
 
+### Verifying a failure
+
+A FAIL records that the actual trigger did not match `expect` in the probe; whether it warrants a change is a judgment. Verify the failure's implied defect before recommending a description or case change.
+
+- **Check the artifacts and promise.** Read the prompt, transcript diagnostics, and the skill's description/SPEC promise. For under-triggering, confirm the description misses a situation the skill owns. For over-triggering, confirm the description claims that work.
+- **Account for single-skill fallback.** Probes expose only the target skill, so an over-trigger can be fallback to the only available skill rather than the description claiming that work. Diagnostics showing attempts to load missing neighbouring skills, or a response that declines the task after loading, refute the implied description defect.
+- **Judge materiality.** Apply the shared verdicts to the failure's implied defect: single-skill fallback refutes it, and isolated model variance is immaterial unless it is consistent. With `--repeats`, a single mismatch among many matches is weak evidence unless it shows a consistent direction.
+- **Generalize.** Judge against the skill's general promise and trigger boundary, not just the case prompt. Keep valid cases intact, change a case only when its prompt or expectation is defective, and write description wording that applies beyond one case prompt.
+
 ### Classifying a failure
 
-Classify each FAIL before reporting a recommended next step.
+Classify each material FAIL before reporting a recommended next step. Refuted and immaterial FAILs need no classification.
 
 | Failure | Diagnosis | Recommended next step |
 | --- | --- | --- |
-| Under-trigger | The description misses a situation the skill covers. | Add or front-load the missing trigger words or situation. |
-| Over-trigger | The description claims work the skill does not own. | Narrow the wording first; name the boundary only if narrowing cannot exclude the neighbour. |
-| Case defect | The prompt is ambiguous, breaks the prompt rules, or `expect` contradicts the skill's promise. | Correct the prompt or expectation; the description follows the skill's promise. |
+| Under-trigger | The description misses a situation the skill covers. | Add or front-load the missing trigger words or situation, judged against the skill's promise rather than the case prompt alone. |
+| Over-trigger | The description claims work the skill does not own. | Narrow the wording first; name a boundary only if narrowing cannot exclude the neighbour, and only where the description claims that work. |
+| Case defect | The prompt is ambiguous, breaks the prompt rules in `authoring.md`, or `expect` contradicts the skill's promise. | Correct the prompt or expectation; the description follows the skill's promise. Keep valid cases as written. |
 
 For a description change, include in the recommendation:
 
