@@ -27,14 +27,13 @@ class RepeatPlan:
     workers: int
 
 
-def parse_positive_count(value: str, *, name: str | None = None) -> int:
+def parse_positive_count(value: str) -> int:
     """Parse a positive whole number from CLI text."""
-    prefix = f"{name} " if name else ""
     try:
         number = int(value)
     except ValueError as error:
-        raise RepeatPlanError(f"{prefix}must be an integer") from error
-    return validate_positive_count(number, name=name)
+        raise RepeatPlanError("must be an integer") from error
+    return validate_positive_count(number)
 
 
 def validate_positive_count(value: int, *, name: str | None = None) -> int:
@@ -56,8 +55,6 @@ def plan_repeats(
 ) -> RepeatPlan:
     """Expand ordered case IDs into flat case-then-repeat entries."""
     ordered_case_ids = tuple(case_ids)
-    if not ordered_case_ids:
-        raise RepeatPlanError("at least one case ID is required")
     repeats = validate_positive_count(repeats, name="repeats")
     jobs = validate_positive_count(jobs, name="jobs")
     if parallel and jobs != 1:

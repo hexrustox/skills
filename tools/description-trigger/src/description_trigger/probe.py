@@ -99,7 +99,7 @@ def create_probe(
             probe_profile(skill_id, directory),
         )
     except opencode_adapter.OpenCodeError as error:
-        raise _translate_adapter_error(error, probe) from error
+        raise translate_adapter_error(error, probe) from error
     return replace(probe, role=role)
 
 
@@ -134,7 +134,7 @@ def run_probe(
             standalone=standalone,
         )
     except opencode_adapter.OpenCodeError as error:
-        raise _translate_adapter_error(error, probe) from error
+        raise translate_adapter_error(error, probe) from error
 
     try:
         probe.transcript_path.write_text(run.stdout, encoding="utf-8")
@@ -155,7 +155,7 @@ def probe_profile(skill_id: str, directory: Path) -> opencode_adapter.Permission
     return profile
 
 
-def _translate_adapter_error(
+def translate_adapter_error(
     error: opencode_adapter.OpenCodeError,
     probe: Probe | None = None,
 ) -> ProbeError:

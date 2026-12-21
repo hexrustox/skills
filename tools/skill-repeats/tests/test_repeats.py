@@ -94,10 +94,6 @@ class PlanOrderingTest(unittest.TestCase):
             ),
         )
 
-    def test_plan_rejects_empty_case_ids(self) -> None:
-        with self.assertRaises(RepeatPlanError):
-            plan_repeats([])
-
 
 class WorkerCountTest(unittest.TestCase):
     def test_jobs_mode_uses_the_requested_jobs_value(self) -> None:
@@ -119,6 +115,13 @@ class WorkerCountTest(unittest.TestCase):
         plan = plan_repeats(["alpha"], repeats=2, jobs=1, parallel=True)
 
         self.assertEqual(plan.workers, 2)
+
+    def test_parallel_mode_rejects_empty_cases_as_non_positive_workers(self) -> None:
+        with self.assertRaises(RepeatPlanError) as caught:
+            plan_repeats([], repeats=2, parallel=True)
+
+        self.assertIn("workers", str(caught.exception))
+        self.assertIn("greater than zero", str(caught.exception))
 
     def test_parallel_mode_rejects_a_non_default_jobs_value(self) -> None:
         with self.assertRaises(RepeatPlanError) as caught:

@@ -27,6 +27,7 @@ from description_trigger.probe import (
     create_run_root,
     remove_probe,
     run_probe,
+    translate_adapter_error,
 )
 from description_trigger.transcript import TranscriptResult, interpret_transcript
 
@@ -117,7 +118,7 @@ def read_opencode_version() -> str:
     try:
         return opencode_adapter.read_version()
     except opencode_adapter.OpenCodeError as error:
-        raise ProbeError(str(error)) from error
+        raise translate_adapter_error(error) from error
 
 
 def evaluate_cases(
