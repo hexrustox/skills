@@ -206,7 +206,7 @@ def evaluate_cases(
         model,
         resolved_grader_model,
         timeout,
-        repeats,
+        tasks,
         jobs,
         standalone,
     )
@@ -278,12 +278,10 @@ def _run_cases(
     model: str,
     grader_model: str,
     timeout: float | None,
-    repeats: int,
+    tasks: list[tuple[EvalCase, int]],
     jobs: int,
     standalone: bool,
 ) -> tuple[CaseResult, ...]:
-    tasks = [(case, repeat) for case in suite.cases for repeat in range(1, repeats + 1)]
-
     def run_one(task: tuple[EvalCase, int]) -> RepeatResult:
         case, repeat = task
         return _evaluate_repeat(
