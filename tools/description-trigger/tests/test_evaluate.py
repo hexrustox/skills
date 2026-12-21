@@ -13,6 +13,9 @@ from typing import Any
 from unittest import mock
 
 from description_trigger import cli as cli_module
+from description_trigger.cases import CaseSet, load_case_set
+from description_trigger.evaluate import evaluate_cases
+from description_trigger.probe import ProbeError
 from opencode_adapter import OpenCodeError
 from support import install_fake_opencode, run_cli, skill_call_stdout
 
@@ -365,6 +368,54 @@ class EvaluateInvocationTest(EvaluateTestCase):
         self.assertFalse(self.marker.exists(), "invalid jobs launched OpenCode")
 
 
+class EvaluatePlanningTest(EvaluateTestCase):
+    def load_cases(self) -> CaseSet:
+        return load_case_set(self.skill, self.default_cases, require_coverage=False)
+
+    def assert_rejected_before_version_probe_and_run_root(
+        self,
+        *message_parts: str,
+        **planning_options: Any,
+    ) -> None:
+        case_set = self.load_cases()
+        with (
+            mock.patch("opencode_adapter.read_version") as read_version,
+            mock.patch(
+                "description_trigger.evaluate.create_run_root"
+            ) as create_run_root,
+            self.assertRaises(ProbeError) as caught,
+        ):
+            evaluate_cases(
+                self.skill,
+                case_set,
+                "test/model",
+                None,
+                **planning_options,
+            )
+
+        for part in message_parts:
+            self.assertIn(part, str(caught.exception))
+        read_version.assert_not_called()
+        create_run_root.assert_not_called()
+
+    def test_programmatic_non_positive_repeats_fails_before_opencode_work(self) -> None:
+        self.assert_rejected_before_version_probe_and_run_root(
+            "repeats", "greater than zero", repeats=0
+        )
+
+    def test_programmatic_non_positive_jobs_fails_before_opencode_work(self) -> None:
+        self.assert_rejected_before_version_probe_and_run_root(
+            "jobs", "greater than zero", jobs=0
+        )
+
+    def test_programmatic_parallel_jobs_conflict_fails_before_opencode_work(
+        self,
+    ) -> None:
+        self.assert_rejected_before_version_probe_and_run_root(
+            "parallel", "jobs", repeats=2, jobs=2, parallel=True
+        )
+
+
 class EvaluateLayoutTest(EvaluateTestCase):
     def test_run_directory_contains_one_directory_per_case(self) -> None:
         self.trigger_expected_cases()
@@ -421,8 +472,13 @@ class EvaluateLayoutTest(EvaluateTestCase):
         result = self.evaluate("--repeats", "2")
 
         self.assertEqual(result.returncode, 2)
-        self.assertIn("probe directory names collide", result.stderr)
+        self.assertIn(
+            "generated directory names collide: direct-request-2; "
+            "rename case IDs so no ID is another ID plus a repeat suffix",
+            result.stderr,
+        )
         self.assertFalse(events.exists(), "collided probe names launched OpenCode")
+        self.assertFalse(self.marker.exists(), "collided probe names probed OpenCode")
         self.assertEqual(self.run_directories(), [])
 
 

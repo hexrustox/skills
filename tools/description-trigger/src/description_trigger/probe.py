@@ -2,8 +2,8 @@
 
 The shared OpenCode adapter owns role preparation, process launch, version
 probing, timeout cleanup, agent configuration, and permission-profile
-composition; this module owns probe layout, role permission intent, and
-artifact writes.
+composition; the shared repeat planner owns repeat directory names; this module
+owns probe preparation, role permission intent, and artifact writes.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 import opencode_adapter
+from skill_repeats import PlannedRepeat
 from skill_staging import StagingError, stage_runtime_skill
 
 SKILLS_RELATIVE_PATH = Path(".opencode") / "skills"
@@ -45,14 +46,6 @@ class Probe:
     stderr_path: Path
 
 
-def read_opencode_version() -> str:
-    """Return the installed OpenCode version or reject the environment."""
-    try:
-        return opencode_adapter.read_version()
-    except opencode_adapter.OpenCodeError as error:
-        raise _translate_adapter_error(error) from error
-
-
 def create_run_root() -> Path:
     """Create the shared directory for one evaluation invocation."""
     root = Path(os.environ.get(PROBE_ROOT_ENV, str(PROBE_ROOT)))
@@ -65,8 +58,14 @@ def create_run_root() -> Path:
         ) from error
 
 
-def create_probe(skill_dir: Path, skill_id: str, directory: Path) -> Probe:
-    """Create a fresh project containing only the target skill."""
+def create_probe(
+    skill_dir: Path,
+    skill_id: str,
+    run_root: Path,
+    planned: PlannedRepeat,
+) -> Probe:
+    """Create a fresh project for one planned repeat."""
+    directory = run_root / planned.directory_name
     try:
         directory.mkdir(parents=True)
     except OSError as error:

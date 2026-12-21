@@ -17,6 +17,7 @@ members = [
     "description-trigger",
     "opencode-adapter",
     "output-eval",
+    "skill-repeats",
     "skill-report",
     "skill-staging",
 ]

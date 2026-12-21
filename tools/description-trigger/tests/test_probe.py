@@ -16,6 +16,7 @@ from description_trigger.probe import (
     run_probe,
 )
 from opencode_adapter import OpenCodeError, PermissionProfile
+from skill_repeats import plan_repeats
 from skill_staging import StagingError
 
 
@@ -45,10 +46,12 @@ class ProbePreparationTest(unittest.TestCase):
         self.skill = self.temp / "my-skill"
         self.skill.mkdir()
         (self.skill / "SKILL.md").write_text("# My Skill\n", encoding="utf-8")
-        self.directory = self.temp / "probe"
+        self.run_root = self.temp / "run"
+        self.planned = plan_repeats(["probe"]).entries[0]
+        self.directory = self.run_root / "probe"
 
     def test_create_probe_copies_the_target_skill(self) -> None:
-        create_probe(self.skill, "my-skill", self.directory)
+        create_probe(self.skill, "my-skill", self.run_root, self.planned)
 
         self.assertTrue(
             (
@@ -56,6 +59,15 @@ class ProbePreparationTest(unittest.TestCase):
             ).is_file()
         )
         self.assertTrue((self.directory / ".opencode" / "opencode.json").is_file())
+
+    def test_create_probe_uses_the_planned_repeat_directory_name(self) -> None:
+        planned = plan_repeats(["probe"], repeats=2).entries[1]
+
+        probe = create_probe(self.skill, "my-skill", self.run_root, planned)
+
+        self.assertEqual(planned.repeat, 2)
+        self.assertEqual(probe.directory, self.run_root / "probe-2")
+        self.assertTrue(probe.directory.is_dir())
 
     def test_create_probe_stages_only_runtime_skill_contents(self) -> None:
         (self.skill / "SPEC.md").write_text("spec\n", encoding="utf-8")
@@ -73,7 +85,7 @@ class ProbePreparationTest(unittest.TestCase):
         (self.skill / "assets" / "logo.svg").write_text("<svg/>", encoding="utf-8")
         (self.skill / "agents" / "reviewer.md").write_text("agent\n", encoding="utf-8")
 
-        create_probe(self.skill, "my-skill", self.directory)
+        create_probe(self.skill, "my-skill", self.run_root, self.planned)
 
         target = self.directory / ".opencode" / "skills" / "my-skill"
         self.assertEqual(
@@ -99,7 +111,7 @@ class ProbePreparationTest(unittest.TestCase):
         (self.skill / "references").symlink_to(external)
 
         with self.assertRaises(ProbeError) as caught:
-            create_probe(self.skill, "my-skill", self.directory)
+            create_probe(self.skill, "my-skill", self.run_root, self.planned)
 
         self.assertEqual(
             str(caught.exception),
@@ -120,7 +132,7 @@ class ProbePreparationTest(unittest.TestCase):
         (self.skill / "SKILL.md").unlink()
 
         with self.assertRaises(ProbeError) as caught:
-            create_probe(self.skill, "my-skill", self.directory)
+            create_probe(self.skill, "my-skill", self.run_root, self.planned)
 
         self.assertIn(
             f"could not prepare probe directory {self.directory}:",
@@ -150,7 +162,7 @@ class ProbePreparationTest(unittest.TestCase):
         with mock.patch.object(
             opencode_adapter, "prepare_role", side_effect=capture_prepare
         ):
-            probe = create_probe(self.skill, "my-skill", self.directory)
+            probe = create_probe(self.skill, "my-skill", self.run_root, self.planned)
 
         self.assertEqual(len(profiles), 1)
         prefix, description, directory, profile, role = profiles[0]
@@ -175,7 +187,7 @@ class ProbePreparationTest(unittest.TestCase):
             ),
             self.assertRaises(ProbeError) as caught,
         ):
-            create_probe(self.skill, "my-skill", self.directory)
+            create_probe(self.skill, "my-skill", self.run_root, self.planned)
 
         self.assertEqual(str(caught.exception), "blocked config")
         self.assertIsInstance(caught.exception.__cause__, OpenCodeError)
@@ -188,7 +200,7 @@ class ProbePreparationTest(unittest.TestCase):
         self.assertEqual(probe.stderr_path, self.directory / "stderr.txt")
 
     def test_run_role_failure_carries_probe_context(self) -> None:
-        probe = create_probe(self.skill, "my-skill", self.directory)
+        probe = create_probe(self.skill, "my-skill", self.run_root, self.planned)
 
         with (
             mock.patch.object(
@@ -216,7 +228,7 @@ class ProbePreparationTest(unittest.TestCase):
         self.assertFalse(probe.stderr_path.exists())
 
     def test_run_probe_retains_transcript_and_stderr(self) -> None:
-        probe = create_probe(self.skill, "my-skill", self.directory)
+        probe = create_probe(self.skill, "my-skill", self.run_root, self.planned)
         outcome = opencode_adapter.RoleRun(
             returncode=1,
             stdout="transcript line\n",

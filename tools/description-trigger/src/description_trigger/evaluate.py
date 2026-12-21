@@ -10,6 +10,7 @@ from functools import partial
 from pathlib import Path
 
 import opencode_adapter
+from skill_repeats import PlannedRepeat, RepeatPlanError, plan_repeats
 from skill_report import (
     CommonSummary,
     Report,
@@ -72,10 +73,6 @@ def _actuals(runs: tuple[RunResult, ...]) -> tuple[bool | None, ...]:
     return tuple(run.outcome.actual for run in runs)
 
 
-def _probe_directory_name(case_id: str, repeat: int) -> str:
-    return case_id if repeat == 1 else f"{case_id}-{repeat}"
-
-
 @dataclass(frozen=True)
 class EvaluationReport:
     """The complete outcome of one evaluation invocation."""
@@ -115,41 +112,48 @@ class EvaluationReport:
         return 0
 
 
+def read_opencode_version() -> str:
+    """Return the installed OpenCode version or reject the environment."""
+    try:
+        return opencode_adapter.read_version()
+    except opencode_adapter.OpenCodeError as error:
+        raise ProbeError(str(error)) from error
+
+
 def evaluate_cases(
     skill_dir: Path,
     case_set: CaseSet,
     model: str,
-    opencode_version: str,
     timeout: float | None,
     repeats: int = 1,
     jobs: int = 1,
+    parallel: bool = False,
     keep: bool = False,
     standalone: bool = False,
 ) -> EvaluationReport:
     """Run every case and repeat as an isolated probe and collect the results."""
     skill = skill_dir.expanduser().resolve()
-    started = time.monotonic()
-    tasks = [
-        (case, repeat) for case in case_set.cases for repeat in range(1, repeats + 1)
-    ]
-    probe_names = [
-        _probe_directory_name(case.identifier, repeat) for case, repeat in tasks
-    ]
-    duplicates = sorted({name for name in probe_names if probe_names.count(name) > 1})
-    if duplicates:
-        joined = ", ".join(duplicates)
-        raise ProbeError(
-            f"probe directory names collide: {joined}; "
-            "rename case IDs so no ID is another ID plus a repeat suffix"
+    try:
+        plan = plan_repeats(
+            (case.identifier for case in case_set.cases),
+            repeats=repeats,
+            jobs=jobs,
+            parallel=parallel,
         )
+    except RepeatPlanError as error:
+        raise ProbeError(str(error)) from error
 
+    started = time.monotonic()
+    opencode_version = read_opencode_version()
     run_root = create_run_root()
+    cases_by_id = {case.identifier: case for case in case_set.cases}
     evaluate_run = partial(
         _evaluate_run, skill, case_set.skill_id, run_root, model, timeout, standalone
     )
-    with ThreadPoolExecutor(max_workers=jobs) as executor:
+    with ThreadPoolExecutor(max_workers=plan.workers) as executor:
         futures = [
-            executor.submit(evaluate_run, case, repeat) for case, repeat in tasks
+            executor.submit(evaluate_run, cases_by_id[entry.case_id], entry)
+            for entry in plan.entries
         ]
         runs = [future.result() for future in futures]
     total_duration = time.monotonic() - started
@@ -157,8 +161,8 @@ def evaluate_cases(
     runs_by_case: dict[str, list[RunResult]] = {
         case.identifier: [] for case in case_set.cases
     }
-    for (case, _), run in zip(tasks, runs):
-        runs_by_case[case.identifier].append(run)
+    for entry, run in zip(plan.entries, runs):
+        runs_by_case[entry.case_id].append(run)
 
     results = tuple(
         _aggregate_case(case, tuple(runs_by_case[case.identifier]))
@@ -186,15 +190,14 @@ def _evaluate_run(
     timeout: float | None,
     standalone: bool,
     case: Case,
-    repeat: int,
+    planned: PlannedRepeat,
 ) -> RunResult:
     started = time.monotonic()
     probe: Probe | None = None
     outcome = TranscriptResult(actual=None)
 
     try:
-        directory = run_root / _probe_directory_name(case.identifier, repeat)
-        probe = create_probe(skill_dir, skill_id, directory)
+        probe = create_probe(skill_dir, skill_id, run_root, planned)
         run = run_probe(probe, case.prompt, model, timeout, standalone=standalone)
         run_outcome = opencode_adapter.interpret_run(run, skill_id)
         outcome = interpret_transcript(run_outcome, skill_id)

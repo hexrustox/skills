@@ -7,9 +7,11 @@ import math
 import sys
 from pathlib import Path
 
+from skill_repeats import RepeatPlanError, parse_positive_count
+
 from description_trigger.cases import CaseFileError, CaseSet, load_case_set
 from description_trigger.evaluate import evaluate_cases, format_report
-from description_trigger.probe import ProbeError, read_opencode_version
+from description_trigger.probe import ProbeError
 from description_trigger.skill import (
     SkillError,
     resolve_skill_directory,
@@ -24,12 +26,9 @@ DEFAULT_JOBS = 1
 def _positive_int(value: str) -> int:
     """Parse a positive whole number."""
     try:
-        number = int(value)
-    except ValueError as error:
-        raise argparse.ArgumentTypeError("must be an integer") from error
-    if number <= 0:
-        raise argparse.ArgumentTypeError("must be greater than zero")
-    return number
+        return parse_positive_count(value)
+    except RepeatPlanError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
 
 
 def _timeout_seconds(value: str) -> float:
@@ -185,26 +184,14 @@ def _run_evaluate(arguments: argparse.Namespace) -> int:
         return 2
 
     try:
-        opencode_version = read_opencode_version()
-    except ProbeError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
-
-    jobs = (
-        len(case_set.cases) * arguments.repeats
-        if arguments.parallel
-        else arguments.jobs
-    )
-
-    try:
         report = evaluate_cases(
             arguments.skill_dir,
             case_set,
             arguments.model,
-            opencode_version,
             arguments.timeout,
             repeats=arguments.repeats,
-            jobs=jobs,
+            jobs=arguments.jobs,
+            parallel=arguments.parallel,
             keep=arguments.keep,
             standalone=arguments.standalone,
         )
