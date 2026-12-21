@@ -129,6 +129,16 @@ class EvaluateTestCase(unittest.TestCase):
             "exit": 0,
         }
 
+    def run_error_event(self, message: str = "evaluation failed") -> str:
+        return json.dumps(
+            {
+                "type": "error",
+                "timestamp": 1,
+                "sessionID": "ses_evaluation",
+                "error": {"type": "unknown", "message": message},
+            }
+        )
+
     def run_cli(
         self,
         *arguments: str | Path,
@@ -893,17 +903,11 @@ class EvaluateLoadTest(EvaluateTestCase):
 
     def test_run_level_error_after_completed_target_call_still_loads(self) -> None:
         self.write_case()
-        error_event = json.dumps(
-            {
-                "type": "error",
-                "timestamp": 1,
-                "sessionID": "ses_evaluation",
-                "error": {"type": "unknown", "message": "evaluation failed"},
-            }
-        )
         self.write_fake_responses(
             default={
-                "stdout": skill_call_stdout("my-skill") + error_event + "\n",
+                "stdout": (
+                    skill_call_stdout("my-skill") + self.run_error_event() + "\n"
+                ),
                 "exit": 0,
             }
         )
@@ -916,15 +920,9 @@ class EvaluateLoadTest(EvaluateTestCase):
 
     def test_run_level_error_event_is_error(self) -> None:
         self.write_case()
-        error_event = json.dumps(
-            {
-                "type": "error",
-                "timestamp": 1,
-                "sessionID": "ses_evaluation",
-                "error": {"type": "unknown", "message": "evaluation failed"},
-            }
+        self.write_fake_responses(
+            default={"stdout": self.run_error_event() + "\n", "exit": 0}
         )
-        self.write_fake_responses(default={"stdout": error_event + "\n", "exit": 0})
 
         result = self.evaluate()
 
@@ -2180,14 +2178,6 @@ class EvaluateFeedbackTest(EvaluateTestCase):
     def test_feedback_summaries_each_repeat_with_its_note_error_and_diagnostic(
         self,
     ) -> None:
-        error_event = json.dumps(
-            {
-                "type": "error",
-                "timestamp": 1,
-                "sessionID": "ses_evaluation",
-                "error": {"type": "unknown", "message": "evaluation failed"},
-            }
-        )
         self.write_case()
         self.write_fake_responses(
             responses={
@@ -2195,7 +2185,7 @@ class EvaluateFeedbackTest(EvaluateTestCase):
                     "stdout": (
                         text_stdout("Late answer.\n")
                         + skill_call_stdout("my-skill")
-                        + error_event
+                        + self.run_error_event()
                         + "\n"
                     ),
                     "exit": 1,
