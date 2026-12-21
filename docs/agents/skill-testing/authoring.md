@@ -15,7 +15,7 @@ Write and validate cases. The explicit request names the subject: output-eval ca
 
 ## Output-eval cases
 
-An output-eval case tests the job: the observable outputs the skill produces for a request it owns. Trigger situations and non-goals belong to description-trigger cases; a non-goal prompt needs a follow-up turn to resolve, and this seam is single-turn.
+An output-eval case tests the job: the observable outputs the skill produces for a request it owns. Trigger situations belong to description-trigger cases; this seam is single-turn and tests the job for a request the skill owns.
 
 ### Workflow
 
@@ -83,12 +83,12 @@ src/<skill-id>/tests/<case-id>/
 
 ## Description-trigger cases
 
-Write and validate cases for one model-invoked skill. `## Trigger` lists positive branches under **Fire when** and negative boundaries under **Do not fire when**; `## Non-goals` names adjacent work the skill must not claim. Both sections are required.
+Write and validate cases for one model-invoked skill. `## Trigger` owns invocation: positive branches under **Fire when** and negative boundaries under **Do not fire when**. `## Non-goals` constrains execution once the skill is loaded; it is not a second source of negative trigger cases. Both sections are required in the SPEC.
 
 ### Workflow
 
-1. **Scope the SPEC.** Done when you can state every positive branch and negative boundary in `## Trigger` and the non-goals.
-2. **Design the cases.** Cover every positive branch and negative boundary in `## Trigger`, the non-goals, and the prompt categories below. Use synthetic prompts only: deterministic, minimal, and free of sensitive data. Done when every prompt and expectation comes from the SPEC, every positive branch, negative boundary, non-goal, and prompt category has a case, and the case file meets the three-positive/three-negative minimum.
+1. **Scope the SPEC.** Done when you can state every positive branch and negative boundary in `## Trigger`.
+2. **Design the cases.** Cover every positive branch and negative boundary in `## Trigger` and the prompt categories below. Coverage is the ceiling: each case must cover an uncovered item, and one case may cover several items, so merge overlaps and stop once everything is covered; do not add paraphrases. Use synthetic prompts only: deterministic, minimal, and free of sensitive data. Done when every prompt and expectation comes from the SPEC, every positive branch, negative boundary, and prompt category has a case, the case file meets the three-positive/three-negative minimum, and no case duplicates another's coverage.
 3. **Write the case file.** Create only `src/<skill-id>/tests/description-trigger.json`. Done when every case satisfies the `### Case file` constraints.
 4. **Validate.** Run `description-trigger validate src/<skill-id>`. Done when validation exits 0 and prints the summary.
 
@@ -113,6 +113,7 @@ The file is an object keyed by case ID. Each case has exactly `prompt` and `expe
 
 - `prompt` is a non-empty string; `expect` is a JSON boolean.
 - At least three cases have `expect: true` and at least three have `expect: false`. The SPEC has no minimum number of branches; the three-positive/three-negative minimum is for the case file.
+- A non-goal does not generate a trigger case unless the same boundary is stated under **Do not fire when**; invocation boundaries belong there.
 - Unknown fields, missing fields, duplicate JSON keys, and wrong types are rejected.
 - The skill directory must exist, use a kebab-case name, contain `SKILL.md`, have a non-empty description, and remain visible to model invocation. `disable-model-invocation: true` and `metadata.opencode/autoinvoke: false` are rejected.
 

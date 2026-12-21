@@ -8,7 +8,7 @@
 - A test's construction hides what it checks, depends on shared state or timing, or produces a failure that does not explain what went wrong, and the fix belongs in the test body.
 
 **Do not fire when:**
-- Deciding what behavior to test, choosing a seam or test level, choosing what to mock, or establishing or sequencing the red–green loop.
+- Deciding what behavior to test, choosing a seam or test level, choosing what to mock, establishing or sequencing the red–green loop, or deciding how much to implement.
 - Changing production behavior, diagnosing a product bug, or deciding whether an observed behavior is correct.
 - Setting suite strategy, coverage policy, framework configuration, or CI.
 
@@ -32,9 +32,5 @@ Done when each touched test:
 
 ## Non-goals
 
-- Choosing which behavior to test, where the seam lies, the test level, or what to mock.
-- Red–green sequencing, establishing the red state, or deciding how much to implement.
 - Proving a test can fail by deliberately breaking production code, running mutation tests, or otherwise forcing a failed run.
 - Avoiding implementation-coupled or tautological tests; those follow from the behavior, seam, and mocking decisions.
-- Test suite architecture, coverage targets, test runners, framework setup, and CI.
-- Fixing production code or deciding whether observed behavior is a product bug or a requirement change.

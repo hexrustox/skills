@@ -102,7 +102,7 @@ Classify each FAIL before reporting a recommended next step.
 | Failure | Diagnosis | Recommended next step |
 | --- | --- | --- |
 | Under-trigger | The description misses a situation the skill covers. | Add or front-load the missing trigger words or situation. |
-| Over-trigger | The description claims work the skill does not own. | Narrow the wording or name the boundary. |
+| Over-trigger | The description claims work the skill does not own. | Narrow the wording first; name the boundary only if narrowing cannot exclude the neighbour. |
 | Case defect | The prompt is ambiguous, breaks the prompt rules, or `expect` contradicts the skill's promise. | Correct the prompt or expectation; the description follows the skill's promise. |
 
 For a description change, include in the recommendation:
