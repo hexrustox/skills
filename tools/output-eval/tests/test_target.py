@@ -13,6 +13,7 @@ from output_eval.errors import EvaluationError
 from output_eval.layout import RunLayout
 from output_eval.suite import load_suite
 from output_eval.target import prepare_case, target_profile
+from skill_repeats import plan_repeats
 
 
 class TargetProfileTest(unittest.TestCase):
@@ -108,7 +109,9 @@ class TargetPreparationTest(unittest.TestCase):
         self.case = case
         self.run_root = self.temp / "run-abc"
         self.run_root.mkdir()
-        self.layout = RunLayout(self.run_root, "my-skill").case("summarize-invoice")
+        self.layout = RunLayout(self.run_root, "my-skill").case(
+            plan_repeats(["summarize-invoice"]).entries[0]
+        )
 
     def test_prepare_case_returns_a_prepared_target_role(self) -> None:
         suite = load_suite(self.skill)

@@ -7,6 +7,8 @@ import math
 import sys
 from pathlib import Path
 
+from skill_repeats import RepeatPlanError, parse_positive_count
+
 from output_eval.run import (
     DEFAULT_TIMEOUT,
     EvaluationError,
@@ -68,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     evaluate.add_argument(
         "--repeats",
-        type=_positive_repeats,
+        type=_positive_count,
         default=1,
         metavar="N",
         help="Run each case N times (default: %(default)s).",
@@ -76,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
     concurrency = evaluate.add_mutually_exclusive_group()
     concurrency.add_argument(
         "--jobs",
-        type=_positive_integer,
+        type=_positive_count,
         default=1,
         metavar="N",
         help=(
@@ -150,9 +152,6 @@ def _run_evaluate(arguments: argparse.Namespace) -> int:
         print(f"error: {error}", file=sys.stderr)
         return 2
 
-    jobs = (
-        len(suite.cases) * arguments.repeats if arguments.parallel else arguments.jobs
-    )
     try:
         report = evaluate_cases(
             suite,
@@ -161,7 +160,8 @@ def _run_evaluate(arguments: argparse.Namespace) -> int:
             feedback_model=arguments.feedback_model,
             timeout=arguments.timeout,
             repeats=arguments.repeats,
-            jobs=jobs,
+            jobs=arguments.jobs,
+            parallel=arguments.parallel,
             standalone=arguments.standalone,
             keep=arguments.keep,
         )
@@ -185,23 +185,8 @@ def _positive_seconds(value: str) -> float:
     return seconds
 
 
-def _positive_integer(value: str) -> int:
+def _positive_count(value: str) -> int:
     try:
-        number = int(value)
-    except ValueError as error:
-        raise argparse.ArgumentTypeError(
-            f"{value!r} is not a whole number of jobs"
-        ) from error
-    if number < 1:
-        raise argparse.ArgumentTypeError("must be at least 1 job")
-    return number
-
-
-def _positive_repeats(value: str) -> int:
-    try:
-        number = int(value)
-    except ValueError as error:
-        raise argparse.ArgumentTypeError("must be an integer") from error
-    if number <= 0:
-        raise argparse.ArgumentTypeError("must be greater than zero")
-    return number
+        return parse_positive_count(value)
+    except RepeatPlanError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error

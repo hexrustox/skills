@@ -26,6 +26,7 @@ from output_eval.layout import (
     workspace_harness_path,
 )
 from output_eval.suite import Fixture
+from skill_repeats import PlannedRepeat, plan_repeats
 
 
 class LayoutTestCase(unittest.TestCase):
@@ -36,6 +37,11 @@ class LayoutTestCase(unittest.TestCase):
         self.run_root = self.temp / "run-abc"
         self.layout = RunLayout(self.run_root, "my-skill")
 
+    def planned(
+        self, case_id: str = "summarize-invoice", *, repeats: int = 1
+    ) -> PlannedRepeat:
+        return plan_repeats([case_id], repeats=repeats).entries[0]
+
     def case_directory(self, case_id: str = "summarize-invoice") -> Path:
         case = self.run_root / case_id
         case.mkdir(parents=True, exist_ok=True)
@@ -44,10 +50,11 @@ class LayoutTestCase(unittest.TestCase):
 
 class RunLayoutLocationTest(LayoutTestCase):
     def test_case_view_exposes_the_case_and_workspace_locations(self) -> None:
-        case = self.layout.case("summarize-invoice")
+        planned = self.planned()
+        case = self.layout.case(planned)
 
-        self.assertEqual(case.case_id, "summarize-invoice")
-        self.assertEqual(case.directory, self.run_root / "summarize-invoice")
+        self.assertEqual(case.case_id, planned.case_id)
+        self.assertEqual(case.directory, self.run_root / planned.directory_name)
         self.assertEqual(case.workspace, case.directory / "workspace")
         self.assertEqual(case.original_workspace, case.directory / "original")
 
@@ -63,47 +70,64 @@ class RunLayoutLocationTest(LayoutTestCase):
             harness_skill_location("my-skill"),
             ".harness/skill/my-skill",
         )
+        planned = self.planned()
         self.assertEqual(
-            self.layout.target_working_directory("summarize-invoice"),
-            self.run_root / "summarize-invoice" / "workspace",
+            self.layout.target_working_directory(planned),
+            self.run_root / planned.directory_name / "workspace",
         )
         self.assertEqual(
-            self.layout.grader_working_directory("summarize-invoice"),
-            self.run_root / "summarize-invoice",
+            self.layout.grader_working_directory(planned),
+            self.run_root / planned.directory_name,
         )
         self.assertEqual(
             self.layout.feedback_working_directory,
             self.run_root,
         )
 
-    def test_case_views_address_repeats_with_repeat_one_unsuffixed(self) -> None:
-        first = self.layout.case("summarize-invoice", 1)
-        default = self.layout.case("summarize-invoice")
-        second = self.layout.case("summarize-invoice", 2)
-        third = self.layout.case("summarize-invoice", repeat=3)
+    def test_case_views_follow_planned_repeat_directory_names(self) -> None:
+        plan = plan_repeats(["summarize-invoice"], repeats=3)
 
-        self.assertEqual(default.directory, self.run_root / "summarize-invoice")
-        self.assertEqual(first.directory, default.directory)
-        self.assertEqual(second.case_id, "summarize-invoice")
-        self.assertEqual(second.directory, self.run_root / "summarize-invoice-2")
-        self.assertEqual(second.workspace, second.directory / "workspace")
-        self.assertEqual(second.original_workspace, second.directory / "original")
-        self.assertEqual(third.directory, self.run_root / "summarize-invoice-3")
+        cases = tuple(self.layout.case(planned) for planned in plan.entries)
 
-    def test_role_working_directories_follow_the_repeat_index(self) -> None:
         self.assertEqual(
-            self.layout.target_working_directory("summarize-invoice", 2),
+            [case.directory for case in cases],
+            [
+                self.run_root / "summarize-invoice",
+                self.run_root / "summarize-invoice-2",
+                self.run_root / "summarize-invoice-3",
+            ],
+        )
+        self.assertEqual(
+            [case.case_id for case in cases],
+            ["summarize-invoice"] * 3,
+        )
+        self.assertEqual(
+            [planned.repeat for planned in plan.entries],
+            [1, 2, 3],
+        )
+
+    def test_case_view_uses_the_planned_directory_name(self) -> None:
+        planned = PlannedRepeat(
+            case_id="summarize-invoice",
+            repeat=2,
+            directory_name="planned-directory",
+        )
+
+        case = self.layout.case(planned)
+
+        self.assertEqual(case.directory, self.run_root / "planned-directory")
+
+    def test_role_working_directories_follow_the_planned_repeat(self) -> None:
+        planned = plan_repeats(["summarize-invoice"], repeats=2).entries[1]
+
+        self.assertEqual(
+            self.layout.target_working_directory(planned),
             self.run_root / "summarize-invoice-2" / "workspace",
         )
         self.assertEqual(
-            self.layout.grader_working_directory("summarize-invoice", 2),
+            self.layout.grader_working_directory(planned),
             self.run_root / "summarize-invoice-2",
         )
-
-    def test_case_view_rejects_non_positive_repeat_indexes(self) -> None:
-        for repeat in (0, -1):
-            with self.subTest(repeat=repeat), self.assertRaises(ValueError):
-                self.layout.case("summarize-invoice", repeat)
 
 
 class RunLayoutArtifactTest(LayoutTestCase):
@@ -112,7 +136,7 @@ class RunLayoutArtifactTest(LayoutTestCase):
     ) -> None:
         case_id = "summarize-invoice"
         case_directory = self.case_directory(case_id)
-        case = self.layout.case(case_id)
+        case = self.layout.case(self.planned(case_id))
         for artifact, disk_name in (
             (Artifact.PROMPT, "prompt.md"),
             (Artifact.ASSERTION, "assertion.json"),
@@ -141,7 +165,7 @@ class RunLayoutArtifactTest(LayoutTestCase):
         )
 
     def test_missing_artifacts_raise_file_not_found_unchanged(self) -> None:
-        case = self.layout.case("summarize-invoice")
+        case = self.layout.case(self.planned())
         with self.assertRaises(FileNotFoundError):
             case.read(Artifact.PROMPT)
         with self.assertRaises(FileNotFoundError):
@@ -153,7 +177,7 @@ class RunLayoutArtifactTest(LayoutTestCase):
         (self.run_root / "feedback.md").write_bytes(b"\xff\xfe")
 
         with self.assertRaises(UnicodeDecodeError):
-            self.layout.case("summarize-invoice").read(Artifact.OUTPUT)
+            self.layout.case(self.planned()).read(Artifact.OUTPUT)
         with self.assertRaises(UnicodeDecodeError):
             self.layout.read(Artifact.FEEDBACK)
 
@@ -163,16 +187,16 @@ class RunLayoutArtifactTest(LayoutTestCase):
         (self.run_root / "feedback.md").mkdir()
 
         with self.assertRaises(IsADirectoryError):
-            self.layout.case("summarize-invoice").read(Artifact.GRADE)
+            self.layout.case(self.planned()).read(Artifact.GRADE)
         with self.assertRaises(IsADirectoryError):
             self.layout.read(Artifact.FEEDBACK)
         with self.assertRaises(IsADirectoryError):
-            self.layout.case("summarize-invoice").write(Artifact.GRADE, "{}")
+            self.layout.case(self.planned()).write(Artifact.GRADE, "{}")
         with self.assertRaises(IsADirectoryError):
             self.layout.write(Artifact.FEEDBACK, "feedback\n")
 
     def test_run_and_case_artifacts_are_not_interchangeable(self) -> None:
-        case = self.layout.case("summarize-invoice")
+        case = self.layout.case(self.planned())
 
         for name, operation in (
             ("run read of a case artifact", lambda: self.layout.read(Artifact.PROMPT)),
@@ -198,7 +222,7 @@ class RunLayoutArtifactTest(LayoutTestCase):
 
 class WorkspaceDigestTest(LayoutTestCase):
     def test_content_changes_change_the_digest(self) -> None:
-        case = self.layout.case("summarize-invoice")
+        case = self.layout.case(self.planned())
         case.workspace.mkdir(parents=True)
         path = case.workspace / "nested" / "result.txt"
         path.parent.mkdir()
@@ -221,7 +245,7 @@ class WorkspaceDigestTest(LayoutTestCase):
         )
 
     def test_symlinks_and_non_regular_entries_are_ignored(self) -> None:
-        case = self.layout.case("summarize-invoice")
+        case = self.layout.case(self.planned())
         case.workspace.mkdir(parents=True)
         regular = case.workspace / "regular.txt"
         regular.write_text("regular\n", encoding="utf-8")
@@ -240,7 +264,7 @@ class WorkspaceDigestTest(LayoutTestCase):
         self.assertEqual(set(digests), {"regular.txt"})
 
     def test_digests_cover_only_the_workspace_not_the_original_workspace(self) -> None:
-        case = self.layout.case("summarize-invoice")
+        case = self.layout.case(self.planned())
         case.workspace.mkdir(parents=True)
         case.original_workspace.mkdir()
         (case.workspace / "edited.txt").write_text("edited\n", encoding="utf-8")
@@ -264,7 +288,7 @@ class WorkspaceStagingTest(LayoutTestCase):
 
     def test_create_makes_the_case_directory_and_an_empty_workspace(self) -> None:
         self.run_root.mkdir()
-        case = self.layout.case("summarize-invoice")
+        case = self.layout.case(self.planned())
 
         case.create_case_directory()
 
@@ -280,7 +304,7 @@ class WorkspaceStagingTest(LayoutTestCase):
         self,
     ) -> None:
         self.run_root.mkdir()
-        case = self.layout.case("summarize-invoice")
+        case = self.layout.case(self.planned())
         case.create_case_directory()
         case.create_workspace()
 
@@ -303,7 +327,7 @@ class WorkspaceStagingTest(LayoutTestCase):
         notes.chmod(0o600)
         (fixtures / "unused.txt").write_text("unused\n", encoding="utf-8")
         self.run_root.mkdir()
-        case = self.layout.case("summarize-invoice")
+        case = self.layout.case(self.planned())
         case.create_case_directory()
         case.create_workspace()
 
@@ -362,7 +386,7 @@ class SkillStagingTest(LayoutTestCase):
 
     def workspace_stager(self, skill: Path):
         self.run_root.mkdir()
-        case = self.layout.case("summarize-invoice")
+        case = self.layout.case(self.planned())
         case.create_case_directory()
         case.create_workspace()
         return case, lambda: case.stage_skill_resources(skill)
@@ -401,7 +425,7 @@ class SkillStagingTest(LayoutTestCase):
         (skill / "assets" / "logo.txt").write_text("logo\n", encoding="utf-8")
         (skill / "agents" / "helper.md").write_text("helper\n", encoding="utf-8")
         self.run_root.mkdir()
-        case = self.layout.case("summarize-invoice")
+        case = self.layout.case(self.planned())
         case.create_case_directory()
         case.create_workspace()
 

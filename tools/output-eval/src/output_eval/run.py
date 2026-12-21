@@ -12,6 +12,7 @@ from enum import StrEnum
 from pathlib import Path
 
 import opencode_adapter
+from skill_repeats import PlannedRepeat, RepeatPlanError, plan_repeats
 from skill_report import (
     CommonSummary,
     Report,
@@ -29,7 +30,7 @@ from output_eval.grader import (
     read_grade,
     run_grader,
 )
-from output_eval.layout import Artifact, RunLayout, case_directory_name
+from output_eval.layout import Artifact, RunLayout
 from output_eval.suite import EvalCase, EvalSuite
 from output_eval.target import combined_prompt, prepare_case, run_target
 from output_eval.transcript import LoadResult, interpret_transcript
@@ -185,14 +186,21 @@ def evaluate_cases(
     timeout: float | None = DEFAULT_TIMEOUT,
     repeats: int = 1,
     jobs: int = 1,
+    parallel: bool = False,
     standalone: bool = False,
     keep: bool = False,
 ) -> EvaluationReport:
     """Run every case, grade it, then synthesize one run-level feedback file."""
-    if repeats < 1:
-        raise ValueError("repeats must be at least 1")
-    tasks = [(case, repeat) for case in suite.cases for repeat in range(1, repeats + 1)]
-    _validate_repeat_directories(tasks)
+    try:
+        plan = plan_repeats(
+            (case.identifier for case in suite.cases),
+            repeats=repeats,
+            jobs=jobs,
+            parallel=parallel,
+        )
+    except RepeatPlanError as error:
+        raise EvaluationError(str(error)) from error
+
     started = time.monotonic()
     resolved_grader_model = grader_model if grader_model is not None else model
     resolved_feedback_model = (
@@ -206,8 +214,8 @@ def evaluate_cases(
         model,
         resolved_grader_model,
         timeout,
-        tasks,
-        jobs,
+        plan.entries,
+        plan.workers,
         standalone,
     )
     feedback = run_feedback(
@@ -247,20 +255,6 @@ def evaluate_cases(
     )
 
 
-def _validate_repeat_directories(
-    tasks: list[tuple[EvalCase, int]],
-) -> None:
-    """Reject directory name collisions before creating the run root."""
-    names = [case_directory_name(case.identifier, repeat) for case, repeat in tasks]
-    duplicates = sorted({name for name in names if names.count(name) > 1})
-    if duplicates:
-        joined = ", ".join(duplicates)
-        raise EvaluationError(
-            f"case directory names collide: {joined}; "
-            "rename case IDs so no ID is another ID plus a repeat suffix"
-        )
-
-
 def _cleanup_run_root(run_root: Path) -> str | None:
     """Delete the run root and return an error when deletion fails."""
     try:
@@ -278,16 +272,17 @@ def _run_cases(
     model: str,
     grader_model: str,
     timeout: float | None,
-    tasks: list[tuple[EvalCase, int]],
-    jobs: int,
+    tasks: tuple[PlannedRepeat, ...],
+    workers: int,
     standalone: bool,
 ) -> tuple[CaseResult, ...]:
-    def run_one(task: tuple[EvalCase, int]) -> RepeatResult:
-        case, repeat = task
+    cases_by_id = {case.identifier: case for case in suite.cases}
+
+    def run_one(planned: PlannedRepeat) -> RepeatResult:
         return _evaluate_repeat(
             suite,
-            case,
-            repeat,
+            cases_by_id[planned.case_id],
+            planned,
             layout,
             model,
             grader_model,
@@ -295,12 +290,12 @@ def _run_cases(
             standalone,
         )
 
-    if jobs == 1:
-        # Keep the default path in-process so one job has no pool overhead.
+    if workers == 1:
+        # Keep the default path in-process so one worker has no pool overhead.
         runs = [run_one(task) for task in tasks]
     else:
         with ThreadPoolExecutor(
-            max_workers=jobs, thread_name_prefix="output-eval"
+            max_workers=workers, thread_name_prefix="output-eval"
         ) as executor:
             # map keeps results in task order rather than completion order.
             runs = list(executor.map(run_one, tasks))
@@ -308,8 +303,8 @@ def _run_cases(
     runs_by_case: dict[str, list[RepeatResult]] = {
         case.identifier: [] for case in suite.cases
     }
-    for (case, _), run in zip(tasks, runs, strict=True):
-        runs_by_case[case.identifier].append(run)
+    for planned, run in zip(tasks, runs, strict=True):
+        runs_by_case[planned.case_id].append(run)
     return tuple(
         CaseResult(
             case_id=case.identifier,
@@ -322,7 +317,7 @@ def _run_cases(
 def _evaluate_repeat(
     suite: EvalSuite,
     case: EvalCase,
-    repeat: int,
+    planned: PlannedRepeat,
     layout: RunLayout,
     model: str,
     grader_model: str,
@@ -330,7 +325,7 @@ def _evaluate_repeat(
     standalone: bool,
 ) -> RepeatResult:
     started = time.monotonic()
-    case_layout = layout.case(case.identifier, repeat)
+    case_layout = layout.case(planned)
     try:
         target_role = prepare_case(suite, case, case_layout)
     except EvaluationError as error:

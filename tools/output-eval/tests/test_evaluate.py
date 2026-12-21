@@ -14,7 +14,11 @@ from typing import Any
 from unittest import mock
 
 import opencode_adapter
+from output_eval.errors import EvaluationError
 from output_eval.grader import GRADER_PROMPT
+from output_eval.run import evaluate_cases
+from output_eval.suite import load_suite
+from skill_repeats import RepeatPlanError
 from support import (
     DEFAULT_FEEDBACK_TEXT,
     install_fake_opencode,
@@ -299,12 +303,17 @@ class EvaluateInvocationTest(EvaluateTestCase):
     def test_invalid_jobs_exits_2_without_launching_opencode(self) -> None:
         self.write_case()
 
-        for value in ("0", "-1", "two"):
+        for value, expected_error in (
+            ("0", "greater than zero"),
+            ("-1", "greater than zero"),
+            ("two", "integer"),
+        ):
             with self.subTest(value=value):
                 result = self.evaluate("--jobs", value)
 
                 self.assertEqual(result.returncode, 2, result.stdout)
                 self.assertIn("jobs", result.stderr)
+                self.assertIn(expected_error, result.stderr)
                 self.assertFalse(self.marker.exists(), "invalid jobs launched OpenCode")
 
     def test_parallel_conflicts_with_jobs_before_launching_opencode(self) -> None:
@@ -419,6 +428,51 @@ class EvaluateInvocationTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("could not create a run directory", result.stderr)
         self.assertFalse(self.marker.exists(), "invalid run root launched OpenCode")
+
+
+class EvaluatePlanningTest(EvaluateTestCase):
+    def assert_rejected_before_version_probe_and_run_root(
+        self,
+        *message_parts: str,
+        **planning_options: Any,
+    ) -> None:
+        self.write_case()
+        suite = load_suite(self.skill, require_spec=False)
+        with (
+            mock.patch("opencode_adapter.read_version") as read_version,
+            mock.patch("output_eval.run.create_run_root") as create_run_root,
+            self.assertRaises(EvaluationError) as caught,
+        ):
+            evaluate_cases(
+                suite,
+                "test/model",
+                **planning_options,
+            )
+
+        for part in message_parts:
+            self.assertIn(part, str(caught.exception))
+        self.assertIsInstance(caught.exception.__cause__, RepeatPlanError)
+        read_version.assert_not_called()
+        create_run_root.assert_not_called()
+
+    def test_programmatic_non_positive_repeats_fails_before_opencode_work(
+        self,
+    ) -> None:
+        self.assert_rejected_before_version_probe_and_run_root(
+            "repeats", "greater than zero", repeats=0
+        )
+
+    def test_programmatic_non_positive_jobs_fails_before_opencode_work(self) -> None:
+        self.assert_rejected_before_version_probe_and_run_root(
+            "jobs", "greater than zero", jobs=0
+        )
+
+    def test_programmatic_parallel_jobs_conflict_fails_before_opencode_work(
+        self,
+    ) -> None:
+        self.assert_rejected_before_version_probe_and_run_root(
+            "parallel", "jobs", repeats=2, jobs=2, parallel=True
+        )
 
 
 class EvaluateLayoutTest(EvaluateTestCase):
@@ -1875,7 +1929,11 @@ class EvaluateRepeatTest(EvaluateTestCase):
         result = self.evaluate("--repeats", "2", keep=False)
 
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        self.assertIn("case directory names collide", result.stderr)
+        self.assertIn(
+            "generated directory names collide: foo-2; "
+            "rename case IDs so no ID is another ID plus a repeat suffix",
+            result.stderr,
+        )
         self.assertFalse(self.marker.exists(), "collided names launched OpenCode")
         self.assertEqual(self.run_directories(), [])
 

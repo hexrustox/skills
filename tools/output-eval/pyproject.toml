@@ -3,7 +3,7 @@ name = "output-eval"
 version = "0.1.0"
 description = "Validate and evaluate skill output cases."
 requires-python = ">=3.11"
-dependencies = ["opencode-adapter", "skill-report", "skill-staging"]
+dependencies = ["opencode-adapter", "skill-repeats", "skill-report", "skill-staging"]
 
 [project.scripts]
 output-eval = "output_eval.cli:main"
@@ -14,5 +14,6 @@ build-backend = "uv_build"
 
 [tool.uv.sources]
 opencode-adapter = { workspace = true }
+skill-repeats = { workspace = true }
 skill-report = { workspace = true }
 skill-staging = { workspace = true }
