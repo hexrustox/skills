@@ -400,7 +400,7 @@ class EvaluatePlanningTest(EvaluateTestCase):
     def load_cases(self) -> CaseSet:
         return load_case_set(self.skill, self.default_cases, require_coverage=False)
 
-    def assert_rejected_before_version_probe_and_run_root(
+    def assert_rejected_before_version_read_and_run_root(
         self,
         *message_parts: str,
         **planning_options: Any,
@@ -427,19 +427,19 @@ class EvaluatePlanningTest(EvaluateTestCase):
         create_run_root.assert_not_called()
 
     def test_programmatic_non_positive_repeats_fails_before_opencode_work(self) -> None:
-        self.assert_rejected_before_version_probe_and_run_root(
+        self.assert_rejected_before_version_read_and_run_root(
             "repeats", "greater than zero", repeats=0
         )
 
     def test_programmatic_non_positive_jobs_fails_before_opencode_work(self) -> None:
-        self.assert_rejected_before_version_probe_and_run_root(
+        self.assert_rejected_before_version_read_and_run_root(
             "jobs", "greater than zero", jobs=0
         )
 
     def test_programmatic_parallel_jobs_conflict_fails_before_opencode_work(
         self,
     ) -> None:
-        self.assert_rejected_before_version_probe_and_run_root(
+        self.assert_rejected_before_version_read_and_run_root(
             "parallel", "jobs", repeats=2, jobs=2, parallel=True
         )
 
@@ -506,7 +506,9 @@ class EvaluateLayoutTest(EvaluateTestCase):
             result.stderr,
         )
         self.assertFalse(events.exists(), "collided probe names launched OpenCode")
-        self.assertFalse(self.marker.exists(), "collided probe names probed OpenCode")
+        self.assertFalse(
+            self.marker.exists(), "collided probe names read OpenCode version"
+        )
         self.assertEqual(self.run_directories(), [])
 
 
@@ -1051,7 +1053,7 @@ class EvaluateProbeTest(EvaluateTestCase):
         with mock.patch(
             "opencode_adapter.prepare_role",
             side_effect=OpenCodeError(
-                "could not write OpenCode agent config in probe: blocked"
+                "could not write OpenCode role configuration in probe: blocked"
             ),
         ):
             result = self.evaluate()
@@ -1059,7 +1061,7 @@ class EvaluateProbeTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn("ERROR direct-request", result.stdout)
         self.assertIn(
-            "Error: could not write OpenCode agent config in probe: blocked",
+            "Error: could not write OpenCode role configuration in probe: blocked",
             result.stdout,
         )
         self.assertIn("Error: 6", result.stdout)

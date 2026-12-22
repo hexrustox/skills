@@ -251,8 +251,8 @@ class RunRoleTest(RoleAdapterTestCase):
         self.assertEqual(result.timeout, expected)
         self.assertTrue(marker.is_file(), "SIGTERM was not delivered")
         self.assertEqual(
-            format_timeout(expected, "feedback agent"),
-            "feedback agent timed out after 0.2s; sent SIGTERM, then SIGKILL",
+            format_timeout(expected, "feedback role"),
+            "feedback role timed out after 0.2s; sent SIGTERM, then SIGKILL",
         )
         self.assertGreaterEqual(elapsed, 1.1)
         self.assertLess(elapsed, 4)

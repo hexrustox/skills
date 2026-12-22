@@ -92,7 +92,7 @@ def load_suite(
     *,
     require_spec: bool = True,
 ) -> EvalSuite:
-    """Read and validate one skill's eval cases.
+    """Read and validate one skill's output-eval cases.
 
     ``cases_dir`` overrides the default ``tests`` directory beside the skill.
     Evaluation preflight passes ``require_spec=False`` because the SPEC is an
@@ -123,7 +123,7 @@ def load_suite(
         else []
     )
     if not case_directories:
-        message = f"no eval cases under {cases_root}"
+        message = f"no output-eval cases under {cases_root}"
         if not explicit_cases:
             message += " (pass --cases PATH to use a different location)"
         raise SuiteError(message)

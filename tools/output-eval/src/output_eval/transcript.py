@@ -24,7 +24,7 @@ def interpret_transcript(
     """Decide whether the target skill was loaded by a completed call.
 
     A completed target-skill call means loaded, but a timeout still fails the
-    run. A timeout takes precedence over a target-call error, an incomplete
+    repeat. A timeout takes precedence over a target-call error, an incomplete
     call, and other run errors while preserving whether the target call
     completed. A missing, errored, or incomplete target-skill call is a load
     error. Run-level errors and malformed lines only decide the result when no
@@ -41,7 +41,7 @@ def interpret_transcript(
     if outcome.timeout is not None:
         return LoadResult(
             loaded=(outcome.target_call is opencode_adapter.TargetCallResult.COMPLETED),
-            error=opencode_adapter.format_timeout(outcome.timeout, "target"),
+            error=opencode_adapter.format_timeout(outcome.timeout, "target role"),
             diagnostics=diagnostics,
         )
 

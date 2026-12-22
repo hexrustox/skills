@@ -1,7 +1,7 @@
 """Create isolated OpenCode projects and run one probe in each.
 
 The shared OpenCode adapter owns role preparation, process launch, version
-probing, timeout cleanup, agent configuration, and permission-profile
+reading, timeout cleanup, role configuration, and permission-profile
 composition; the shared repeat planner owns repeat directory names; this module
 owns probe preparation, role permission intent, and artifact writes.
 """
@@ -25,7 +25,7 @@ from description_trigger.cases import Competitor
 SKILLS_RELATIVE_PATH = Path(".opencode") / "skills"
 TRANSCRIPT_NAME = "transcript.jsonl"
 STDERR_NAME = "stderr.txt"
-PROBE_AGENT_PREFIX = "description-trigger-probe"
+PROBE_ROLE_PREFIX = "description-trigger-probe"
 PROBE_ROLE_DESCRIPTION = "Isolated description-trigger probe."
 PROBE_ROOT = Path("/tmp") / "skill-description-trigger"
 PROBE_ROOT_ENV = "DESCRIPTION_TRIGGER_PROBE_ROOT"
@@ -43,7 +43,7 @@ class ProbeError(Exception):
 
 @dataclass(frozen=True)
 class Probe:
-    """One disposable project with the target, competitors, and probe role."""
+    """One disposable project with the target skill, competitors, and probe role."""
 
     directory: Path
     role: opencode_adapter.Role | None
@@ -113,7 +113,7 @@ def create_probe(
     competitor_ids = tuple(competitor.identifier for competitor in competitors)
     try:
         role = opencode_adapter.prepare_role(
-            PROBE_AGENT_PREFIX,
+            PROBE_ROLE_PREFIX,
             PROBE_ROLE_DESCRIPTION,
             directory,
             probe_profile(skill_id, directory, competitor_ids),

@@ -160,7 +160,7 @@ class FormatReportTest(unittest.TestCase):
             sections=(ReportSection(heading=None, lines=("PASS case-a",)),),
             summary=common_summary(),
             warnings=(
-                "could not delete probe directory /tmp/a",
+                "could not delete case directory /tmp/a",
                 "  could not delete\n run root /tmp/b  ",
             ),
         )
@@ -168,7 +168,7 @@ class FormatReportTest(unittest.TestCase):
         text = format_report(report)
 
         self.assertIn(
-            "\n\nWarning: could not delete probe directory /tmp/a\n"
+            "\n\nWarning: could not delete case directory /tmp/a\n"
             "Warning: could not delete run root /tmp/b\n\nSummary:\n",
             text,
         )

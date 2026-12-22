@@ -21,15 +21,15 @@ from output_eval.suite import (
     EvalCase,
 )
 
-GRADER_AGENT_PREFIX = "output-eval-grader"
-GRADER_ROLE_DESCRIPTION = "Read-only skill output evaluation grader."
+GRADER_ROLE_PREFIX = "output-eval-grader"
+GRADER_ROLE_DESCRIPTION = "Read-only output-eval grader role."
 GRADER_PROMPT = (
     "You are grading one output-eval case. "
-    f"{Artifact.PROMPT.value} contains the request given to the target agent. "
-    f"{Artifact.ASSERTION.value} contains the named claims the target agent's "
+    f"{Artifact.PROMPT.value} contains the request given to the target role. "
+    f"{Artifact.ASSERTION.value} contains the named claims the target role's "
     "result must satisfy. "
-    f"{Artifact.OUTPUT.value} contains the target agent's final text response. "
-    f"{WORKSPACE_DIRECTORY}/ contains the target agent's working files; "
+    f"{Artifact.OUTPUT.value} contains the target role's final text response. "
+    f"{WORKSPACE_DIRECTORY}/ contains the target role's working files; "
     f"{workspace_harness_path()} is harness state and is not part of the result. "
     f"{ORIGINAL_WORKSPACE_DIRECTORY}/ is the original workspace: the read-only "
     "pre-target fixture state you can compare "
@@ -70,7 +70,7 @@ def prepare_grader(
         ) from error
     try:
         return opencode_adapter.prepare_role(
-            GRADER_AGENT_PREFIX,
+            GRADER_ROLE_PREFIX,
             GRADER_ROLE_DESCRIPTION,
             layout.directory,
             grader_profile(layout.directory),

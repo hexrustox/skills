@@ -259,7 +259,7 @@ class ValidateSuiteRejectionTest(ValidateTestCase):
     def test_missing_tests_directory_is_rejected(self) -> None:
         (self.skill / "tests").rmdir()
 
-        self.assert_rejected("no eval cases", "tests")
+        self.assert_rejected("no output-eval cases", "tests")
 
     def test_tests_path_that_is_a_file_is_rejected(self) -> None:
         (self.skill / "tests").rmdir()
@@ -272,7 +272,7 @@ class ValidateSuiteRejectionTest(ValidateTestCase):
             "{}", encoding="utf-8"
         )
 
-        self.assert_rejected("no eval cases")
+        self.assert_rejected("no output-eval cases")
 
     def test_missing_default_tests_directory_suggests_the_cases_option(self) -> None:
         (self.skill / "tests").rmdir()
@@ -282,7 +282,7 @@ class ValidateSuiteRejectionTest(ValidateTestCase):
     def test_missing_cases_directory_is_rejected(self) -> None:
         cases = self.temp / "missing-cases"
 
-        self.assert_rejected("no eval cases", str(cases), cases=cases)
+        self.assert_rejected("no output-eval cases", str(cases), cases=cases)
 
     def test_cases_path_that_is_a_file_is_rejected(self) -> None:
         cases = self.temp / "cases.txt"

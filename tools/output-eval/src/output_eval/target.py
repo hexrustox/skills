@@ -1,7 +1,7 @@
-"""Prepare an isolated target workspace and run an OpenCode agent.
+"""Prepare an isolated target workspace and run a target role.
 
 The shared OpenCode adapter owns role preparation, process launch, version
-probing, timeout cleanup, agent configuration, and permission-profile
+reading, timeout cleanup, role configuration, and permission-profile
 composition; the layout module owns run locations and workspace staging, and
 this module owns role permission intent and artifact inputs.
 """
@@ -26,8 +26,8 @@ from output_eval.suite import (
     EvalSuite,
 )
 
-TARGET_AGENT_PREFIX = "output-eval-target"
-TARGET_ROLE_DESCRIPTION = "Isolated skill output evaluation target."
+TARGET_ROLE_PREFIX = "output-eval-target"
+TARGET_ROLE_DESCRIPTION = "Isolated output-eval target role."
 
 
 def prepare_case(
@@ -55,7 +55,7 @@ def prepare_case(
 
     try:
         return opencode_adapter.prepare_role(
-            TARGET_AGENT_PREFIX,
+            TARGET_ROLE_PREFIX,
             TARGET_ROLE_DESCRIPTION,
             layout.workspace,
             target_profile(layout.workspace, suite.skill_id),

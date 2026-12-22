@@ -1,4 +1,4 @@
-"""Shared OpenCode adapter for role execution, version probing, and transcripts."""
+"""Shared OpenCode adapter for role execution, version reading, and transcripts."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ _TERMINATION_GRACE_SECONDS = 1.0
 
 
 class OpenCodeError(Exception):
-    """Raised when OpenCode cannot be launched or probed."""
+    """Raised when OpenCode cannot be launched or queried."""
 
 
 _PATH_ACTIONS = frozenset({"read", "edit"})

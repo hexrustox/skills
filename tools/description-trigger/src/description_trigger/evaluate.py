@@ -42,7 +42,7 @@ class ResultState(StrEnum):
 
 @dataclass(frozen=True)
 class RunResult:
-    """One probe run and the transcript interpretation it produced."""
+    """One probe and the transcript interpretation it produced."""
 
     duration: float
     probe: Probe | None
@@ -51,7 +51,7 @@ class RunResult:
 
 @dataclass(frozen=True)
 class CaseResult:
-    """One case's expected outcome and all of its repeat runs."""
+    """One case's expected outcome and all of its repeats."""
 
     case_id: str
     expected: bool
@@ -62,7 +62,7 @@ class CaseResult:
 
     @property
     def actuals(self) -> tuple[bool | None, ...]:
-        """The actual trigger of every repeat, in run order."""
+        """The actual trigger of every repeat, in repeat order."""
         return _actuals(self.runs)
 
     @property

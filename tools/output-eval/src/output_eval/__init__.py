@@ -1,1 +1,1 @@
-"""Authoring and evaluation of skill output cases."""
+"""Implementation of the output-eval command-line tool."""

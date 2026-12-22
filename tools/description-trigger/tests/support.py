@@ -21,7 +21,7 @@ _opencode_versions: dict[str, str] = {}
 
 
 def _cached_opencode_version() -> str:
-    """Probe OpenCode once per fake version instead of once per evaluate."""
+    """Read the OpenCode version once per fake version instead of once per evaluate."""
     key = os.environ.get("FAKE_OPENCODE_VERSION", "")
     if key not in _opencode_versions:
         _opencode_versions[key] = _read_opencode_version()

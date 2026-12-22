@@ -128,13 +128,13 @@ def _signal_process_group(pid: int, signal_number: int) -> None:
         pass
 
 
-def write_agent_config(
+def write_role_config(
     directory: str | os.PathLike[str],
     agent_name: str,
     description: str,
     profile: PermissionProfile,
 ) -> None:
-    """Write the run directory's OpenCode agent configuration."""
+    """Write the role's OpenCode configuration in its working directory."""
     config_path = Path(directory) / ".opencode" / "opencode.json"
     config = {
         "$schema": "https://opencode.ai/config.json",
@@ -151,7 +151,7 @@ def write_agent_config(
         config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     except OSError as error:
         raise OpenCodeError(
-            f"could not write OpenCode agent config in {directory}: {error}"
+            f"could not write OpenCode role configuration in {directory}: {error}"
         ) from error
 
 
@@ -161,12 +161,12 @@ def prepare_role(
     working_directory: str | os.PathLike[str],
     profile: PermissionProfile,
 ) -> Role:
-    """Write a role's agent configuration and return its prepared value."""
+    """Write a role's OpenCode configuration and return its prepared value."""
     if not isinstance(prefix, str) or not prefix:
         raise ValueError("role prefix must be a non-empty string")
     directory = Path(os.fspath(working_directory))
     agent_name = f"{prefix}-{uuid.uuid4().hex}"
-    write_agent_config(directory, agent_name, description, profile)
+    write_role_config(directory, agent_name, description, profile)
     return Role(agent_name=agent_name, working_directory=directory)
 
 

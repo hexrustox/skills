@@ -1,4 +1,4 @@
-"""Direct public-interface tests for OpenCode adapter agent configuration."""
+"""Direct public-interface tests for OpenCode adapter role configuration."""
 
 from __future__ import annotations
 

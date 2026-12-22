@@ -38,7 +38,7 @@ def outcome(
 
 
 TIMEOUT = TimeoutObservation(limit=30, termination=Termination.SIGTERM)
-TIMEOUT_ERROR = "target timed out after 30s; sent SIGTERM"
+TIMEOUT_ERROR = "target role timed out after 30s; sent SIGTERM"
 
 
 class TargetCallPolicyTest(unittest.TestCase):
@@ -87,7 +87,7 @@ class TargetCallPolicyTest(unittest.TestCase):
 class RunErrorPolicyTest(unittest.TestCase):
     def test_run_error_without_completed_call_is_not_loaded(self) -> None:
         result = interpret_transcript(
-            outcome(run_errors=("probe failed",)),
+            outcome(run_errors=("OpenCode failed",)),
             SKILL_ID,
         )
 
@@ -95,8 +95,8 @@ class RunErrorPolicyTest(unittest.TestCase):
             result,
             LoadResult(
                 loaded=False,
-                error="probe failed",
-                diagnostics=("probe failed",),
+                error="OpenCode failed",
+                diagnostics=("OpenCode failed",),
             ),
         )
 
@@ -122,7 +122,7 @@ class RunErrorPolicyTest(unittest.TestCase):
             outcome(
                 TargetCallResult.COMPLETED,
                 returncode=2,
-                run_errors=("probe failed",),
+                run_errors=("OpenCode failed",),
             ),
             SKILL_ID,
         )
@@ -132,7 +132,7 @@ class RunErrorPolicyTest(unittest.TestCase):
             LoadResult(
                 loaded=True,
                 note="OpenCode exited with 2 after the target skill call",
-                diagnostics=("probe failed",),
+                diagnostics=("OpenCode failed",),
             ),
         )
 
@@ -140,7 +140,7 @@ class RunErrorPolicyTest(unittest.TestCase):
         result = interpret_transcript(
             outcome(
                 TargetCallResult.INCOMPLETE,
-                run_errors=("probe failed",),
+                run_errors=("OpenCode failed",),
             ),
             SKILL_ID,
         )
@@ -150,7 +150,7 @@ class RunErrorPolicyTest(unittest.TestCase):
             LoadResult(
                 loaded=False,
                 error="target skill call did not reach a terminal status",
-                diagnostics=("probe failed",),
+                diagnostics=("OpenCode failed",),
             ),
         )
 
@@ -245,7 +245,7 @@ class TimeoutPolicyTest(unittest.TestCase):
             result,
             LoadResult(
                 loaded=False,
-                error="target timed out after 0.5s; sent SIGTERM, then SIGKILL",
+                error="target role timed out after 0.5s; sent SIGTERM, then SIGKILL",
             ),
         )
 
@@ -336,7 +336,7 @@ class DiagnosticsPolicyTest(unittest.TestCase):
                     OtherSkillCall("failed-skill", "error"),
                     OtherSkillCall("pending-skill", "running"),
                 ),
-                run_errors=("probe failed",),
+                run_errors=("OpenCode failed",),
             ),
             SKILL_ID,
         )
@@ -345,12 +345,12 @@ class DiagnosticsPolicyTest(unittest.TestCase):
             result,
             LoadResult(
                 loaded=False,
-                error="probe failed",
+                error="OpenCode failed",
                 diagnostics=(
                     "other skill loaded: loaded-skill",
                     "other skill call failed: failed-skill",
                     "other skill call: pending-skill (running)",
-                    "probe failed",
+                    "OpenCode failed",
                 ),
             ),
         )

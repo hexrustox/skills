@@ -50,7 +50,7 @@ src/<skill-id>/tests/<case-id>/
 ```
 
 - `prompt` is the request; the prompt rules below apply.
-- `files` maps each source under `files/` to a destination in the target's workspace. Only mapped sources are copied; unlisted files under `files/` are ignored. An empty map is allowed.
+- `files` maps each source under `files/` to a destination in the target role's workspace. Only mapped sources are copied; unlisted files under `files/` are ignored. An empty map is allowed.
 - Source and destination paths are canonical and relative: no absolute paths, no `.`, no `..`, and no empty path segments.
 - A source must exist under `files/`, be a regular file, and not be a symlink; parent directories on the mapped source path must not be symlinks either.
 - Destinations must stay inside the workspace. Root `opencode.json`, `opencode.jsonc`, `.opencode/**`, `AGENTS.md`, and `CLAUDE.md` are reserved and rejected.

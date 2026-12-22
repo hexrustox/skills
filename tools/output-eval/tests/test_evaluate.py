@@ -349,7 +349,7 @@ class EvaluateInvocationTest(EvaluateTestCase):
         result = self.evaluate()
 
         self.assertEqual(result.returncode, 2)
-        self.assertIn("no eval cases", result.stderr)
+        self.assertIn("no output-eval cases", result.stderr)
         self.assertFalse(self.marker.exists(), "preflight launched OpenCode")
         self.assertEqual(self.run_directories(), [])
 
@@ -413,7 +413,7 @@ class EvaluateInvocationTest(EvaluateTestCase):
         result = self.evaluate("--cases", cases)
 
         self.assertEqual(result.returncode, 2)
-        self.assertIn("no eval cases", result.stderr)
+        self.assertIn("no output-eval cases", result.stderr)
         self.assertFalse(self.marker.exists(), "preflight launched OpenCode")
         self.assertEqual(self.run_directories(), [])
 
@@ -431,7 +431,7 @@ class EvaluateInvocationTest(EvaluateTestCase):
 
 
 class EvaluatePlanningTest(EvaluateTestCase):
-    def assert_rejected_before_version_probe_and_run_root(
+    def assert_rejected_before_version_read_and_run_root(
         self,
         *message_parts: str,
         **planning_options: Any,
@@ -458,19 +458,19 @@ class EvaluatePlanningTest(EvaluateTestCase):
     def test_programmatic_non_positive_repeats_fails_before_opencode_work(
         self,
     ) -> None:
-        self.assert_rejected_before_version_probe_and_run_root(
+        self.assert_rejected_before_version_read_and_run_root(
             "repeats", "greater than zero", repeats=0
         )
 
     def test_programmatic_non_positive_jobs_fails_before_opencode_work(self) -> None:
-        self.assert_rejected_before_version_probe_and_run_root(
+        self.assert_rejected_before_version_read_and_run_root(
             "jobs", "greater than zero", jobs=0
         )
 
     def test_programmatic_parallel_jobs_conflict_fails_before_opencode_work(
         self,
     ) -> None:
-        self.assert_rejected_before_version_probe_and_run_root(
+        self.assert_rejected_before_version_read_and_run_root(
             "parallel", "jobs", repeats=2, jobs=2, parallel=True
         )
 
@@ -658,7 +658,7 @@ class EvaluateLayoutTest(EvaluateTestCase):
         self.assertEqual(self.calls_for("target"), [])
         self.assertFalse((self.capture / "summarize-invoice.json").exists())
 
-    def test_each_case_gets_a_fresh_workspace_and_target_agent(self) -> None:
+    def test_each_case_gets_a_fresh_workspace_and_target_role(self) -> None:
         first = self.write_case(files={"input.txt": "input.txt"})
         self.write_fixture(first, "input.txt", "first\n")
         second = self.write_case(
@@ -700,7 +700,7 @@ class EvaluateLayoutTest(EvaluateTestCase):
         second_agent = next(iter(second_config["agents"]))
         self.assertNotEqual(first_agent, second_agent)
 
-    def test_target_config_wires_the_target_agent(self) -> None:
+    def test_target_config_wires_the_target_role(self) -> None:
         self.write_case()
         self.write_fake_responses(default=self.loaded_response())
 
@@ -716,7 +716,7 @@ class EvaluateLayoutTest(EvaluateTestCase):
         self.assertTrue(agent_name.startswith("output-eval-target-"))
         self.assertEqual(
             definition["description"],
-            "Isolated skill output evaluation target.",
+            "Isolated output-eval target role.",
         )
         self.assertEqual(definition["mode"], "primary")
         self.assertNotIn("model", definition)
@@ -1107,7 +1107,7 @@ class EvaluateTimeoutTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("ERROR summarize-invoice", result.stdout)
         self.assertIn(
-            f"Error: target timed out after {TEST_TIMEOUT}s; sent SIGTERM",
+            f"Error: target role timed out after {TEST_TIMEOUT}s; sent SIGTERM",
             result.stdout,
         )
         self.assertEqual(self.calls_for("grader"), [])
@@ -1128,7 +1128,9 @@ class EvaluateTimeoutTest(EvaluateTestCase):
 
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("ERROR summarize-invoice load=LOADED", result.stdout)
-        self.assertIn(f"Error: target timed out after {TEST_TIMEOUT}s", result.stdout)
+        self.assertIn(
+            f"Error: target role timed out after {TEST_TIMEOUT}s", result.stdout
+        )
         self.assertEqual(self.calls_for("grader"), [])
 
     def test_ignored_sigterm_is_killed_after_the_grace_period(self) -> None:
@@ -1141,7 +1143,7 @@ class EvaluateTimeoutTest(EvaluateTestCase):
 
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn(
-            f"Error: target timed out after {TEST_TIMEOUT}s; sent SIGTERM, then SIGKILL",
+            f"Error: target role timed out after {TEST_TIMEOUT}s; sent SIGTERM, then SIGKILL",
             result.stdout,
         )
         self.assertTrue((self.capture / "summarize-invoice.sigterm.txt").is_file())
@@ -1157,7 +1159,7 @@ class EvaluateTimeoutTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 2, result.stdout)
         prompt = self.feedback_stdin()
         self.assertIn("summarize-invoice: ERROR load=ERROR", prompt)
-        self.assertIn(f"target timed out after {TEST_TIMEOUT}s", prompt)
+        self.assertIn(f"target role timed out after {TEST_TIMEOUT}s", prompt)
 
     def test_grader_timeout_is_error_without_a_retry_and_still_runs_feedback(
         self,
@@ -1173,7 +1175,7 @@ class EvaluateTimeoutTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("ERROR summarize-invoice load=LOADED", result.stdout)
         self.assertIn(
-            f"Error: grader timed out after {TEST_TIMEOUT}s; sent SIGTERM",
+            f"Error: grader role timed out after {TEST_TIMEOUT}s; sent SIGTERM",
             result.stdout,
         )
         self.assertEqual(len(self.calls_for("grader")), 1)
@@ -1195,7 +1197,7 @@ class EvaluateTimeoutTest(EvaluateTestCase):
 
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn(
-            f"Error: grader timed out after {TEST_TIMEOUT}s; sent SIGTERM, then SIGKILL",
+            f"Error: grader role timed out after {TEST_TIMEOUT}s; sent SIGTERM, then SIGKILL",
             result.stdout,
         )
         self.assertEqual(len(self.calls_for("grader")), 1)
@@ -1219,7 +1221,7 @@ class EvaluateTimeoutTest(EvaluateTestCase):
 
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn(
-            f"Feedback error: feedback agent timed out after {TEST_TIMEOUT}s; sent SIGTERM",
+            f"Feedback error: feedback role timed out after {TEST_TIMEOUT}s; sent SIGTERM",
             result.stdout,
         )
         self.assertIn("feedback still running", result.stdout)
@@ -1242,7 +1244,7 @@ class EvaluateTimeoutTest(EvaluateTestCase):
 
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn(
-            "Feedback error: feedback agent timed out after "
+            "Feedback error: feedback role timed out after "
             f"{TEST_TIMEOUT}s; sent SIGTERM, then SIGKILL",
             result.stdout,
         )
@@ -1274,7 +1276,7 @@ class EvaluateTimeoutTest(EvaluateTestCase):
 
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn(
-            "Feedback error: feedback agent timed out after "
+            "Feedback error: feedback role timed out after "
             f"{TEST_TIMEOUT}s; sent SIGTERM; feedback.md is not valid UTF-8",
             result.stdout,
         )
@@ -1294,7 +1296,7 @@ class EvaluateTimeoutTest(EvaluateTestCase):
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("FAIL summarize-invoice", result.stdout)
         self.assertIn(
-            f"Feedback error: feedback agent timed out after {TEST_TIMEOUT}s; sent SIGTERM",
+            f"Feedback error: feedback role timed out after {TEST_TIMEOUT}s; sent SIGTERM",
             result.stdout,
         )
         self.assertEqual(len(self.calls_for("feedback")), 1)
@@ -1404,7 +1406,7 @@ class EvaluateGradeTest(EvaluateTestCase):
             override.stdout.index("Feedback model: test/grader"),
         )
 
-    def test_each_case_gets_a_fresh_grader_agent(self) -> None:
+    def test_each_case_gets_a_fresh_grader_role(self) -> None:
         self.write_case("first-case")
         self.write_case("second-case", prompt="Second invoice.")
         self.write_fake_responses(
@@ -1421,7 +1423,7 @@ class EvaluateGradeTest(EvaluateTestCase):
         self.assertEqual(len(graders), 2)
         self.assertEqual(len({call["agent"] for call in graders}), 2)
 
-    def test_grader_config_wires_the_grader_agent(self) -> None:
+    def test_grader_config_wires_the_grader_role(self) -> None:
         self.write_case()
         self.write_fake_responses(default=self.loaded_response())
 
@@ -1437,7 +1439,7 @@ class EvaluateGradeTest(EvaluateTestCase):
         self.assertTrue(agent_name.startswith("output-eval-grader-"))
         self.assertEqual(
             definition["description"],
-            "Read-only skill output evaluation grader.",
+            "Read-only output-eval grader role.",
         )
         self.assertEqual(definition["mode"], "primary")
         self.assertNotIn("model", definition)
@@ -1939,7 +1941,7 @@ class EvaluateRepeatTest(EvaluateTestCase):
 
 
 class EvaluateFeedbackTest(EvaluateTestCase):
-    def test_one_feedback_agent_runs_after_all_cases(self) -> None:
+    def test_one_feedback_role_runs_after_all_cases(self) -> None:
         self.write_case("first-case")
         self.write_case("second-case", prompt="Second invoice.")
         self.write_fake_responses(
@@ -1959,7 +1961,7 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         self.assertEqual(len(self.calls_for("target")), 2)
         self.assertEqual(len(self.calls_for("grader")), 2)
 
-    def test_feedback_config_wires_the_feedback_agent(self) -> None:
+    def test_feedback_config_wires_the_feedback_role(self) -> None:
         self.write_case()
         self.write_fake_responses(default=self.loaded_response())
 
@@ -1975,7 +1977,7 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         self.assertTrue(agent_name.startswith("output-eval-feedback-"))
         self.assertEqual(
             definition["description"],
-            "Advisory skill output evaluation feedback agent.",
+            "Advisory output-eval feedback role.",
         )
         self.assertEqual(definition["mode"], "primary")
         self.assertNotIn("model", definition)
@@ -2122,7 +2124,7 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         result = self.evaluate()
 
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn("Feedback error: feedback agent exited with 1", result.stdout)
+        self.assertIn("Feedback error: feedback role exited with 1", result.stdout)
         self.assertIn("feedback exploded", result.stdout)
         self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
         self.assertEqual(
@@ -2227,8 +2229,8 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         self.assertEqual(positions, sorted(positions))
         self.assertIn("multiple repeat directories", prompt)
         self.assertIn(
-            "<case-id> for its first run and <case-id>-2, <case-id>-3, ... "
-            "for later runs",
+            "<case-id> for its first repeat and <case-id>-2, <case-id>-3, ... "
+            "for later repeats",
             prompt,
         )
         self.assertIn("read every repeat's artifacts", prompt)
@@ -2289,7 +2291,7 @@ class EvaluateFeedbackTest(EvaluateTestCase):
         self.assertEqual(len(self.calls_for("target")), 2)
         self.assertEqual(len(self.calls_for("grader")), 2)
         self.assertEqual(len(self.calls_for("feedback")), 1)
-        self.assertIn("Feedback error: feedback agent exited with 1", result.stdout)
+        self.assertIn("Feedback error: feedback role exited with 1", result.stdout)
         self.assertIn("Warning: feedback failed; keeping the run root.", result.stdout)
         self.assertEqual(
             result.stdout.count("Warning: feedback failed; keeping the run root."), 1
@@ -2737,16 +2739,16 @@ class EvaluateConcurrencyTest(EvaluateTestCase):
             self.case_directory("second-case") / ".opencode" / "opencode.json"
         ).read_text(encoding="utf-8")
 
-        target_agents = {
+        target_roles = {
             next(iter(json.loads(config)["agents"]))
             for config in (first_target_config, second_target_config)
         }
-        grader_agents = {
+        grader_roles = {
             next(iter(json.loads(config)["agents"]))
             for config in (first_grader_config, second_grader_config)
         }
-        self.assertEqual(len(target_agents), 2)
-        self.assertEqual(len(grader_agents), 2)
+        self.assertEqual(len(target_roles), 2)
+        self.assertEqual(len(grader_roles), 2)
 
     def test_feedback_runs_once_after_all_concurrent_cases(self) -> None:
         self.write_cases("first-case", "second-case", "third-case")

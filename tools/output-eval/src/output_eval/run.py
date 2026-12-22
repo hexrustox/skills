@@ -383,7 +383,7 @@ def _evaluate_repeat(
         return _error_result(
             case,
             started,
-            opencode_adapter.format_timeout(grader_run.timeout, "grader"),
+            opencode_adapter.format_timeout(grader_run.timeout, "grader role"),
             load,
         )
 

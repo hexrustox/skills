@@ -6,7 +6,7 @@ import opencode_adapter
 
 
 class EvaluationError(Exception):
-    """Raised when an evaluation agent cannot be prepared or launched."""
+    """Raised when an evaluation role cannot be prepared or launched."""
 
 
 def translate_adapter_error(error: opencode_adapter.OpenCodeError) -> EvaluationError:

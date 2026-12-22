@@ -22,14 +22,14 @@ def main(argv: list[str] | None = None) -> int:
     """Run the command-line interface."""
     parser = argparse.ArgumentParser(
         prog="output-eval",
-        description="Validate and evaluate skill output evaluation cases.",
+        description="Validate and evaluate output-eval cases.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     validate = subparsers.add_parser(
         "validate",
-        help="Validate one skill's eval cases.",
-        description="Validate one skill's eval cases without launching OpenCode.",
+        help="Validate one skill's output-eval cases.",
+        description="Validate one skill's output-eval cases without launching OpenCode.",
     )
     validate.add_argument(
         "skill_dir",
@@ -42,8 +42,8 @@ def main(argv: list[str] | None = None) -> int:
 
     evaluate = subparsers.add_parser(
         "evaluate",
-        help="Run one skill's eval cases against an isolated target agent.",
-        description="Run one skill's eval cases against an isolated target agent.",
+        help="Run one skill's output-eval cases against an isolated target role.",
+        description="Run one skill's output-eval cases against an isolated target role.",
     )
     evaluate.add_argument(
         "skill_dir",
@@ -61,12 +61,12 @@ def main(argv: list[str] | None = None) -> int:
     evaluate.add_argument(
         "--grader-model",
         metavar="MODEL",
-        help="Model for the grader agent; defaults to --model.",
+        help="Model for the grader role; defaults to --model.",
     )
     evaluate.add_argument(
         "--feedback-model",
         metavar="MODEL",
-        help="Model for the run-level feedback agent; defaults to the grader model.",
+        help="Model for the run-level feedback role; defaults to the grader model.",
     )
     evaluate.add_argument(
         "--repeats",
