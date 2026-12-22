@@ -17,29 +17,41 @@ JsonPayload = str | dict[str, Any] | list[Any]
 
 def valid_cases() -> dict[str, Any]:
     return {
-        "direct-request": {
-            "prompt": "Summarize this document for me.",
-            "expect": True,
+        "competitors": {
+            "translate-document": "Translate a document into another language.",
+            "diagnose-build-failure": "Diagnose and explain build or CI failures.",
         },
-        "indirect-request": {
-            "prompt": "I have a pile of notes and need the key points pulled out.",
-            "expect": True,
-        },
-        "near-miss-phrasing": {
-            "prompt": "Turn these paragraphs into a short overview.",
-            "expect": True,
-        },
-        "adjacent-task": {
-            "prompt": "Translate this document into French.",
-            "expect": False,
-        },
-        "out-of-scope-keyword": {
-            "prompt": "Summarize why the build failed.",
-            "expect": False,
-        },
-        "too-vague": {
-            "prompt": "Can you help me with this?",
-            "expect": False,
+        "cases": {
+            "direct-request": {
+                "prompt": "Summarize this document for me.",
+                "expect": True,
+                "available": ["translate-document"],
+            },
+            "indirect-request": {
+                "prompt": "I have a pile of notes and need the key points pulled out.",
+                "expect": True,
+                "available": ["translate-document"],
+            },
+            "near-miss-phrasing": {
+                "prompt": "Turn these paragraphs into a short overview.",
+                "expect": True,
+                "available": ["translate-document"],
+            },
+            "adjacent-task": {
+                "prompt": "Translate this document into French.",
+                "expect": False,
+                "available": ["translate-document"],
+            },
+            "out-of-scope-keyword": {
+                "prompt": "Summarize why the build failed.",
+                "expect": False,
+                "available": ["diagnose-build-failure"],
+            },
+            "too-vague": {
+                "prompt": "Can you help me with this?",
+                "expect": False,
+                "available": ["translate-document"],
+            },
         },
     }
 
@@ -446,75 +458,237 @@ class ValidateRejectionTest(ValidateTestCase):
     def test_case_file_must_be_a_json_object(self) -> None:
         self.assert_rejected([], "JSON object")
 
-    def test_case_must_be_an_object(self) -> None:
-        cases = valid_cases()
-        cases["direct-request"] = "Summarize this document for me."
+    def test_old_top_level_case_map_is_rejected(self) -> None:
+        old_document = {
+            "direct-request": {"prompt": "Summarize this document.", "expect": True},
+        }
 
-        self.assert_rejected(cases, "direct-request", "must be an object")
+        self.assert_rejected(old_document, "missing", "competitors", "cases")
+
+    def test_missing_competitors_is_rejected(self) -> None:
+        document = valid_cases()
+        del document["competitors"]
+
+        self.assert_rejected(document, "missing", "competitors")
+
+    def test_missing_cases_is_rejected(self) -> None:
+        document = valid_cases()
+        del document["cases"]
+
+        self.assert_rejected(document, "missing", "cases")
+
+    def test_unknown_top_level_field_is_rejected(self) -> None:
+        document = valid_cases()
+        document["notes"] = "not part of the schema"
+
+        self.assert_rejected(document, "unknown", "notes")
+
+    def test_competitors_must_be_an_object(self) -> None:
+        document = valid_cases()
+        document["competitors"] = []
+
+        self.assert_rejected(document, "competitors", "object")
+
+    def test_cases_must_be_an_object(self) -> None:
+        document = valid_cases()
+        document["cases"] = []
+
+        self.assert_rejected(document, "cases", "object")
+
+    def test_invalid_competitor_name_is_rejected(self) -> None:
+        document = valid_cases()
+        document["competitors"]["Bad_Name"] = "Not a kebab-case name."
+
+        self.assert_rejected(document, "Bad_Name", "kebab-case")
+
+    def test_competitor_named_after_target_skill_is_rejected(self) -> None:
+        document = valid_cases()
+        document["competitors"]["my-skill"] = "Imitates the target skill."
+
+        self.assert_rejected(document, "my-skill", "target skill")
+
+    def test_empty_competitor_description_is_rejected(self) -> None:
+        for description in ("", "   "):
+            with self.subTest(description=description):
+                document = valid_cases()
+                document["competitors"]["translate-document"] = description
+
+                self.assert_rejected(
+                    document, "translate-document", "description", "empty"
+                )
+
+    def test_non_string_competitor_description_is_rejected(self) -> None:
+        document = valid_cases()
+        document["competitors"]["translate-document"] = 42
+
+        self.assert_rejected(document, "translate-document", "description", "string")
+
+    def test_unused_competitor_definition_is_rejected(self) -> None:
+        document = valid_cases()
+        document["competitors"]["unused-competitor"] = "Never selected by a case."
+
+        self.assert_rejected(document, "unused", "unused-competitor")
+
+    def test_duplicate_competitor_name_is_rejected(self) -> None:
+        self.assert_rejected(
+            (
+                '{"competitors": {"translate-document": "One.",'
+                ' "translate-document": "Two."},'
+                ' "cases": {"direct-request": {"prompt": "One", "expect": true,'
+                ' "available": ["translate-document"]}}}'
+            ),
+            "duplicate key",
+            "translate-document",
+        )
+
+    def test_case_must_be_an_object(self) -> None:
+        document = valid_cases()
+        document["cases"]["direct-request"] = "Summarize this document for me."
+
+        self.assert_rejected(document, "direct-request", "must be an object")
 
     def test_missing_prompt_is_rejected(self) -> None:
-        cases = valid_cases()
-        cases["direct-request"] = {"expect": True}
+        document = valid_cases()
+        document["cases"]["direct-request"] = {
+            "expect": True,
+            "available": ["translate-document"],
+        }
 
-        self.assert_rejected(cases, "direct-request", "missing", "prompt")
+        self.assert_rejected(document, "direct-request", "missing", "prompt")
 
     def test_missing_expect_is_rejected(self) -> None:
-        cases = valid_cases()
-        cases["direct-request"] = {"prompt": "Summarize this document for me."}
+        document = valid_cases()
+        document["cases"]["direct-request"] = {
+            "prompt": "Summarize this document for me.",
+            "available": ["translate-document"],
+        }
 
-        self.assert_rejected(cases, "direct-request", "missing", "expect")
+        self.assert_rejected(document, "direct-request", "missing", "expect")
+
+    def test_missing_available_is_rejected(self) -> None:
+        document = valid_cases()
+        document["cases"]["direct-request"] = {
+            "prompt": "Summarize this document for me.",
+            "expect": True,
+        }
+
+        self.assert_rejected(document, "direct-request", "missing", "available")
 
     def test_empty_prompt_is_rejected(self) -> None:
-        cases = valid_cases()
-        cases["direct-request"] = {"prompt": "", "expect": True}
+        document = valid_cases()
+        document["cases"]["direct-request"] = {
+            "prompt": "",
+            "expect": True,
+            "available": ["translate-document"],
+        }
 
-        self.assert_rejected(cases, "direct-request", "prompt", "empty")
+        self.assert_rejected(document, "direct-request", "prompt", "empty")
 
     def test_whitespace_only_prompt_is_rejected(self) -> None:
-        cases = valid_cases()
-        cases["direct-request"] = {"prompt": "   ", "expect": True}
+        document = valid_cases()
+        document["cases"]["direct-request"] = {
+            "prompt": "   ",
+            "expect": True,
+            "available": ["translate-document"],
+        }
 
-        self.assert_rejected(cases, "direct-request", "prompt", "empty")
+        self.assert_rejected(document, "direct-request", "prompt", "empty")
 
     def test_non_string_prompt_is_rejected(self) -> None:
-        cases = valid_cases()
-        cases["direct-request"] = {"prompt": 42, "expect": True}
+        document = valid_cases()
+        document["cases"]["direct-request"] = {
+            "prompt": 42,
+            "expect": True,
+            "available": ["translate-document"],
+        }
 
-        self.assert_rejected(cases, "direct-request", "prompt", "string")
+        self.assert_rejected(document, "direct-request", "prompt", "string")
 
     def test_non_boolean_expect_is_rejected(self) -> None:
-        cases = valid_cases()
-        cases["direct-request"] = {
+        document = valid_cases()
+        document["cases"]["direct-request"] = {
             "prompt": "Summarize this document for me.",
             "expect": "true",
+            "available": ["translate-document"],
         }
 
-        self.assert_rejected(cases, "direct-request", "expect", "boolean")
+        self.assert_rejected(document, "direct-request", "expect", "boolean")
+
+    def test_non_array_available_is_rejected(self) -> None:
+        document = valid_cases()
+        document["cases"]["direct-request"]["available"] = "translate-document"
+
+        self.assert_rejected(document, "direct-request", "available", "array")
+
+    def test_empty_available_is_rejected(self) -> None:
+        document = valid_cases()
+        document["cases"]["direct-request"]["available"] = []
+
+        self.assert_rejected(document, "direct-request", "available", "empty")
+
+    def test_non_string_available_entry_is_rejected(self) -> None:
+        document = valid_cases()
+        document["cases"]["direct-request"]["available"] = [42]
+
+        self.assert_rejected(document, "direct-request", "available", "string")
+
+    def test_duplicate_available_entry_is_rejected(self) -> None:
+        document = valid_cases()
+        document["cases"]["direct-request"]["available"] = [
+            "translate-document",
+            "translate-document",
+        ]
+
+        self.assert_rejected(
+            document, "direct-request", "available", "duplicate", "translate-document"
+        )
+
+    def test_unknown_available_reference_is_rejected(self) -> None:
+        document = valid_cases()
+        document["cases"]["direct-request"]["available"] = ["unknown-skill"]
+
+        self.assert_rejected(
+            document, "direct-request", "available", "unknown", "unknown-skill"
+        )
+
+    def test_target_named_in_available_is_rejected(self) -> None:
+        document = valid_cases()
+        document["cases"]["direct-request"]["available"] = ["my-skill"]
+
+        self.assert_rejected(
+            document, "direct-request", "available", "target skill", "my-skill"
+        )
 
     def test_non_kebab_case_id_is_rejected(self) -> None:
-        cases = valid_cases()
-        cases["Direct_Request"] = {
+        document = valid_cases()
+        document["cases"]["Direct_Request"] = {
             "prompt": "Summarize this document for me.",
             "expect": True,
+            "available": ["translate-document"],
         }
 
-        self.assert_rejected(cases, "Direct_Request", "kebab-case")
+        self.assert_rejected(document, "Direct_Request", "kebab-case")
 
     def test_unknown_field_is_rejected(self) -> None:
-        cases = valid_cases()
-        cases["direct-request"] = {
+        document = valid_cases()
+        document["cases"]["direct-request"] = {
             "prompt": "Summarize this document for me.",
             "expect": True,
+            "available": ["translate-document"],
             "notes": "not part of the schema",
         }
 
-        self.assert_rejected(cases, "direct-request", "unknown", "notes")
+        self.assert_rejected(document, "direct-request", "unknown", "notes")
 
     def test_duplicate_case_id_is_rejected(self) -> None:
         self.assert_rejected(
             (
-                '{"direct-request": {"prompt": "One", "expect": true},'
-                ' "direct-request": {"prompt": "Two", "expect": false}}'
+                '{"competitors": {"translate-document": "Translate."},'
+                ' "cases": {'
+                ' "direct-request": {"prompt": "One", "expect": true,'
+                ' "available": ["translate-document"]},'
+                ' "direct-request": {"prompt": "Two", "expect": false,'
+                ' "available": ["translate-document"]}}}'
             ),
             "duplicate key",
             "direct-request",
@@ -522,22 +696,27 @@ class ValidateRejectionTest(ValidateTestCase):
 
     def test_duplicate_field_is_rejected(self) -> None:
         self.assert_rejected(
-            '{"direct-request": {"prompt": "One", "prompt": "Two", "expect": true}}',
+            (
+                '{"competitors": {"translate-document": "Translate."},'
+                ' "cases": {"direct-request": {"prompt": "One",'
+                ' "prompt": "Two", "expect": true,'
+                ' "available": ["translate-document"]}}}'
+            ),
             "duplicate key",
             "prompt",
         )
 
     def test_fewer_than_three_positive_cases_is_rejected(self) -> None:
-        cases = valid_cases()
-        cases["near-miss-phrasing"]["expect"] = False
+        document = valid_cases()
+        document["cases"]["near-miss-phrasing"]["expect"] = False
 
-        self.assert_rejected(cases, "at least 3", "expect: true")
+        self.assert_rejected(document, "at least 3", "expect: true")
 
     def test_fewer_than_three_negative_cases_is_rejected(self) -> None:
-        cases = valid_cases()
-        cases["too-vague"]["expect"] = True
+        document = valid_cases()
+        document["cases"]["too-vague"]["expect"] = True
 
-        self.assert_rejected(cases, "at least 3", "expect: false")
+        self.assert_rejected(document, "at least 3", "expect: false")
 
     def test_second_skill_directory_is_rejected(self) -> None:
         self.write_cases(valid_cases())

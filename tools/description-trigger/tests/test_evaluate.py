@@ -28,29 +28,41 @@ TEST_GRACE_SECONDS = 1.0
 
 def valid_cases() -> dict[str, Any]:
     return {
-        "direct-request": {
-            "prompt": "Summarize this document for me.",
-            "expect": True,
+        "competitors": {
+            "translate-document": "Translate a document into another language.",
+            "diagnose-build-failure": "Diagnose and explain build or CI failures.",
         },
-        "indirect-request": {
-            "prompt": "I have a pile of notes and need the key points pulled out.",
-            "expect": True,
-        },
-        "near-miss-phrasing": {
-            "prompt": "Turn these paragraphs into a short overview.",
-            "expect": True,
-        },
-        "adjacent-task": {
-            "prompt": "Translate this document into French.",
-            "expect": False,
-        },
-        "out-of-scope-keyword": {
-            "prompt": "Summarize why the build failed.",
-            "expect": False,
-        },
-        "too-vague": {
-            "prompt": "Can you help me with this?",
-            "expect": False,
+        "cases": {
+            "direct-request": {
+                "prompt": "Summarize this document for me.",
+                "expect": True,
+                "available": ["translate-document"],
+            },
+            "indirect-request": {
+                "prompt": "I have a pile of notes and need the key points pulled out.",
+                "expect": True,
+                "available": ["translate-document"],
+            },
+            "near-miss-phrasing": {
+                "prompt": "Turn these paragraphs into a short overview.",
+                "expect": True,
+                "available": ["translate-document"],
+            },
+            "adjacent-task": {
+                "prompt": "Translate this document into French.",
+                "expect": False,
+                "available": ["translate-document"],
+            },
+            "out-of-scope-keyword": {
+                "prompt": "Summarize why the build failed.",
+                "expect": False,
+                "available": ["diagnose-build-failure"],
+            },
+            "too-vague": {
+                "prompt": "Can you help me with this?",
+                "expect": False,
+                "available": ["translate-document"],
+            },
         },
     }
 
@@ -67,9 +79,10 @@ class EvaluateTestCase(unittest.TestCase):
         self.tmp.mkdir()
         self.marker = self.temp / "opencode-launched"
         self.spec_path = self.temp / "spec.json"
-        self.cases = valid_cases()
+        self.case_file = valid_cases()
+        self.cases = self.case_file["cases"]
         self.write_skill()
-        self.write_cases(self.cases)
+        self.write_cases(self.case_file)
         self.write_spec(default={"stdout": "", "exit": 0})
         self.env = install_fake_opencode(self.temp)
         self.env["FAKE_OPENCODE_MARKER"] = str(self.marker)
@@ -221,13 +234,21 @@ class EvaluateInvocationTest(EvaluateTestCase):
             "direct-request": {
                 "prompt": "Summarize this document for me.",
                 "expect": True,
+                "available": ["translate-document"],
             },
             "adjacent-task": {
                 "prompt": "Translate this document into French.",
                 "expect": False,
+                "available": ["translate-document"],
             },
         }
-        self.write_cases(self.cases)
+        self.case_file = {
+            "competitors": {
+                "translate-document": "Translate a document into another language."
+            },
+            "cases": self.cases,
+        }
+        self.write_cases(self.case_file)
         self.trigger_expected_cases()
 
         result = self.evaluate()
@@ -236,7 +257,14 @@ class EvaluateInvocationTest(EvaluateTestCase):
         self.assertIn("Cases: 2", result.stdout)
 
     def test_empty_case_file_exits_2_without_launching_opencode(self) -> None:
-        self.write_cases({})
+        self.write_cases(
+            {
+                "competitors": {
+                    "translate-document": "Translate a document into another language."
+                },
+                "cases": {},
+            }
+        )
 
         result = self.evaluate()
 
@@ -247,7 +275,7 @@ class EvaluateInvocationTest(EvaluateTestCase):
 
     def test_invalid_case_schema_exits_2_without_launching_opencode(self) -> None:
         self.cases["direct-request"]["expect"] = "true"
-        self.write_cases(self.cases)
+        self.write_cases(self.case_file)
 
         result = self.evaluate()
 
@@ -257,7 +285,7 @@ class EvaluateInvocationTest(EvaluateTestCase):
         self.assertEqual(self.probe_directories(), [])
 
     def test_missing_skill_directory_exits_2_without_launching_opencode(self) -> None:
-        cases = self.write_cases(self.cases, self.temp / "outside" / "cases.json")
+        cases = self.write_cases(self.case_file, self.temp / "outside" / "cases.json")
         self.skill.rename(self.temp / "gone")
 
         result = self.evaluate("--cases", cases)
@@ -268,7 +296,7 @@ class EvaluateInvocationTest(EvaluateTestCase):
         self.assertEqual(self.probe_directories(), [])
 
     def test_explicit_case_path_is_used(self) -> None:
-        cases = self.write_cases(self.cases, self.temp / "outside" / "cases.json")
+        cases = self.write_cases(self.case_file, self.temp / "outside" / "cases.json")
         self.trigger_expected_cases()
 
         result = self.evaluate("--cases", cases)
@@ -465,7 +493,7 @@ class EvaluateLayoutTest(EvaluateTestCase):
 
     def test_colliding_repeat_directory_names_are_rejected(self) -> None:
         self.cases["direct-request-2"] = self.cases.pop("indirect-request")
-        self.write_cases(self.cases)
+        self.write_cases(self.case_file)
         events = self.temp / "events.jsonl"
         self.env["FAKE_OPENCODE_EVENT_LOG"] = str(events)
 
@@ -808,7 +836,13 @@ class EvaluateParallelTest(EvaluateTestCase):
             "direct-request": self.cases["direct-request"],
             "adjacent-task": self.cases["adjacent-task"],
         }
-        self.write_cases(self.cases)
+        self.case_file = {
+            "competitors": {
+                "translate-document": "Translate a document into another language."
+            },
+            "cases": self.cases,
+        }
+        self.write_cases(self.case_file)
         prompts: dict[str, Response] = {
             case["prompt"]: {
                 "stdout": (skill_call_stdout("my-skill") if case["expect"] else ""),

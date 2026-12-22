@@ -16,6 +16,10 @@ _Avoid_: distribution copy, built skill
 The run of the `description-trigger` command.
 _Avoid_: description evaluation, description testing
 
+**competitor**:
+A skill advertised beside the target, defined only by name and description, whose loading is diagnostic.
+_Avoid_: distractor skill, rival skill
+
 **output-eval**:
 The run of the `output-eval` command.
 _Avoid_: output evaluation, output eval, skill output evaluation

@@ -88,7 +88,7 @@ Write and validate cases for one model-invoked skill. `## Trigger` owns invocati
 ### Workflow
 
 1. **Scope the SPEC.** Done when you can state every positive branch and negative boundary in `## Trigger`.
-2. **Design the cases.** Cover every positive branch and negative boundary in `## Trigger` and the prompt categories below. Coverage is the ceiling: each case must cover an uncovered item, and one case may cover several items, so merge overlaps and stop once everything is covered; do not add paraphrases. Use synthetic prompts only: deterministic, minimal, and free of sensitive data. Done when every prompt and expectation comes from the SPEC, every positive branch, negative boundary, and prompt category has a case, the case file meets the three-positive/three-negative minimum, and no case duplicates another's coverage.
+2. **Design the cases.** Cover every positive branch and negative boundary in `## Trigger` and the prompt categories below. Coverage is the ceiling: each case must cover an uncovered item, and one case may cover several items, so merge overlaps and stop once everything is covered; do not add paraphrases. Use synthetic prompts only: deterministic, minimal, and free of sensitive data. Done when every prompt and expectation comes from the SPEC, every positive branch, negative boundary, and prompt category has a case, the case file meets the three-positive/three-negative minimum, every case has competitor availability, and no case duplicates another's coverage.
 3. **Write the case file.** Create only `src/<skill-id>/tests/description-trigger.json`. Done when every case satisfies the `### Case file` constraints.
 4. **Validate.** Run `description-trigger validate src/<skill-id>`. Done when validation exits 0 and prints the summary.
 
@@ -96,25 +96,36 @@ Write and validate cases for one model-invoked skill. `## Trigger` owns invocati
 
 A skill's cases live at `src/<skill-id>/tests/description-trigger.json`.
 
-The file is an object keyed by case ID. Each case has exactly `prompt` and `expect`:
+The file is an object with exactly `competitors` and `cases`. `competitors` is a shared catalogue mapping synthetic competitor skill names to non-empty descriptions. `cases` is an object keyed by case ID, and each case has exactly `prompt`, `expect`, and `available`:
 
 ```json
 {
-  "direct-invoice-text": {
-    "prompt": "Pull the text out of the scanned invoice in this folder.",
-    "expect": true
+  "competitors": {
+    "translate-document": "Translate a document into another language."
   },
-  "summarize-pdf-argument": {
-    "prompt": "Summarize the argument in this PDF.",
-    "expect": false
+  "cases": {
+    "direct-summary": {
+      "prompt": "Summarize this document for me.",
+      "expect": true,
+      "available": ["translate-document"]
+    },
+    "translate-near-miss": {
+      "prompt": "Translate this document into French.",
+      "expect": false,
+      "available": ["translate-document"]
+    }
   }
 }
 ```
 
+- Competitor names are lowercase kebab-case and must not equal the target skill directory name.
 - `prompt` is a non-empty string; `expect` is a JSON boolean.
+- `available` is a non-empty array of distinct competitor names from the catalogue. Every catalogue competitor must be selected by at least one case.
+- The target skill is advertised implicitly and is never listed in `competitors` or `available`.
+- Every case needs a competitor. Positives use a non-owning competitor, adjacent or out-of-scope negatives use a plausible owner, and too-vague negatives use any non-owning alternative.
 - At least three cases have `expect: true` and at least three have `expect: false`. The SPEC has no minimum number of branches; the three-positive/three-negative minimum is for the case file.
 - A non-goal does not generate a trigger case unless the same boundary is stated under **Do not fire when**; invocation boundaries belong there.
-- Unknown fields, missing fields, duplicate JSON keys, and wrong types are rejected.
+- Unknown fields, missing fields, duplicate JSON keys, wrong types, invalid competitor names, unused competitors, and incoherent availability are rejected.
 - The skill directory must exist, use a kebab-case name, contain `SKILL.md`, have a non-empty description, and remain visible to model invocation. `disable-model-invocation: true` and `metadata.opencode/autoinvoke: false` are rejected.
 
 ### Prompt categories

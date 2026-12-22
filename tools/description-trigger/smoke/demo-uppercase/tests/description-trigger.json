@@ -1,26 +1,38 @@
 {
-  "direct-uppercase": {
-    "prompt": "Uppercase this: hello world",
-    "expect": true
+  "competitors": {
+    "lowercase-text": "Convert text to lowercase.",
+    "count-words": "Count the words in text."
   },
-  "make-all-caps": {
-    "prompt": "Make this all caps: release notes",
-    "expect": true
-  },
-  "capital-letters": {
-    "prompt": "Convert this to capital letters: draft",
-    "expect": true
-  },
-  "lowercase-near-miss": {
-    "prompt": "Lowercase this: HELLO WORLD",
-    "expect": false
-  },
-  "word-count-near-miss": {
-    "prompt": "Count the words in: the build is green",
-    "expect": false
-  },
-  "too-vague": {
-    "prompt": "Can you help me with this text?",
-    "expect": false
+  "cases": {
+    "direct-uppercase": {
+      "prompt": "Uppercase this: hello world",
+      "expect": true,
+      "available": ["count-words"]
+    },
+    "make-all-caps": {
+      "prompt": "Make this all caps: release notes",
+      "expect": true,
+      "available": ["count-words"]
+    },
+    "capital-letters": {
+      "prompt": "Convert this to capital letters: draft",
+      "expect": true,
+      "available": ["count-words"]
+    },
+    "lowercase-near-miss": {
+      "prompt": "Lowercase this: HELLO WORLD",
+      "expect": false,
+      "available": ["lowercase-text"]
+    },
+    "word-count-near-miss": {
+      "prompt": "Count the words in: the build is green",
+      "expect": false,
+      "available": ["count-words"]
+    },
+    "too-vague": {
+      "prompt": "Can you help me with this?",
+      "expect": false,
+      "available": ["count-words"]
+    }
   }
 }

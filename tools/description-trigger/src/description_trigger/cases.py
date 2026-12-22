@@ -10,7 +10,8 @@ from typing import Any
 
 CASE_FILE_NAME = "description-trigger.json"
 CASE_ID_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-CASE_FIELDS = frozenset({"prompt", "expect"})
+TOP_LEVEL_FIELDS = frozenset({"competitors", "cases"})
+CASE_FIELDS = frozenset({"prompt", "expect", "available"})
 MIN_POSITIVE = 3
 MIN_NEGATIVE = 3
 
@@ -25,20 +26,30 @@ class _DuplicateKeyError(Exception):
 
 
 @dataclass(frozen=True)
+class Competitor:
+    """One synthetic skill advertised beside the target."""
+
+    identifier: str
+    description: str
+
+
+@dataclass(frozen=True)
 class Case:
-    """One prompt and the trigger outcome it expects."""
+    """One prompt, the trigger outcome it expects, and selected competitors."""
 
     identifier: str
     prompt: str
     expected_trigger: bool
+    available: tuple[str, ...]
 
 
 @dataclass(frozen=True)
 class CaseSet:
-    """The validated cases for one skill."""
+    """The validated competitor catalogue and cases for one skill."""
 
     skill_id: str
     path: Path
+    competitors: tuple[Competitor, ...]
     cases: tuple[Case, ...]
 
     @property
@@ -92,10 +103,16 @@ def load_case_set(
     except json.JSONDecodeError as error:
         raise CaseFileError(f"invalid JSON in {path}: {error}") from error
 
+    competitors, cases = _validate_document(
+        document,
+        skill_id=skill.name,
+        require_coverage=require_coverage,
+    )
     return CaseSet(
         skill_id=skill.name,
         path=path,
-        cases=_validate_document(document, require_coverage=require_coverage),
+        competitors=competitors,
+        cases=cases,
     )
 
 
@@ -111,26 +128,90 @@ def _object_without_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 def _validate_document(
     document: Any,
     *,
+    skill_id: str,
     require_coverage: bool,
-) -> tuple[Case, ...]:
+) -> tuple[tuple[Competitor, ...], tuple[Case, ...]]:
     if not isinstance(document, dict):
-        raise CaseFileError("case file must contain a JSON object keyed by case ID")
+        raise CaseFileError(
+            "case file must contain a JSON object with competitors and cases"
+        )
+    _require_fields(document, "case file", TOP_LEVEL_FIELDS)
+
+    competitors = _validate_competitors(document["competitors"], skill_id)
+    cases = _validate_cases(document["cases"], skill_id, competitors)
+    referenced = {name for case in cases for name in case.available}
+    unused = sorted(name for name in competitors if name not in referenced)
+    if unused:
+        names = ", ".join(unused)
+        raise CaseFileError(f"unused competitor definition(s): {names}")
+
+    if require_coverage:
+        positive, negative = _counts(cases)
+        _require_minimum(MIN_POSITIVE, positive, "expect: true")
+        _require_minimum(MIN_NEGATIVE, negative, "expect: false")
+    return tuple(competitors.values()), cases
+
+
+def _require_fields(
+    raw_object: dict[str, Any],
+    label: str,
+    fields: frozenset[str],
+) -> None:
+    missing = fields - raw_object.keys()
+    if missing:
+        names = ", ".join(sorted(missing))
+        raise CaseFileError(f"{label} is missing field(s): {names}")
+    unknown = raw_object.keys() - fields
+    if unknown:
+        names = ", ".join(sorted(unknown))
+        raise CaseFileError(f"{label} has unknown field(s): {names}")
+
+
+def _validate_competitors(
+    raw_competitors: Any,
+    skill_id: str,
+) -> dict[str, Competitor]:
+    if not isinstance(raw_competitors, dict):
+        raise CaseFileError(
+            "competitors must be an object mapping competitor names to descriptions"
+        )
+    competitors: dict[str, Competitor] = {}
+    for identifier, description in raw_competitors.items():
+        if not CASE_ID_PATTERN.fullmatch(identifier):
+            raise CaseFileError(
+                f"competitor name {identifier!r} is not lowercase kebab-case"
+            )
+        if identifier == skill_id:
+            raise CaseFileError(
+                f"competitor name {identifier!r} must not match the target skill name"
+            )
+        if not isinstance(description, str):
+            raise CaseFileError(
+                f"competitor {identifier!r} description must be a string"
+            )
+        if not description.strip():
+            raise CaseFileError(
+                f"competitor {identifier!r} description must not be empty"
+            )
+        competitors[identifier] = Competitor(identifier, description)
+    return competitors
+
+
+def _validate_cases(
+    raw_cases: Any,
+    skill_id: str,
+    competitors: dict[str, Competitor],
+) -> tuple[Case, ...]:
+    if not isinstance(raw_cases, dict):
+        raise CaseFileError("cases must be an object keyed by case ID")
 
     cases: list[Case] = []
-    for identifier, raw_case in document.items():
+    for identifier, raw_case in raw_cases.items():
         if not CASE_ID_PATTERN.fullmatch(identifier):
             raise CaseFileError(f"case ID {identifier!r} is not lowercase kebab-case")
         if not isinstance(raw_case, dict):
             raise CaseFileError(f"case {identifier!r} must be an object")
-
-        missing = CASE_FIELDS - raw_case.keys()
-        unknown = raw_case.keys() - CASE_FIELDS
-        if missing:
-            fields = ", ".join(sorted(missing))
-            raise CaseFileError(f"case {identifier!r} is missing field(s): {fields}")
-        if unknown:
-            fields = ", ".join(sorted(unknown))
-            raise CaseFileError(f"case {identifier!r} has unknown field(s): {fields}")
+        _require_fields(raw_case, f"case {identifier!r}", CASE_FIELDS)
 
         prompt = raw_case["prompt"]
         if not isinstance(prompt, str):
@@ -142,22 +223,59 @@ def _validate_document(
         if not isinstance(expected_trigger, bool):
             raise CaseFileError(f"case {identifier!r} expect must be a JSON boolean")
 
+        available = _validate_available(
+            identifier,
+            raw_case["available"],
+            skill_id,
+            competitors,
+        )
         cases.append(
             Case(
                 identifier=identifier,
                 prompt=prompt,
                 expected_trigger=expected_trigger,
+                available=available,
             )
         )
 
     if not cases:
         raise CaseFileError("case file has no cases")
-
-    if require_coverage:
-        positive, negative = _counts(tuple(cases))
-        _require_minimum(MIN_POSITIVE, positive, "expect: true")
-        _require_minimum(MIN_NEGATIVE, negative, "expect: false")
     return tuple(cases)
+
+
+def _validate_available(
+    identifier: str,
+    raw_available: Any,
+    skill_id: str,
+    competitors: dict[str, Competitor],
+) -> tuple[str, ...]:
+    if not isinstance(raw_available, list):
+        raise CaseFileError(
+            f"case {identifier!r} available must be an array of competitor names"
+        )
+    if not raw_available:
+        raise CaseFileError(f"case {identifier!r} available must not be empty")
+
+    seen: set[str] = set()
+    for name in raw_available:
+        if not isinstance(name, str):
+            raise CaseFileError(
+                f"case {identifier!r} available entries must be strings"
+            )
+        if name in seen:
+            raise CaseFileError(
+                f"case {identifier!r} available contains duplicate competitor {name!r}"
+            )
+        seen.add(name)
+        if name == skill_id:
+            raise CaseFileError(
+                f"case {identifier!r} available must not name the target skill {name!r}"
+            )
+        if name not in competitors:
+            raise CaseFileError(
+                f"case {identifier!r} available references unknown competitor {name!r}"
+            )
+    return tuple(raw_available)
 
 
 def _counts(cases: tuple[Case, ...]) -> tuple[int, int]:
