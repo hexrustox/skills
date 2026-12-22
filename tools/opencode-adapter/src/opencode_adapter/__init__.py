@@ -161,7 +161,7 @@ class PermissionProfile:
             self._action_grants.append(action)
 
     def allow_skill(self, skill: str) -> None:
-        """Allow one skill identifier for this profile."""
+        """Allow a skill identifier for this profile; repeated calls accumulate."""
         if not isinstance(skill, str) or not skill:
             raise ValueError("skill identifier must be a non-empty string")
         if skill not in self._skills:
