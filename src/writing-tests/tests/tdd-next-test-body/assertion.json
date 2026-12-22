@@ -1,6 +1,6 @@
 {
   "test-name-states-condition-and-outcome": "The test name states the condition (a gold member before 2026-01-01) and the expected outcome (a 10% discount).",
-  "test-shows-relevant-order-data": "The test makes the outcome-determining order data—the 10000-cent subtotal and the placed-on date before 2026-01-01—visible as concrete values; incidental identifiers such as customer_id may be hidden in a small local helper or factory.",
+  "test-shows-relevant-order-data": "The test makes the outcome-determining order data—the 10000-cent subtotal and the placed-on date before 2026-01-01—visible as concrete values, and keeps incidental identifiers such as customer_id out of the main test body by hiding them in a small local helper or factory.",
   "test-uses-fake-repository-and-fixed-clock": "The test injects a fake OrderRepository and a fixed clock into OrderService instead of using the real repository or system clock.",
   "test-has-one-act": "The test performs one act: a single call to OrderService.checkout.",
   "test-asserts-discounted-total": "The test asserts that checkout returns an order with a 9000-cent subtotal, down from the 10000-cent input subtotal.",

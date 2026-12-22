@@ -1,6 +1,6 @@
 ---
 name: writing-tests
-description: Build or repair a test body so its setup is visible, its assertions are diagnostic, and its execution is isolated. Use after the behavior and seam are chosen to write or revise the next test in a TDD cycle, when asked to improve or review a test body, or when a test is flaky, opaque, or fails without explaining why.
+description: Given an already-chosen behavior and seam, write or repair the body of an individual test so its setup is visible, its assertions are diagnostic, and its execution is isolated. Use for the next test body in a TDD cycle, to improve or review a specific test body, or when an individual test is flaky, opaque, or its failure does not explain what went wrong.
 ---
 
 # Writing Tests

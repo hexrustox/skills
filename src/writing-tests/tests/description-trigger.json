@@ -1,44 +1,44 @@
 {
   "competitors": {
-    "debug-production-bug": "Diagnose and fix defects in production code.",
-    "choose-test-strategy": "Decide what behavior to test, choose seams or test levels, and sequence the TDD loop.",
-    "set-test-policy-and-ci": "Choose coverage policy, test framework configuration, and CI integration."
+    "tdd-loop-coach": "Guide the TDD process: decide which behavior to test next, choose seams and test levels, decide what to mock, and sequence red-green-refactor.",
+    "production-bug-debugger": "Diagnose and fix bugs in production code and determine whether observed behavior is correct.",
+    "test-suite-configurator": "Set test suite strategy, coverage policy, framework configuration, and CI test jobs."
   },
   "cases": {
     "tdd-next-test-body": {
-      "prompt": "The behavior and seam are already chosen. Write the next test body for the retry policy so we can run it against the unimplemented code.",
+      "prompt": "I'm doing TDD on a discount calculator. I've already chosen the behavior—applying a 10% coupon updates the total—and the seam—Cart#apply_coupon. Write the next test body.",
       "expect": true,
-      "available": ["debug-production-bug"]
+      "available": ["tdd-loop-coach"]
     },
-    "review-and-improve-tests": {
-      "prompt": "I have existing tests whose setup is unclear and whose failures do not explain what went wrong. Review and revise them for clear setup, diagnostic assertions, isolation, and deterministic execution.",
+    "improve-test-diagnostics": {
+      "prompt": "My test suite passes, but failures don't show the input, expected value, or actual value, and some tests fail when run in a different order. Clean up the tests so they're isolated and their failures explain what went wrong.",
       "expect": true,
-      "available": ["debug-production-bug"]
+      "available": ["production-bug-debugger"]
     },
-    "rework-opaque-timing-test": {
-      "prompt": "A test I'm working on hides what it checks behind shared setup, passes or fails depending on timing, and only reports 'expected true' when it fails. Can you rework it so the condition is clear and the failure explains what went wrong?",
+    "review-test-construction": {
+      "prompt": "Please review these tests for clear setup and deterministic execution, and fix any test construction that hides what it checks.",
       "expect": true,
-      "available": ["debug-production-bug"]
+      "available": ["tdd-loop-coach"]
     },
-    "agreed-behavior-and-seam": {
-      "prompt": "We already agreed that expired tokens are rejected and that the clock is injected at the validator seam. Write the test that shows this, with a failure reporting the token and clock value.",
-      "expect": true,
-      "available": ["debug-production-bug"]
-    },
-    "choose-behavior-seam-and-loop": {
-      "prompt": "We haven't decided what retry behavior to test, where to put the seam, what to mock, how to sequence the red-green loop, or how much to implement first. Help us make those choices.",
+    "choose-behavior-and-seam": {
+      "prompt": "I'm starting a new feature in TDD. Help me decide what behavior to test first, choose the right seam and test level, and decide whether to mock the repository.",
       "expect": false,
-      "available": ["choose-test-strategy"]
+      "available": ["tdd-loop-coach"]
     },
-    "diagnose-product-bug": {
-      "prompt": "The invoice total looks wrong in production. Decide whether the observed total is correct, diagnose the cause, and change the production code if it is wrong.",
+    "diagnose-production-bug": {
+      "prompt": "A test fails because the production tax calculation returns the wrong total. Diagnose the product bug and fix the production code.",
       "expect": false,
-      "available": ["debug-production-bug"]
+      "available": ["production-bug-debugger"]
     },
-    "set-suite-policy-and-ci": {
-      "prompt": "Choose our coverage policy, pick the test framework configuration, and wire the test suite into CI.",
+    "configure-suite-ci": {
+      "prompt": "Set up our test suite strategy and coverage policy, configure the test framework, and add the CI job that fails builds below 80% coverage.",
       "expect": false,
-      "available": ["set-test-policy-and-ci"]
+      "available": ["test-suite-configurator"]
+    },
+    "vague-test-help": {
+      "prompt": "Can you help me with my tests?",
+      "expect": false,
+      "available": ["tdd-loop-coach"]
     }
   }
 }
