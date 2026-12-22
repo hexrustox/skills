@@ -10,6 +10,7 @@ from pathlib import Path
 
 from skill_staging import (
     StagingError,
+    link_runtime_skill,
     stage_runtime_skill,
     stage_skill_with_spec,
 )
@@ -115,6 +116,85 @@ class RuntimeSkillStagingTest(StagingTestCase):
         self.assertFalse((destination / "assets").exists())
 
 
+class RuntimeSkillLinkingTest(StagingTestCase):
+    def test_links_manifest_and_runtime_resources_with_relative_targets_and_exclusions(
+        self,
+    ) -> None:
+        (self.skill / "SPEC.md").write_text("spec\n", encoding="utf-8")
+        (self.skill / "notes.txt").write_text("loose\n", encoding="utf-8")
+        (self.skill / "tests").mkdir()
+        (self.skill / "tests" / "secret.md").write_text("case data\n", encoding="utf-8")
+        (self.skill / "unknown").mkdir()
+        (self.skill / "unknown" / "file.md").write_text("unknown\n", encoding="utf-8")
+        for name in ("references", "scripts", "assets", "agents"):
+            (self.skill / name).mkdir()
+        (self.skill / "references" / "guide.md").write_text("guide\n", encoding="utf-8")
+        (self.skill / "scripts" / "run.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+        (self.skill / "assets" / "logo.txt").write_text("logo\n", encoding="utf-8")
+        (self.skill / "agents" / "helper.md").write_text("helper\n", encoding="utf-8")
+        destination = self.destination()
+
+        link_runtime_skill(self.skill, destination)
+
+        self.assertTrue(destination.is_dir())
+        self.assertFalse(destination.is_symlink())
+        entries = sorted(path.name for path in destination.iterdir())
+        self.assertEqual(
+            entries,
+            [
+                "SKILL.md",
+                "agents",
+                "assets",
+                "references",
+                "scripts",
+            ],
+        )
+        for name in entries:
+            link = destination / name
+            with self.subTest(entry=name):
+                self.assertTrue(link.is_symlink())
+                target = os.readlink(link)
+                self.assertFalse(os.path.isabs(target))
+                self.assertEqual(link.resolve(), (self.skill / name).resolve())
+        self.assertEqual(
+            (destination / "SKILL.md").read_text(encoding="utf-8"),
+            "manifest\n",
+        )
+        self.assertTrue(
+            os.path.samefile(
+                destination / "scripts" / "run.sh",
+                self.skill / "scripts" / "run.sh",
+            )
+        )
+        self.assertFalse((destination / "SPEC.md").exists())
+        self.assertFalse((destination / "tests").exists())
+        self.assertFalse((destination / "notes.txt").exists())
+        self.assertFalse((destination / "unknown").exists())
+
+    def test_links_only_the_manifest_when_no_runtime_resources_exist(self) -> None:
+        destination = self.destination()
+
+        link_runtime_skill(self.skill, destination)
+
+        self.assertEqual(
+            sorted(path.name for path in destination.iterdir()),
+            ["SKILL.md"],
+        )
+        self.assertTrue((destination / "SKILL.md").is_symlink())
+
+    def test_links_empty_runtime_resource_directories(self) -> None:
+        (self.skill / "references").mkdir()
+        (self.skill / "agents").mkdir()
+        destination = self.destination()
+
+        link_runtime_skill(self.skill, destination)
+
+        self.assertTrue((destination / "references").is_symlink())
+        self.assertTrue((destination / "agents").is_symlink())
+        self.assertFalse((destination / "scripts").exists())
+        self.assertFalse((destination / "assets").exists())
+
+
 class WithSpecSkillStagingTest(StagingTestCase):
     def test_copies_runtime_skill_plus_spec_and_excludes_non_runtime_entries(
         self,
@@ -194,10 +274,11 @@ class WithSpecSkillStagingTest(StagingTestCase):
 
 
 class SkillStagingRejectionTest(StagingTestCase):
-    def assert_rejected_by_both_operations(self, skill: Path, message: str) -> None:
+    def assert_rejected_by_all_operations(self, skill: Path, message: str) -> None:
         for operation, stage in (
             ("runtime", stage_runtime_skill),
             ("with-spec", stage_skill_with_spec),
+            ("link", link_runtime_skill),
         ):
             with self.subTest(operation=operation):
                 destination = (
@@ -208,13 +289,25 @@ class SkillStagingRejectionTest(StagingTestCase):
                     stage(skill, destination)
                 self.assertEqual(str(raised.exception), message)
 
+    def test_missing_manifest_is_rejected_by_link_staging(self) -> None:
+        manifest = self.skill / "SKILL.md"
+        manifest.unlink()
+
+        with self.assertRaises(StagingError) as raised:
+            link_runtime_skill(self.skill, self.destination())
+
+        self.assertEqual(
+            str(raised.exception),
+            f"skill manifest must be a regular file: {manifest}",
+        )
+
     def test_symlinked_manifest_is_rejected(self) -> None:
         real = self.skill / "manifest.md"
         (self.skill / "SKILL.md").rename(real)
         manifest = self.skill / "SKILL.md"
         os.symlink(real, manifest)
 
-        self.assert_rejected_by_both_operations(
+        self.assert_rejected_by_all_operations(
             self.skill,
             f"skill manifest must not be a symlink: {manifest}",
         )
@@ -240,7 +333,7 @@ class SkillStagingRejectionTest(StagingTestCase):
         source = self.skill / "references"
         os.symlink(real, source)
 
-        self.assert_rejected_by_both_operations(
+        self.assert_rejected_by_all_operations(
             self.skill,
             f"skill runtime resource must not be a symlink: {source}",
         )
@@ -257,7 +350,7 @@ class SkillStagingRejectionTest(StagingTestCase):
             with self.subTest(kind=kind):
                 link = references / f"leak-{kind}"
                 os.symlink(target, link)
-                self.assert_rejected_by_both_operations(
+                self.assert_rejected_by_all_operations(
                     self.skill,
                     f"skill runtime resource must not contain a symlink: {link}",
                 )
@@ -267,7 +360,7 @@ class SkillStagingRejectionTest(StagingTestCase):
         source = self.skill / "references"
         source.write_text("not a directory\n", encoding="utf-8")
 
-        self.assert_rejected_by_both_operations(
+        self.assert_rejected_by_all_operations(
             self.skill,
             f"skill runtime resource must be a directory: {source}",
         )
