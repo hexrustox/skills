@@ -91,14 +91,14 @@ class PermissionProfile:
 
     A profile begins with a deny-all baseline. Callers declare read and edit
     directory scopes, exclusions, specifically allowed files, action-wide glob
-    and grep access, and at most one allowed skill.
+    and grep access, and allowed skills.
     """
 
     def __init__(self, base: str | os.PathLike[str] | None = None) -> None:
         self._base = None if base is None else os.path.abspath(os.fspath(base))
         self._path_declarations: list[_PathDeclaration] = []
         self._action_grants: list[str] = []
-        self._skill: str | None = None
+        self._skills: list[str] = []
 
     def allow_directory(
         self,
@@ -164,9 +164,8 @@ class PermissionProfile:
         """Allow one skill identifier for this profile."""
         if not isinstance(skill, str) or not skill:
             raise ValueError("skill identifier must be a non-empty string")
-        if self._skill is not None:
-            raise ValueError("a permission profile allows at most one skill")
-        self._skill = skill
+        if skill not in self._skills:
+            self._skills.append(skill)
 
     def allows(self, action: str, path: str | os.PathLike[str]) -> bool:
         """Return effective access for an action on a path from the base."""
@@ -229,10 +228,8 @@ class PermissionProfile:
             self._path_declarations, key=self._declaration_sort_key
         ):
             rules.extend(self._render_declaration(declaration))
-        if self._skill is not None:
-            rules.append(
-                {"action": "skill", "resource": self._skill, "effect": "allow"}
-            )
+        for skill in self._skills:
+            rules.append({"action": "skill", "resource": skill, "effect": "allow"})
         return rules
 
     @staticmethod

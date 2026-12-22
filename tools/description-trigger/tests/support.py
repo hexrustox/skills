@@ -108,7 +108,7 @@ def skill_call(skill_id: str) -> str:
     return json.dumps(event) + "\\n"
 
 
-def verify_probe(arguments: list[str]) -> str:
+def verify_probe(arguments: list[str], response: dict) -> str:
     cwd = Path.cwd()
     agent = arguments[arguments.index("--agent") + 1]
     config_path = cwd / ".opencode" / "opencode.json"
@@ -116,12 +116,29 @@ def verify_probe(arguments: list[str]) -> str:
     config = json.loads(config_path.read_text(encoding="utf-8"))
     definition = config["agents"][agent]
     assert definition["mode"] == "primary"
-    skill_directories = sorted(
-        path.name for path in (cwd / ".opencode" / "skills").iterdir() if path.is_dir()
+    skills = cwd / ".opencode" / "skills"
+    skill_directories = sorted(path.name for path in skills.iterdir() if path.is_dir())
+    expected = response.get("expected_skills")
+    if expected is not None:
+        assert skill_directories == sorted(expected), (
+            f"unexpected probe skills: {skill_directories} != {sorted(expected)}"
+        )
+    target = response.get("target")
+    if target is None:
+        assert len(skill_directories) == 1, skill_directories
+        target = skill_directories[0]
+    assert target in skill_directories, (target, skill_directories)
+    for name in skill_directories:
+        assert (skills / name / "SKILL.md").is_file(), name
+    permissions = definition["permissions"]
+    assert permissions[0] == {"action": "*", "resource": "*", "effect": "deny"}
+    allowed_skills = sorted(
+        rule["resource"]
+        for rule in permissions
+        if rule["action"] == "skill" and rule["effect"] == "allow"
     )
-    assert len(skill_directories) == 1
-    target = skill_directories[0]
-    assert (cwd / ".opencode" / "skills" / target / "SKILL.md").is_file()
+    assert allowed_skills == skill_directories, (allowed_skills, skill_directories)
+    assert all(rule["action"] == "skill" for rule in permissions[1:]), permissions
     return skill_call(target)
 
 
@@ -173,7 +190,7 @@ if response.get("ignore_sigterm"):
 
     signal.signal(signal.SIGTERM, handle_sigterm)
 if response.get("verify_probe"):
-    stdout = verify_probe(arguments)
+    stdout = verify_probe(arguments, response)
 else:
     stdout = response.get("stdout", "")
 sys.stdout.write(stdout)

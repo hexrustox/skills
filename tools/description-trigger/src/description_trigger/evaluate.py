@@ -19,7 +19,7 @@ from skill_report import (
 )
 from skill_report import format_report as format_shared_report
 
-from description_trigger.cases import Case, CaseSet
+from description_trigger.cases import Case, CaseSet, Competitor
 from description_trigger.probe import (
     Probe,
     ProbeError,
@@ -55,6 +55,7 @@ class CaseResult:
 
     case_id: str
     expected: bool
+    available: tuple[str, ...]
     state: ResultState
     duration: float
     runs: tuple[RunResult, ...]
@@ -148,8 +149,18 @@ def evaluate_cases(
     opencode_version = read_opencode_version()
     run_root = create_run_root()
     cases_by_id = {case.identifier: case for case in case_set.cases}
+    competitors_by_id = {
+        competitor.identifier: competitor for competitor in case_set.competitors
+    }
     evaluate_run = partial(
-        _evaluate_run, skill, case_set.skill_id, run_root, model, timeout, standalone
+        _evaluate_run,
+        skill,
+        case_set.skill_id,
+        run_root,
+        model,
+        timeout,
+        standalone,
+        competitors_by_id,
     )
     with ThreadPoolExecutor(max_workers=plan.workers) as executor:
         futures = [
@@ -190,6 +201,7 @@ def _evaluate_run(
     model: str,
     timeout: float | None,
     standalone: bool,
+    competitors_by_id: dict[str, Competitor],
     case: Case,
     planned: PlannedRepeat,
 ) -> RunResult:
@@ -198,7 +210,14 @@ def _evaluate_run(
     outcome = TranscriptResult(actual=None)
 
     try:
-        probe = create_probe(skill_dir, skill_id, run_root, planned)
+        selected = tuple(competitors_by_id[name] for name in case.available)
+        probe = create_probe(
+            skill_dir,
+            skill_id,
+            run_root,
+            planned,
+            selected,
+        )
         run = run_probe(probe, case.prompt, model, timeout, standalone=standalone)
         run_outcome = opencode_adapter.interpret_run(run, skill_id)
         outcome = interpret_transcript(run_outcome, skill_id)
@@ -225,6 +244,7 @@ def _aggregate_case(case: Case, runs: tuple[RunResult, ...]) -> CaseResult:
     return CaseResult(
         case_id=case.identifier,
         expected=case.expected_trigger,
+        available=tuple(sorted(case.available)),
         state=state,
         duration=sum(run.duration for run in runs),
         runs=runs,
@@ -323,6 +343,7 @@ def _case_lines(result: CaseResult) -> tuple[str, ...]:
             f"{result.state} {result.case_id} "
             f"expected={_format_trigger(result.expected)} "
             f"actual={actuals}{matched} "
+            f"available={_format_available(result.available)} "
             f"duration={result.duration:.2f}s"
         )
     ]
@@ -339,6 +360,10 @@ def _case_lines(result: CaseResult) -> tuple[str, ...]:
 
 def _format_trigger(value: bool) -> str:
     return "true" if value else "false"
+
+
+def _format_available(available: tuple[str, ...]) -> str:
+    return ",".join(available)
 
 
 def _format_actual(value: bool | None) -> str:

@@ -84,11 +84,12 @@ class DeclarativePermissionProfileTest(unittest.TestCase):
         self.assertFalse(profile.allows("read", "workspace/secret/private.txt"))
         self.assertTrue(profile.allows("read", "workspace/secret/public/file.txt"))
 
-    def test_action_wide_capabilities_and_one_allowed_skill(self) -> None:
+    def test_action_wide_capabilities_and_allowed_skills(self) -> None:
         profile = PermissionProfile("/run/case")
         profile.allow_action("glob")
         profile.allow_action("grep")
         profile.allow_skill("my-skill")
+        profile.allow_skill("competitor-skill")
 
         self.assertTrue(profile.allows("glob", "workspace/file.txt"))
         self.assertTrue(profile.allows("glob", "../outside"))
@@ -96,6 +97,7 @@ class DeclarativePermissionProfileTest(unittest.TestCase):
         self.assertFalse(profile.allows("bash", "workspace/file.txt"))
         self.assertFalse(profile.allows("read", "workspace/file.txt"))
         self.assertTrue(profile.allows("skill", "my-skill"))
+        self.assertTrue(profile.allows("skill", "competitor-skill"))
         self.assertFalse(profile.allows("skill", "other-skill"))
 
     def test_unsupported_actions_and_invalid_declarations_are_rejected(self) -> None:
@@ -123,8 +125,6 @@ class DeclarativePermissionProfileTest(unittest.TestCase):
 
         profile.allow_skill("my-skill")
         with self.assertRaises(ValueError):
-            profile.allow_skill("other-skill")
-        with self.assertRaises(ValueError):
             profile.allow_skill("")
         with self.assertRaises(ValueError):
             PermissionProfile().allows("read", "file.txt")
@@ -136,6 +136,7 @@ class DeclarativePermissionProfileTest(unittest.TestCase):
         profile.allow_action("glob")
         profile.allow_action("grep")
         profile.allow_skill("my-skill")
+        profile.allow_skill("competitor-skill")
 
         self.assertEqual(
             tuple(_rendered_permissions(profile)),
@@ -144,6 +145,11 @@ class DeclarativePermissionProfileTest(unittest.TestCase):
                 {"action": "glob", "resource": "*", "effect": "allow"},
                 {"action": "grep", "resource": "*", "effect": "allow"},
                 {"action": "skill", "resource": "my-skill", "effect": "allow"},
+                {
+                    "action": "skill",
+                    "resource": "competitor-skill",
+                    "effect": "allow",
+                },
             ),
         )
 

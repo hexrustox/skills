@@ -82,7 +82,7 @@ The run root is deleted only when every repeat of every case passed, feedback su
 
 ### Reading a result
 
-A mismatch is under-triggering when `expected=true actual=false` and over-triggering when `expected=false actual=true`. ERROR means the actual trigger is unknown, not `false`.
+A mismatch is under-triggering when `expected=true actual=false` and over-triggering when `expected=false actual=true`. ERROR means the actual trigger is unknown, not `false`. Each case line includes `available=` naming the competitors advertised for that case in stable order.
 
 | Actual | Meaning |
 | --- | --- |
@@ -90,7 +90,7 @@ A mismatch is under-triggering when `expected=true actual=false` and over-trigge
 | `false` | The run finishes cleanly with no target-skill call. |
 | `ERROR` | Unknown: a target call errors or stays incomplete, a run-level error occurs, a malformed OpenCode transcript has no decisive target event, or a timeout or non-zero exit happens before a target call completes. |
 
-Errors are decisive: a run-level error or a target-call error is ERROR even if another target call completed. Calls to other skills are diagnostics and never decide the result.
+Errors are decisive: a run-level error or a target-call error is ERROR even if another target call completed. Calls to other skills, including advertised competitors, are diagnostics and never decide the result: a competitor call error, incomplete call, or other non-completed status remains a diagnostic. Existing run-level and target-call error rules still apply.
 
 With `--repeats`, a repeat is PASS when its actual value matches `expect`, FAIL when it mismatches, and ERROR when it is undecided; actual values appear in run order and `matched=N/M` counts the repeats that match. Repeat details stay on the case line, with no `Run N:` grouping.
 
@@ -100,9 +100,9 @@ Passing probes are deleted unless `--keep`; failing and errored probes are retai
 
 A FAIL records that the actual trigger did not match `expect` in the probe; whether it warrants a change is a judgment. Verify the failure's implied defect before recommending a description or case change.
 
-- **Check the artifacts and promise.** Read the prompt, transcript diagnostics, and the skill's description/SPEC promise. For under-triggering, confirm the description misses a situation the skill owns. For over-triggering, confirm the description claims that work.
-- **Account for single-skill fallback.** Probes expose only the target skill, so an over-trigger can be fallback to the only available skill rather than the description claiming that work. Diagnostics showing attempts to load missing neighbouring skills, or a response that declines the task after loading, refute the implied description defect.
-- **Judge materiality.** Apply the shared verdicts to the failure's implied defect: single-skill fallback refutes it, and isolated model variance is immaterial unless it is consistent. With `--repeats`, a single mismatch among many matches is weak evidence unless it shows a consistent direction.
+- **Check the artifacts and promise.** Read the prompt, transcript diagnostics, the skill's description/SPEC promise, and the competitor descriptions named by the case line's `available=` field. For under-triggering, confirm the description misses a situation the skill owns. For over-triggering, confirm the description claims that work.
+- **Check the advertised competitors.** Every probe advertises the target plus the case's selected synthetic competitors, so there is always an alternative beside the target and single-skill fallback is not an explanation. For a negative over-trigger, inspect the available competitor descriptions: if no competitor plausibly owns the prompt, the case is defective; if a competitor plausibly owns it, the over-trigger is material evidence against the target description unless repeats show isolated variance. For a positive under-trigger, if a competitor claims the target's own task, the case is defective.
+- **Judge materiality.** Apply the shared verdicts to the failure's implied defect: a negative over-trigger with no plausible alternative owner is a case defect; one with a plausible alternative owner is material unless repeats show variance. A positive under-trigger is a case defect when a competitor claims the target's task. Isolated model variance is immaterial unless it is consistent. With `--repeats`, a single mismatch among many matches is weak evidence unless it shows a consistent direction.
 - **Generalize.** Judge against the skill's general promise and trigger boundary, not just the case prompt. Keep valid cases intact, change a case only when its prompt or expectation is defective, and write description wording that applies beyond one case prompt.
 
 ### Classifying a failure
@@ -113,7 +113,7 @@ Classify each material FAIL before reporting a recommended next step. Refuted an
 | --- | --- | --- |
 | Under-trigger | The description misses a situation the skill covers. | Add or front-load the missing trigger words or situation, judged against the skill's promise rather than the case prompt alone. |
 | Over-trigger | The description claims work the skill does not own. | Narrow the wording first; name a boundary only if narrowing cannot exclude the neighbour, and only where the description claims that work. |
-| Case defect | The prompt is ambiguous, breaks the prompt rules in `authoring.md`, or `expect` contradicts the skill's promise. | Correct the prompt or expectation; the description follows the skill's promise. Keep valid cases as written. |
+| Case defect | The prompt is ambiguous, breaks the prompt rules in `authoring.md`, `expect` contradicts the skill's promise, or the advertised competitors make the case invalid (no plausible owner for a negative over-trigger, or a competitor claims the target's task in a positive under-trigger). | Correct the prompt, expectation, or competitor selection; the description follows the skill's promise. Keep valid cases as written. |
 
 For a description change, include in the recommendation:
 
@@ -131,10 +131,10 @@ For a case change, include in the recommendation:
 
 ### Limits
 
-- Probes receive only the runtime skill: `SKILL.md` and any existing `references/`, `scripts/`, `assets/`, and `agents/` directories. `SPEC.md`, `tests/`, loose files, and unknown directories are not exposed.
+- Probes receive the target runtime skill: `SKILL.md` and any existing `references/`, `scripts/`, `assets/`, and `agents/` directories. They also receive one generated sparse runtime skill for each competitor selected by that case, carrying only the declared name and description with a neutral generic body. `SPEC.md`, `tests/`, loose files, and unknown directories are not exposed.
+- Competitors are authored synthetic alternatives. Probes advertise them and permit loading them, but do not grade competitor execution, body, or output, and do not model a real installed skill catalogue or measure selection among actual neighbouring skills.
 - Tests description triggering only; it does not test execution, supporting files, tool use after loading, or output quality.
-- It cannot measure competition or selection among neighbouring skills.
 - User-invoked skills have no model-facing description or trigger cases, so they cannot be evaluated.
 - There are no fixtures, multi-turn conversations, or repository setup.
 - Evaluation applies the authored case file as-is: it does not enforce skill eligibility or case-file coverage. Run `validate` for those authoring checks.
-- The probe denies all actions except loading the target skill.
+- The probe denies all actions except loading the target skill and the competitors advertised for that case. Global OpenCode configuration, instructions, plugins, and globally installed skills can still influence a run.

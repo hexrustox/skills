@@ -695,15 +695,17 @@ class EvaluateRepeatTest(EvaluateTestCase):
         ]
         for case in self.cases.values():
             self.assertEqual(prompts.count(case["prompt"]), 2)
+        case_by_prompt = {case["prompt"]: case for case in self.cases.values()}
         agent_names: set[str] = set()
         for probe in probes:
             config = self.probe_config(probe)
             self.assertEqual(len(config["agents"]), 1)
             agent_names.update(config["agents"])
             skills = probe / ".opencode" / "skills"
+            prompt = (probe / "fake-prompt.txt").read_text(encoding="utf-8")
             self.assertEqual(
                 sorted(path.name for path in skills.iterdir() if path.is_dir()),
-                ["my-skill"],
+                sorted(["my-skill", *case_by_prompt[prompt]["available"]]),
             )
         self.assertEqual(len(agent_names), len(probes))
 
@@ -908,7 +910,9 @@ class EvaluateParallelTest(EvaluateTestCase):
 
 
 class EvaluateProbeTest(EvaluateTestCase):
-    def test_each_case_gets_a_fresh_project_with_only_the_target_skill(self) -> None:
+    def test_each_case_gets_a_fresh_project_with_target_and_selected_competitors(
+        self,
+    ) -> None:
         self.trigger_expected_cases()
 
         result = self.evaluate("--keep")
@@ -917,6 +921,7 @@ class EvaluateProbeTest(EvaluateTestCase):
         probes = self.probe_directories()
         self.assertEqual(len(probes), len(self.cases))
         self.assertEqual(len(set(probes)), len(probes))
+        case_by_prompt = {case["prompt"]: case for case in self.cases.values()}
         agent_names = set()
         for probe in probes:
             config = self.probe_config(probe)
@@ -925,9 +930,10 @@ class EvaluateProbeTest(EvaluateTestCase):
             agent_names.add(agent_name)
             self.assertEqual(definition["mode"], "primary")
             skills = probe / ".opencode" / "skills"
+            prompt = (probe / "fake-prompt.txt").read_text(encoding="utf-8")
             self.assertEqual(
                 sorted(path.name for path in skills.iterdir() if path.is_dir()),
-                ["my-skill"],
+                sorted(["my-skill", *case_by_prompt[prompt]["available"]]),
             )
             self.assertEqual(
                 (skills / "my-skill" / "SKILL.md").read_text(encoding="utf-8"),
@@ -1396,11 +1402,388 @@ class EvaluateTimeoutTest(EvaluateTestCase):
         self.assert_process_stopped(self.timed_probe("direct-request"))
 
 
+class EvaluateCompetitorProbeTest(EvaluateTestCase):
+    def test_probe_contains_target_and_exactly_selected_competitors(self) -> None:
+        self.cases["direct-request"]["available"] = [
+            "diagnose-build-failure",
+            "translate-document",
+        ]
+        self.write_cases(self.case_file)
+        self.trigger_expected_cases()
+
+        result = self.evaluate("--keep")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        probes = self.probe_directories()
+        self.assertEqual(len(probes), len(self.cases))
+        case_by_prompt = {case["prompt"]: case for case in self.cases.values()}
+        for probe in probes:
+            prompt = (probe / "fake-prompt.txt").read_text(encoding="utf-8")
+            case = case_by_prompt[prompt]
+            skills = probe / ".opencode" / "skills"
+            self.assertEqual(
+                sorted(path.name for path in skills.iterdir() if path.is_dir()),
+                sorted(["my-skill", *case["available"]]),
+            )
+            self.assertEqual(
+                (skills / "my-skill" / "SKILL.md").read_text(encoding="utf-8"),
+                (self.skill / "SKILL.md").read_text(encoding="utf-8"),
+            )
+            for competitor in case["available"]:
+                competitor_dir = skills / competitor
+                self.assertEqual(
+                    sorted(path.name for path in competitor_dir.iterdir()),
+                    ["SKILL.md"],
+                )
+            for competitor in self.case_file["competitors"]:
+                if competitor not in case["available"]:
+                    self.assertFalse(
+                        (skills / competitor).exists(),
+                        f"unselected competitor {competitor} staged",
+                    )
+
+    def test_generated_competitor_manifests_are_sparse_declared_and_neutral(
+        self,
+    ) -> None:
+        description = 'Translate: "quoted" documents.\nKeep the layout.'
+        self.case_file["competitors"]["translate-document"] = description
+        self.cases["direct-request"]["available"] = [
+            "diagnose-build-failure",
+            "translate-document",
+        ]
+        self.write_cases(self.case_file)
+        self.trigger_expected_cases()
+
+        result = self.evaluate("--keep")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        case_by_prompt = {case["prompt"]: case for case in self.cases.values()}
+        for probe in self.probe_directories():
+            prompt = (probe / "fake-prompt.txt").read_text(encoding="utf-8")
+            case = case_by_prompt[prompt]
+            for name in case["available"]:
+                manifest = (
+                    probe / ".opencode" / "skills" / name / "SKILL.md"
+                ).read_text(encoding="utf-8")
+                lines = manifest.splitlines()
+                self.assertEqual(lines[0], "---")
+                closing = lines.index("---", 1)
+                frontmatter = lines[1:closing]
+                self.assertEqual(
+                    [line.split(":", 1)[0] for line in frontmatter],
+                    ["name", "description"],
+                )
+                self.assertEqual(frontmatter[0], f"name: {name}")
+                declared = self.case_file["competitors"][name]
+                encoded = frontmatter[1].split(": ", 1)[1]
+                self.assertEqual(json.loads(encoded), declared)
+                body = "\n".join(lines[closing + 1 :]).strip()
+                self.assertTrue(body, "competitor body is empty")
+                lowered = body.lower()
+                for forbidden in (
+                    "evaluation",
+                    "placeholder",
+                    "my-skill",
+                    "translate-document",
+                    "diagnose-build-failure",
+                ):
+                    self.assertNotIn(forbidden, lowered)
+
+    def test_probe_permissions_allow_target_and_advertised_competitors_only(
+        self,
+    ) -> None:
+        self.cases["direct-request"]["available"] = [
+            "diagnose-build-failure",
+            "translate-document",
+        ]
+        self.write_cases(self.case_file)
+        self.trigger_expected_cases()
+
+        result = self.evaluate("--keep")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        case_by_prompt = {case["prompt"]: case for case in self.cases.values()}
+        for probe in self.probe_directories():
+            prompt = (probe / "fake-prompt.txt").read_text(encoding="utf-8")
+            case = case_by_prompt[prompt]
+            config = self.probe_config(probe)
+            definition = next(iter(config["agents"].values()))
+            permissions = definition["permissions"]
+            self.assertEqual(
+                permissions[0],
+                {"action": "*", "resource": "*", "effect": "deny"},
+            )
+            self.assertTrue(
+                all(rule["action"] == "skill" for rule in permissions[1:]),
+                permissions,
+            )
+            allowed = sorted(
+                (rule["action"], rule["resource"])
+                for rule in permissions
+                if rule["effect"] == "allow"
+            )
+            self.assertEqual(
+                allowed,
+                sorted(
+                    [
+                        ("skill", "my-skill"),
+                        *(("skill", name) for name in case["available"]),
+                    ]
+                ),
+            )
+
+
+class EvaluateCompetitorVerdictTest(EvaluateTestCase):
+    def test_negative_passes_when_only_a_competitor_loads(self) -> None:
+        prompts = self.triggering_prompts()
+        prompts[self.cases["adjacent-task"]["prompt"]] = {
+            "stdout": skill_call_stdout("translate-document"),
+            "exit": 0,
+        }
+        self.write_spec(prompts=prompts, default={"stdout": "", "exit": 0})
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(
+            "PASS adjacent-task expected=false actual=false",
+            result.stdout,
+        )
+        self.assertIn(
+            "Diagnostic: other skill loaded: translate-document",
+            result.stdout,
+        )
+
+    def test_negative_fails_when_competitor_and_target_load(self) -> None:
+        prompts = self.triggering_prompts()
+        prompts[self.cases["adjacent-task"]["prompt"]] = {
+            "stdout": skill_call_stdout("translate-document")
+            + skill_call_stdout("my-skill"),
+            "exit": 0,
+        }
+        self.write_spec(prompts=prompts, default={"stdout": "", "exit": 0})
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(
+            "FAIL adjacent-task expected=false actual=true",
+            result.stdout,
+        )
+        self.assertIn(
+            "Diagnostic: other skill loaded: translate-document",
+            result.stdout,
+        )
+
+    def test_positive_fails_when_only_a_competitor_loads(self) -> None:
+        prompts = self.triggering_prompts()
+        prompts[self.cases["direct-request"]["prompt"]] = {
+            "stdout": skill_call_stdout("translate-document"),
+            "exit": 0,
+        }
+        self.write_spec(prompts=prompts, default={"stdout": "", "exit": 0})
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(
+            "FAIL direct-request expected=true actual=false",
+            result.stdout,
+        )
+        self.assertIn(
+            "Diagnostic: other skill loaded: translate-document",
+            result.stdout,
+        )
+
+    def test_positive_passes_when_target_and_competitor_load(self) -> None:
+        prompts = self.triggering_prompts()
+        prompts[self.cases["direct-request"]["prompt"]] = {
+            "stdout": skill_call_stdout("translate-document")
+            + skill_call_stdout("my-skill"),
+            "exit": 0,
+        }
+        self.write_spec(prompts=prompts, default={"stdout": "", "exit": 0})
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(
+            "PASS direct-request expected=true actual=true",
+            result.stdout,
+        )
+        self.assertIn(
+            "Diagnostic: other skill loaded: translate-document",
+            result.stdout,
+        )
+
+
+class EvaluateCompetitorDiagnosticsTest(EvaluateTestCase):
+    def test_competitor_call_error_is_only_a_diagnostic(self) -> None:
+        prompts = self.triggering_prompts()
+        prompts[self.cases["adjacent-task"]["prompt"]] = {
+            "stdout": skill_call_stdout("translate-document", status="error"),
+            "exit": 0,
+        }
+        self.write_spec(prompts=prompts, default={"stdout": "", "exit": 0})
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(
+            "PASS adjacent-task expected=false actual=false",
+            result.stdout,
+        )
+        self.assertIn(
+            "Diagnostic: other skill call failed: translate-document",
+            result.stdout,
+        )
+        self.assertIn("Error: 0", result.stdout)
+
+    def test_competitor_incomplete_call_does_not_alter_verdict(self) -> None:
+        prompts = self.triggering_prompts()
+        prompts[self.cases["direct-request"]["prompt"]] = {
+            "stdout": skill_call_stdout("translate-document", status="running")
+            + skill_call_stdout("my-skill"),
+            "exit": 0,
+        }
+        prompts[self.cases["adjacent-task"]["prompt"]] = {
+            "stdout": skill_call_stdout("translate-document", status="running"),
+            "exit": 0,
+        }
+        self.write_spec(prompts=prompts, default={"stdout": "", "exit": 0})
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(
+            "PASS direct-request expected=true actual=true",
+            result.stdout,
+        )
+        self.assertIn(
+            "PASS adjacent-task expected=false actual=false",
+            result.stdout,
+        )
+        self.assertIn(
+            "Diagnostic: other skill call: translate-document (running)",
+            result.stdout,
+        )
+        self.assertIn("Error: 0", result.stdout)
+
+    def test_competitor_timeout_status_is_only_a_diagnostic(self) -> None:
+        prompts = self.triggering_prompts()
+        prompts[self.cases["adjacent-task"]["prompt"]] = {
+            "stdout": skill_call_stdout("translate-document", status="timeout"),
+            "exit": 0,
+        }
+        self.write_spec(prompts=prompts, default={"stdout": "", "exit": 0})
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(
+            "PASS adjacent-task expected=false actual=false",
+            result.stdout,
+        )
+        self.assertIn(
+            "Diagnostic: other skill call: translate-document (timeout)",
+            result.stdout,
+        )
+        self.assertIn("Error: 0", result.stdout)
+
+    def test_target_error_remains_error_when_competitor_completed(self) -> None:
+        prompts = self.triggering_prompts()
+        prompts[self.cases["direct-request"]["prompt"]] = {
+            "stdout": skill_call_stdout("translate-document")
+            + skill_call_stdout("my-skill", status="error"),
+            "exit": 0,
+        }
+        self.write_spec(prompts=prompts, default={"stdout": "", "exit": 0})
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("ERROR direct-request expected=true", result.stdout)
+        self.assertIn(
+            "Error: target skill call failed: denied",
+            result.stdout,
+        )
+        self.assertIn(
+            "Diagnostic: other skill loaded: translate-document",
+            result.stdout,
+        )
+
+
+class EvaluateCompetitorReportTest(EvaluateTestCase):
+    def test_every_case_line_reports_available_competitors_in_stable_order(
+        self,
+    ) -> None:
+        self.cases["direct-request"]["available"] = [
+            "translate-document",
+            "diagnose-build-failure",
+        ]
+        self.write_cases(self.case_file)
+        self.trigger_expected_cases()
+
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        case_lines = {
+            line.split()[1]: line
+            for line in result.stdout.splitlines()
+            if line.startswith(("PASS ", "FAIL ", "ERROR "))
+        }
+        self.assertEqual(sorted(case_lines), sorted(self.cases))
+        self.assertIn(
+            "available=diagnose-build-failure,translate-document",
+            case_lines["direct-request"],
+        )
+        self.assertIn(
+            "available=diagnose-build-failure",
+            case_lines["out-of-scope-keyword"],
+        )
+        for case_id in self.cases:
+            self.assertIn("available=", case_lines[case_id])
+
+
+class EvaluateCompetitorCleanupTest(EvaluateTestCase):
+    def test_failed_probes_retain_generated_competitor_skills(self) -> None:
+        result = self.evaluate()
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        positive_cases = {
+            case["prompt"]: case for case in self.cases.values() if case["expect"]
+        }
+        probes = self.probe_directories()
+        self.assertEqual(len(probes), len(positive_cases))
+        for probe in probes:
+            prompt = (probe / "fake-prompt.txt").read_text(encoding="utf-8")
+            case = positive_cases[prompt]
+            skills = probe / ".opencode" / "skills"
+            self.assertEqual(
+                sorted(path.name for path in skills.iterdir() if path.is_dir()),
+                sorted(["my-skill", *case["available"]]),
+            )
+            for name in case["available"]:
+                manifest = (skills / name / "SKILL.md").read_text(encoding="utf-8")
+                self.assertIn(f"name: {name}", manifest)
+                self.assertEqual(
+                    json.loads(manifest.splitlines()[2].split(": ", 1)[1]),
+                    self.case_file["competitors"][name],
+                )
+
+
 class EvaluateSmokeTest(EvaluateTestCase):
+    def verify_probe_response(self, case: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "verify_probe": True,
+            "target": "my-skill",
+            "expected_skills": ["my-skill", *case["available"]],
+        }
+
     def test_synthetic_probe_loads_target_skill_under_deny_all(self) -> None:
         self.write_spec(
             prompts={
-                case["prompt"]: {"verify_probe": True}
+                case["prompt"]: self.verify_probe_response(case)
                 for case in self.cases.values()
                 if case["expect"]
             },
@@ -1424,7 +1807,7 @@ class EvaluateSmokeTest(EvaluateTestCase):
         # skill; every negative finishes cleanly without a target call.
         self.write_spec(
             prompts={
-                case["prompt"]: {"verify_probe": True}
+                case["prompt"]: self.verify_probe_response(case)
                 for case in self.cases.values()
                 if case["expect"]
             },

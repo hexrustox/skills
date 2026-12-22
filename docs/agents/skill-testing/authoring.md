@@ -123,6 +123,7 @@ The file is an object with exactly `competitors` and `cases`. `competitors` is a
 - `available` is a non-empty array of distinct competitor names from the catalogue. Every catalogue competitor must be selected by at least one case.
 - The target skill is advertised implicitly and is never listed in `competitors` or `available`.
 - Every case needs a competitor. Positives use a non-owning competitor, adjacent or out-of-scope negatives use a plausible owner, and too-vague negatives use any non-owning alternative.
+- Competitor descriptions are invented from `SPEC.md`. Only the declared name and description are advertised, with a neutral generated body; competitor execution is not graded.
 - At least three cases have `expect: true` and at least three have `expect: false`. The SPEC has no minimum number of branches; the three-positive/three-negative minimum is for the case file.
 - A non-goal does not generate a trigger case unless the same boundary is stated under **Do not fire when**; invocation boundaries belong there.
 - Unknown fields, missing fields, duplicate JSON keys, wrong types, invalid competitor names, unused competitors, and incoherent availability are rejected.
@@ -145,3 +146,8 @@ Use these six categories to cover situations the SPEC may not name.
 
 - Write prompts with no fixture files or repository paths.
 - Test description triggering, not explicit invocation: name the task or goal without naming or loading the skill.
+
+### Limits
+
+- Validation checks catalogue coherence and selection references, not whether a competitor plausibly owns a prompt.
+- Probes advertise authored synthetic competitors and do not grade their execution or model a real installed skill catalogue; competitor relevance remains a human judgment during evaluation.

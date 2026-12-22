@@ -8,15 +8,19 @@ owns probe preparation, role permission intent, and artifact writes.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import tempfile
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 import opencode_adapter
 from skill_repeats import PlannedRepeat
 from skill_staging import StagingError, stage_runtime_skill
+
+from description_trigger.cases import Competitor
 
 SKILLS_RELATIVE_PATH = Path(".opencode") / "skills"
 TRANSCRIPT_NAME = "transcript.jsonl"
@@ -26,6 +30,7 @@ PROBE_ROLE_DESCRIPTION = "Isolated description-trigger probe."
 PROBE_ROOT = Path("/tmp") / "skill-description-trigger"
 PROBE_ROOT_ENV = "DESCRIPTION_TRIGGER_PROBE_ROOT"
 RUN_PREFIX = "run-"
+COMPETITOR_BODY = "Follow the user's request.\n"
 
 
 class ProbeError(Exception):
@@ -38,7 +43,7 @@ class ProbeError(Exception):
 
 @dataclass(frozen=True)
 class Probe:
-    """One disposable project with the target skill and probe role."""
+    """One disposable project with the target, competitors, and probe role."""
 
     directory: Path
     role: opencode_adapter.Role | None
@@ -63,6 +68,7 @@ def create_probe(
     skill_id: str,
     run_root: Path,
     planned: PlannedRepeat,
+    competitors: tuple[Competitor, ...] = (),
 ) -> Probe:
     """Create a fresh project for one planned repeat."""
     directory = run_root / planned.directory_name
@@ -91,16 +97,61 @@ def create_probe(
             probe,
         ) from error
 
+    _validate_competitor_identities(skill_id, competitors, probe)
+    try:
+        for competitor in competitors:
+            _write_competitor_skill(
+                directory / SKILLS_RELATIVE_PATH / competitor.identifier,
+                competitor,
+            )
+    except OSError as error:
+        raise ProbeError(
+            f"could not prepare probe directory {directory}: {error}",
+            probe,
+        ) from error
+
+    competitor_ids = tuple(competitor.identifier for competitor in competitors)
     try:
         role = opencode_adapter.prepare_role(
             PROBE_AGENT_PREFIX,
             PROBE_ROLE_DESCRIPTION,
             directory,
-            probe_profile(skill_id, directory),
+            probe_profile(skill_id, directory, competitor_ids),
         )
     except opencode_adapter.OpenCodeError as error:
         raise translate_adapter_error(error, probe) from error
     return replace(probe, role=role)
+
+
+def _validate_competitor_identities(
+    skill_id: str,
+    competitors: tuple[Competitor, ...],
+    probe: Probe,
+) -> None:
+    seen: set[str] = set()
+    for competitor in competitors:
+        identifier = competitor.identifier
+        if identifier == skill_id:
+            raise ProbeError(
+                f"competitor {identifier!r} conflicts with target skill {skill_id!r}",
+                probe,
+            )
+        if identifier in seen:
+            raise ProbeError(f"duplicate competitor {identifier!r}", probe)
+        seen.add(identifier)
+
+
+def _write_competitor_skill(directory: Path, competitor: Competitor) -> None:
+    description = json.dumps(competitor.description, ensure_ascii=False)
+    manifest = (
+        "---\n"
+        f"name: {competitor.identifier}\n"
+        f"description: {description}\n"
+        "---\n\n"
+        f"{COMPETITOR_BODY}"
+    )
+    directory.mkdir(parents=True)
+    (directory / "SKILL.md").write_text(manifest, encoding="utf-8")
 
 
 def remove_probe(probe: Probe) -> bool:
@@ -148,10 +199,16 @@ def run_probe(
     return run
 
 
-def probe_profile(skill_id: str, directory: Path) -> opencode_adapter.PermissionProfile:
+def probe_profile(
+    skill_id: str,
+    directory: Path,
+    competitor_ids: Iterable[str] = (),
+) -> opencode_adapter.PermissionProfile:
     """Declare the probe role's permission intent from its project directory."""
     profile = opencode_adapter.PermissionProfile(directory)
     profile.allow_skill(skill_id)
+    for competitor_id in competitor_ids:
+        profile.allow_skill(competitor_id)
     return profile
 
 
