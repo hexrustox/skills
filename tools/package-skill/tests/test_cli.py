@@ -363,6 +363,44 @@ class PackageSkillCases(unittest.TestCase):
         self.assertEqual(result.stdout, "Packaged 0 skills\n")
         self.assertFalse((self.root / "skills").exists())
 
+    def test_all_with_no_skills_ignores_destination_root_errors(self) -> None:
+        shutil.rmtree(self.source)
+        (self.root / "skills").write_text("not a dir\n", encoding="utf-8")
+
+        result = self.run_package_cli("--all")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(result.stdout, "Packaged 0 skills\n")
+        self.assertEqual(
+            (self.root / "skills").read_text(encoding="utf-8"), "not a dir\n"
+        )
+
+    def test_all_continues_after_a_containment_failure_and_exits_one(self) -> None:
+        outside_skill = self.make_outside_skill()
+        os.symlink(outside_skill, self.root / "src" / "a-escape")
+        good = self.root / "src" / "z-good"
+        good.mkdir()
+        (good / "SKILL.md").write_text("manifest\n", encoding="utf-8")
+
+        result = self.run_package_cli("--all")
+
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(
+            result.stdout.splitlines(),
+            [
+                "Packaged my-skill -> skills/my-skill",
+                "Packaged z-good -> skills/z-good",
+            ],
+        )
+        self.assertTrue(result.stderr.startswith("error:"), result.stderr)
+        self.assertIn("a-escape", result.stderr)
+        skills = self.root / "skills"
+        self.assertEqual(
+            sorted(entry.name for entry in skills.iterdir()),
+            ["my-skill", "z-good"],
+        )
+
     def test_all_continues_after_a_failure_and_exits_one(self) -> None:
         broken = self.root / "src" / "a-broken"
         broken.mkdir()

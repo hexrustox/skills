@@ -46,10 +46,10 @@ def main(argv: list[str] | None = None) -> int:
             return _package_all()
         destination = package_skill(arguments.skill_name)
     except UsageError as error:
-        print(f"error: {error}", file=sys.stderr)
+        _print_error(error)
         return 2
     except PackageError as error:
-        print(f"error: {error}", file=sys.stderr)
+        _print_error(error)
         return 1
 
     root = Path.cwd().resolve()
@@ -73,36 +73,26 @@ def _package_skill_from_root(root: Path, skill_name: str) -> Path:
 def _package_all() -> int:
     root = _repository_root()
     src_root, _ = _source_root(root)
-    skills_root = _skills_root(root)
     skill_names = _discover_skill_names(src_root)
     if not skill_names:
         print("Packaged 0 skills")
         return 0
-
-    try:
-        _ensure_skills_root(skills_root)
-    except PackageError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 1
+    _skills_root(root)
 
     failed = False
-    containment_failed = False
     for skill_name in skill_names:
         try:
             destination = _package_skill_from_root(root, skill_name)
-        except UsageError as error:
-            print(f"error: {error}", file=sys.stderr)
-            containment_failed = True
-            continue
-        except PackageError as error:
-            print(f"error: {error}", file=sys.stderr)
+        except (UsageError, PackageError) as error:
+            _print_error(error)
             failed = True
             continue
         _print_packaged(root, skill_name, destination)
-
-    if containment_failed:
-        return 2
     return 1 if failed else 0
+
+
+def _print_error(error: UsageError | PackageError) -> None:
+    print(f"error: {error}", file=sys.stderr)
 
 
 def _print_packaged(root: Path, skill_name: str, destination: Path) -> None:
