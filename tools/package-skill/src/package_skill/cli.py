@@ -55,24 +55,14 @@ def main(argv: list[str] | None = None) -> int:
 def package_skill(skill_name: str) -> Path:
     """Package one skill from src/ into a symlinked directory under skills/."""
     root = _repository_root()
-    source, destination, skills_root = _resolve_paths(root, skill_name)
-    created_skills_root = not os.path.lexists(skills_root)
+    source, destination, skills_root = _package_paths(root, skill_name)
     try:
         skills_root.mkdir(parents=True, exist_ok=True)
     except OSError as error:
         raise PackageError(
             f"could not create destination root {skills_root}: {error}"
         ) from error
-
-    try:
-        _stage_and_replace(source, destination, skills_root, skill_name)
-    except PackageError:
-        if created_skills_root:
-            try:
-                skills_root.rmdir()
-            except OSError:
-                pass
-        raise
+    _stage_and_replace(source, destination, skill_name)
     return destination
 
 
@@ -86,10 +76,12 @@ def _repository_root() -> Path:
     return root
 
 
-def _resolve_paths(root: Path, skill_name: str) -> tuple[Path, Path, Path]:
+def _package_paths(root: Path, skill_name: str) -> tuple[Path, Path, Path]:
     _validate_skill_name(skill_name)
 
     src_root = root / "src"
+    if src_root.is_symlink():
+        raise UsageError(f"source root must not be a symlink: {src_root}")
     if not src_root.is_dir():
         raise UsageError(f"source root not found: {src_root}")
     resolved_src_root = _resolve(src_root, "source root")
@@ -107,6 +99,8 @@ def _resolve_paths(root: Path, skill_name: str) -> tuple[Path, Path, Path]:
 
     skills_root = root / "skills"
     if os.path.lexists(skills_root):
+        if skills_root.is_symlink():
+            raise UsageError(f"destination root must not be a symlink: {skills_root}")
         resolved_skills_root = _resolve(skills_root, "destination root")
         if not _is_within(resolved_skills_root, root):
             raise UsageError(f"destination root escapes repository root: {skills_root}")
@@ -116,8 +110,6 @@ def _resolve_paths(root: Path, skill_name: str) -> tuple[Path, Path, Path]:
     destination = skills_root / skill_name
     if destination.parent != skills_root:
         raise UsageError(f"destination escapes destination root: {destination}")
-    if not _is_within(_resolve(skills_root, "destination root"), root):
-        raise UsageError(f"destination root escapes repository root: {skills_root}")
     return source, destination, skills_root
 
 
@@ -150,12 +142,8 @@ def _is_within(path: Path, root: Path) -> bool:
     return True
 
 
-def _stage_and_replace(
-    source: Path,
-    destination: Path,
-    skills_root: Path,
-    skill_name: str,
-) -> None:
+def _stage_and_replace(source: Path, destination: Path, skill_name: str) -> None:
+    skills_root = destination.parent
     staging = _unique_sibling(skills_root, skill_name, "stage")
     try:
         link_runtime_skill(source, staging)
@@ -165,7 +153,11 @@ def _stage_and_replace(
 
     backup: Path | None = None
     if os.path.lexists(destination):
-        backup = _unique_sibling(skills_root, skill_name, "old")
+        try:
+            backup = _unique_sibling(skills_root, skill_name, "old")
+        except PackageError:
+            _discard(staging)
+            raise
         try:
             os.rename(destination, backup)
         except OSError as error:
@@ -194,17 +186,23 @@ def _stage_and_replace(
         ) from error
 
     if backup is not None:
-        try:
-            _remove_entry(backup)
-        except OSError as error:
-            raise PackageError(
-                f"could not remove previous package {backup}: {error}"
-            ) from error
+        _discard(backup)
 
 
 def _unique_sibling(parent: Path, skill_name: str, purpose: str) -> Path:
-    path = Path(tempfile.mkdtemp(prefix=f".{skill_name}.{purpose}-", dir=parent))
-    path.rmdir()
+    try:
+        path = Path(tempfile.mkdtemp(prefix=f".{skill_name}.{purpose}-", dir=parent))
+    except OSError as error:
+        raise PackageError(
+            f"could not create temporary path in {parent}: {error}"
+        ) from error
+    try:
+        path.rmdir()
+    except OSError as error:
+        _discard(path)
+        raise PackageError(
+            f"could not prepare temporary path {path}: {error}"
+        ) from error
     return path
 
 

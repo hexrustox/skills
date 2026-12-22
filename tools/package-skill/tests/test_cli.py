@@ -34,6 +34,12 @@ class PackageSkillCases(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         return Path(directory.name)
 
+    def make_outside_skill(self) -> Path:
+        outside_skill = self.outside_directory() / "my-skill"
+        outside_skill.mkdir()
+        (outside_skill / "SKILL.md").write_text("manifest\n", encoding="utf-8")
+        return outside_skill
+
     def populate_runtime(self) -> None:
         (self.source / "SPEC.md").write_text("spec\n", encoding="utf-8")
         (self.source / "notes.txt").write_text("loose\n", encoding="utf-8")
@@ -184,7 +190,7 @@ class PackageSkillCases(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout, "")
         self.assertTrue(result.stderr.startswith("error:"), result.stderr)
-        self.assertFalse((self.root / "skills").exists())
+        self.assertEqual(list((self.root / "skills").iterdir()), [])
 
     def test_non_directory_runtime_resource_is_a_staging_failure(self) -> None:
         (self.source / "references").write_text("not a dir\n", encoding="utf-8")
@@ -194,7 +200,7 @@ class PackageSkillCases(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout, "")
         self.assertTrue(result.stderr.startswith("error:"), result.stderr)
-        self.assertFalse((self.root / "skills").exists())
+        self.assertEqual(list((self.root / "skills").iterdir()), [])
 
     def test_packaging_does_not_validate_skill_contents_or_name_format(self) -> None:
         source = self.root / "src" / "Odd_Name"
@@ -243,12 +249,24 @@ class PackageSkillCases(unittest.TestCase):
         self.assertFalse((self.root / "skills").exists())
 
     def test_source_root_symlink_escape_exits_two(self) -> None:
-        outside = self.outside_directory()
-        outside_skill = outside / "my-skill"
-        outside_skill.mkdir()
-        (outside_skill / "SKILL.md").write_text("manifest\n", encoding="utf-8")
+        outside_skill = self.make_outside_skill()
         shutil.rmtree(self.root / "src")
-        os.symlink(outside, self.root / "src")
+        os.symlink(outside_skill.parent, self.root / "src")
+
+        result = self.run_package_cli("my-skill")
+
+        self.assertEqual(result.returncode, 2)
+        self.assertTrue(result.stderr.startswith("error:"), result.stderr)
+        self.assertFalse((self.root / "skills").exists())
+
+    def test_source_root_symlink_inside_repository_exits_two(self) -> None:
+        shutil.rmtree(self.root / "src")
+        other = self.root / "other"
+        other.mkdir()
+        source = other / "my-skill"
+        source.mkdir()
+        (source / "SKILL.md").write_text("manifest\n", encoding="utf-8")
+        os.symlink(other, self.root / "src")
 
         result = self.run_package_cli("my-skill")
 
@@ -257,10 +275,7 @@ class PackageSkillCases(unittest.TestCase):
         self.assertFalse((self.root / "skills").exists())
 
     def test_source_skill_symlink_escape_exits_two(self) -> None:
-        outside = self.outside_directory()
-        outside_skill = outside / "my-skill"
-        outside_skill.mkdir()
-        (outside_skill / "SKILL.md").write_text("manifest\n", encoding="utf-8")
+        outside_skill = self.make_outside_skill()
         shutil.rmtree(self.source)
         os.symlink(outside_skill, self.root / "src" / "my-skill")
 
@@ -279,6 +294,16 @@ class PackageSkillCases(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertTrue(result.stderr.startswith("error:"), result.stderr)
         self.assertEqual(list(outside.iterdir()), [])
+
+    def test_destination_root_symlink_inside_repository_exits_two(self) -> None:
+        os.symlink(self.root / "src", self.root / "skills")
+
+        result = self.run_package_cli("my-skill")
+
+        self.assertEqual(result.returncode, 2)
+        self.assertTrue(result.stderr.startswith("error:"), result.stderr)
+        self.assertTrue((self.source / "SKILL.md").is_file())
+        self.assertFalse((self.source / "skills").exists())
 
     def test_destination_root_file_exits_two(self) -> None:
         (self.root / "skills").write_text("not a dir\n", encoding="utf-8")
@@ -319,6 +344,44 @@ class InProcessPackageSkillTest(PackageSkillCases):
         self.assertTrue(result.stderr.startswith("error:"), result.stderr)
         self.assertTrue((package / "old-marker.txt").is_file())
         self.assertFalse(os.path.lexists(package / "assets"))
+        self.assertEqual(
+            sorted(entry.name for entry in (self.root / "skills").iterdir()),
+            ["my-skill"],
+        )
+
+    def test_staging_allocation_failure_is_reported(self) -> None:
+        with mock.patch(
+            "package_skill.cli.tempfile.mkdtemp", side_effect=OSError("no temp")
+        ):
+            result = self.run_package_cli("my-skill")
+
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, "")
+        self.assertTrue(result.stderr.startswith("error:"), result.stderr)
+
+    def test_backup_allocation_failure_keeps_old_package(self) -> None:
+        self.assertEqual(self.run_package_cli("my-skill").returncode, 0)
+        package = self.root / "skills" / "my-skill"
+        old_entries = sorted(entry.name for entry in package.iterdir())
+        real_mkdtemp = tempfile.mkdtemp
+        calls = 0
+
+        def fail_second_mkdtemp(*, prefix: str, dir: Path) -> str:
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise OSError("no backup")
+            return real_mkdtemp(prefix=prefix, dir=dir)
+
+        with mock.patch(
+            "package_skill.cli.tempfile.mkdtemp", side_effect=fail_second_mkdtemp
+        ):
+            result = self.run_package_cli("my-skill")
+
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, "")
+        self.assertTrue(result.stderr.startswith("error:"), result.stderr)
+        self.assertEqual(sorted(entry.name for entry in package.iterdir()), old_entries)
         self.assertEqual(
             sorted(entry.name for entry in (self.root / "skills").iterdir()),
             ["my-skill"],
