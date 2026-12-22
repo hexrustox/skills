@@ -4,6 +4,14 @@ Skills authored in this repository and the workflows that test them.
 
 ## Language
 
+**runtime skill**:
+The distributable part of a skill: its `SKILL.md` manifest and any existing runtime resource directories (`references/`, `scripts/`, `assets/`, `agents/`), excluding the authoring contract, evaluation cases, loose files, and unknown directories.
+_Avoid_: runtime files, skill payload
+
+**packaged skill**:
+The distributable form of a **runtime skill** under `skills/<name>/`, produced by the repository packaging command and kept in sync with its source runtime entries.
+_Avoid_: distribution copy, built skill
+
 **description-trigger**:
 The run of the `description-trigger` command.
 _Avoid_: description evaluation, description testing

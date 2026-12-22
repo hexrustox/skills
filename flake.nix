@@ -35,6 +35,7 @@
           wrappers = [
             "description-trigger"
             "output-eval"
+            "package-skill"
             "uv"
           ];
           preShellHook = ''
