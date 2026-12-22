@@ -61,13 +61,16 @@ A model-invoked skill ships a description. A user-invoked skill sets `disable-mo
 
 Read `SPEC.md` first. If Trigger, Job, and Non-goals stay unchanged, leave the SPEC alone and make the smallest coherent change. If the contract changes, update the SPEC first, then the description.
 
-## Package a skill
+## Package skills
 
-From the repository root, run:
+From the repository root, package one skill or every discovered skill:
 
 ```sh
 package-skill <name>
+package-skill --all
 ```
+
+Provide exactly one of `<name>` or `--all`. `--all` discovers immediate child directories of `src/` that contain `SKILL.md` in sorted order and ignores other entries. An empty selection prints `Packaged 0 skills` on stdout and exits 0 without creating `skills/`.
 
 The command writes a real `skills/<name>/` directory whose relative symlinks expose only the runtime skill from `src/<name>/`: `SKILL.md` and each existing runtime resource directory (`references/`, `scripts/`, `assets/`, `agents/`). `SPEC.md`, `tests/`, loose files, and unknown directories are never packaged.
 
@@ -80,7 +83,7 @@ skills/
 
 Packaging checks only invocation shape, source and destination root availability, and path containment. It does not validate skill frontmatter, naming conventions, descriptions, or description-trigger and output-eval metadata.
 
-Each package is staged in a sibling temporary directory and swapped into place, replacing an existing `skills/<name>/` directory or symlink wholesale without following the destination link. A staging failure leaves the previous package intact, and stale links disappear after a successful replacement. The command creates `skills/` when missing, reports successful packages on stdout, writes failures as `error:` lines on stderr, and exits 0 on success, 1 for staging or replacement failures, and 2 for invocation, root, or path-containment errors.
+Each package is staged in a sibling temporary directory and swapped into place, replacing an existing `skills/<name>/` directory or symlink wholesale without following the destination link. A staging failure leaves the previous package intact, and stale links disappear after a successful replacement. Under `--all`, each selected skill is packaged independently: a failure is reported on stderr without preventing later skills from being packaged, and any failure makes the command exit 1. The command creates `skills/` when it packages a skill, reports successful packages on stdout, writes failures as `error:` lines on stderr, and exits 0 on success, 1 for staging or replacement failures, and 2 for invocation, root, or path-containment errors.
 
 Because the package links to source runtime entries, edits inside an already-linked runtime directory appear through the package immediately. Adding, removing, or renaming `SKILL.md` or a top-level runtime entry requires rerunning `package-skill`; otherwise the package is incomplete or contains a broken link. `skills/` is a committed distribution directory and is not hand-edited.
 

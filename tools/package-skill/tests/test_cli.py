@@ -54,12 +54,13 @@ class PackageSkillCases(unittest.TestCase):
         (self.source / "scripts").mkdir()
         (self.source / "scripts" / "run.sh").write_text("#!/bin/sh\n", encoding="utf-8")
 
-    def test_help_documents_the_skill_name(self) -> None:
+    def test_help_documents_the_skill_name_and_all_option(self) -> None:
         result = self.run_package_cli("--help")
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("usage: package-skill", result.stdout)
         self.assertIn("skill-name", result.stdout)
+        self.assertIn("--all", result.stdout)
 
     def test_packages_one_skill_with_relative_runtime_links(self) -> None:
         self.populate_runtime()
@@ -217,11 +218,17 @@ class PackageSkillCases(unittest.TestCase):
         )
 
     def test_invocation_errors_exit_two(self) -> None:
-        for arguments in ((), ("my-skill", "extra")):
+        for arguments in (
+            (),
+            ("my-skill", "extra"),
+            ("--all", "my-skill"),
+            ("my-skill", "--all"),
+        ):
             with self.subTest(arguments=arguments):
                 result = self.run_package_cli(*arguments)
                 self.assertEqual(result.returncode, 2)
                 self.assertIn("usage: package-skill", result.stderr)
+                self.assertFalse((self.root / "skills").exists())
 
     def test_invalid_skill_names_exit_two(self) -> None:
         absolute = str(self.source)
@@ -312,6 +319,77 @@ class PackageSkillCases(unittest.TestCase):
 
         self.assertEqual(result.returncode, 2)
         self.assertTrue(result.stderr.startswith("error:"), result.stderr)
+
+    def test_all_packages_discovered_skills_in_sorted_order(self) -> None:
+        for name in ("zeta-skill", "alpha-skill"):
+            source = self.root / "src" / name
+            source.mkdir()
+            (source / "SKILL.md").write_text("manifest\n", encoding="utf-8")
+        ignored = self.root / "src" / "not-a-skill"
+        ignored.mkdir()
+        (ignored / "notes.txt").write_text("notes\n", encoding="utf-8")
+        (self.root / "src" / "README.txt").write_text("loose\n", encoding="utf-8")
+
+        result = self.run_package_cli("--all")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        skills = self.root / "skills"
+        self.assertEqual(
+            sorted(entry.name for entry in skills.iterdir()),
+            ["alpha-skill", "my-skill", "zeta-skill"],
+        )
+        self.assertEqual(
+            result.stdout.splitlines(),
+            [
+                "Packaged alpha-skill -> skills/alpha-skill",
+                "Packaged my-skill -> skills/my-skill",
+                "Packaged zeta-skill -> skills/zeta-skill",
+            ],
+        )
+        for name in ("alpha-skill", "my-skill", "zeta-skill"):
+            with self.subTest(skill=name):
+                package = skills / name
+                self.assertTrue((package / "SKILL.md").is_symlink())
+
+    def test_all_with_no_skills_is_a_zero_package_noop(self) -> None:
+        shutil.rmtree(self.source)
+        (self.root / "src" / "not-a-skill").mkdir()
+
+        result = self.run_package_cli("--all")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(result.stdout, "Packaged 0 skills\n")
+        self.assertFalse((self.root / "skills").exists())
+
+    def test_all_continues_after_a_failure_and_exits_one(self) -> None:
+        broken = self.root / "src" / "a-broken"
+        broken.mkdir()
+        real_manifest = broken / "real-manifest.md"
+        real_manifest.write_text("manifest\n", encoding="utf-8")
+        os.symlink(real_manifest, broken / "SKILL.md")
+        good = self.root / "src" / "z-good"
+        good.mkdir()
+        (good / "SKILL.md").write_text("manifest\n", encoding="utf-8")
+
+        result = self.run_package_cli("--all")
+
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(
+            result.stdout.splitlines(),
+            [
+                "Packaged my-skill -> skills/my-skill",
+                "Packaged z-good -> skills/z-good",
+            ],
+        )
+        self.assertTrue(result.stderr.startswith("error:"), result.stderr)
+        self.assertIn("a-broken", result.stderr)
+        skills = self.root / "skills"
+        self.assertEqual(
+            sorted(entry.name for entry in skills.iterdir()),
+            ["my-skill", "z-good"],
+        )
 
 
 class InProcessPackageSkillTest(PackageSkillCases):
