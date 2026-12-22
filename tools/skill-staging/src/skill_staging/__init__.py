@@ -30,7 +30,11 @@ def link_runtime_skill(skill_dir: Path, destination: Path) -> None:
     manifest = _manifest(skill_dir)
     if not manifest.is_file():
         raise StagingError(f"skill manifest must be a regular file: {manifest}")
-    runtime_sources = _runtime_sources(skill_dir)
+    runtime_sources = [
+        source
+        for name in RUNTIME_DIRECTORIES
+        if (source := _runtime_source(skill_dir, name)) is not None
+    ]
     destination.mkdir(parents=True)
     _link_relative(manifest, destination / SKILL_FILE)
     for source in runtime_sources:
@@ -47,8 +51,10 @@ def _stage(skill_dir: Path, destination: Path, *, include_spec: bool) -> None:
             raise StagingError(f"skill spec must not be a symlink: {spec}")
         if spec.is_file():
             shutil.copy2(spec, destination / SPEC_FILE)
-    for source in _runtime_sources(skill_dir):
-        shutil.copytree(source, destination / source.name)
+    for name in RUNTIME_DIRECTORIES:
+        source = _runtime_source(skill_dir, name)
+        if source is not None:
+            shutil.copytree(source, destination / name)
 
 
 def _manifest(skill_dir: Path) -> Path:
@@ -58,25 +64,21 @@ def _manifest(skill_dir: Path) -> Path:
     return manifest
 
 
-def _runtime_sources(skill_dir: Path) -> list[Path]:
-    sources = []
-    for name in RUNTIME_DIRECTORIES:
-        source = skill_dir / name
-        if source.is_symlink():
-            raise StagingError(
-                f"skill runtime resource must not be a symlink: {source}"
-            )
-        if not source.exists():
-            continue
-        if not source.is_dir():
-            raise StagingError(f"skill runtime resource must be a directory: {source}")
-        _require_no_symlinks(source)
-        sources.append(source)
-    return sources
+def _runtime_source(skill_dir: Path, name: str) -> Path | None:
+    source = skill_dir / name
+    if source.is_symlink():
+        raise StagingError(f"skill runtime resource must not be a symlink: {source}")
+    if not source.exists():
+        return None
+    if not source.is_dir():
+        raise StagingError(f"skill runtime resource must be a directory: {source}")
+    _require_no_symlinks(source)
+    return source
 
 
 def _link_relative(source: Path, link: Path) -> None:
-    os.symlink(os.path.relpath(source, link.parent), link)
+    target = os.path.relpath(source.resolve(), link.parent.resolve())
+    os.symlink(target, link)
 
 
 def _require_no_symlinks(directory: Path) -> None:

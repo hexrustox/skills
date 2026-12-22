@@ -28,11 +28,7 @@ class StagingTestCase(unittest.TestCase):
     def destination(self) -> Path:
         return self.temp / "staged" / "my-skill"
 
-
-class RuntimeSkillStagingTest(StagingTestCase):
-    def test_copies_manifest_and_runtime_resources_with_modes_and_exclusions(
-        self,
-    ) -> None:
+    def populate_skill(self) -> None:
         (self.skill / "SPEC.md").write_text("spec\n", encoding="utf-8")
         (self.skill / "notes.txt").write_text("loose\n", encoding="utf-8")
         (self.skill / "tests").mkdir()
@@ -41,15 +37,20 @@ class RuntimeSkillStagingTest(StagingTestCase):
         (self.skill / "unknown" / "file.md").write_text("unknown\n", encoding="utf-8")
         for name in ("references", "scripts", "assets", "agents"):
             (self.skill / name).mkdir()
-        manifest = self.skill / "SKILL.md"
-        manifest.chmod(0o640)
         (self.skill / "references" / "guide.md").write_text("guide\n", encoding="utf-8")
-        (self.skill / "references" / "guide.md").chmod(0o600)
-        script = self.skill / "scripts" / "run.sh"
-        script.write_text("#!/bin/sh\n", encoding="utf-8")
-        script.chmod(0o755)
+        (self.skill / "scripts" / "run.sh").write_text("#!/bin/sh\n", encoding="utf-8")
         (self.skill / "assets" / "logo.txt").write_text("logo\n", encoding="utf-8")
         (self.skill / "agents" / "helper.md").write_text("helper\n", encoding="utf-8")
+
+
+class RuntimeSkillStagingTest(StagingTestCase):
+    def test_copies_manifest_and_runtime_resources_with_modes_and_exclusions(
+        self,
+    ) -> None:
+        self.populate_skill()
+        (self.skill / "SKILL.md").chmod(0o640)
+        (self.skill / "references" / "guide.md").chmod(0o600)
+        (self.skill / "scripts" / "run.sh").chmod(0o755)
 
         destination = self.destination()
         stage_runtime_skill(self.skill, destination)
@@ -120,18 +121,7 @@ class RuntimeSkillLinkingTest(StagingTestCase):
     def test_links_manifest_and_runtime_resources_with_relative_targets_and_exclusions(
         self,
     ) -> None:
-        (self.skill / "SPEC.md").write_text("spec\n", encoding="utf-8")
-        (self.skill / "notes.txt").write_text("loose\n", encoding="utf-8")
-        (self.skill / "tests").mkdir()
-        (self.skill / "tests" / "secret.md").write_text("case data\n", encoding="utf-8")
-        (self.skill / "unknown").mkdir()
-        (self.skill / "unknown" / "file.md").write_text("unknown\n", encoding="utf-8")
-        for name in ("references", "scripts", "assets", "agents"):
-            (self.skill / name).mkdir()
-        (self.skill / "references" / "guide.md").write_text("guide\n", encoding="utf-8")
-        (self.skill / "scripts" / "run.sh").write_text("#!/bin/sh\n", encoding="utf-8")
-        (self.skill / "assets" / "logo.txt").write_text("logo\n", encoding="utf-8")
-        (self.skill / "agents" / "helper.md").write_text("helper\n", encoding="utf-8")
+        self.populate_skill()
         destination = self.destination()
 
         link_runtime_skill(self.skill, destination)
@@ -193,6 +183,24 @@ class RuntimeSkillLinkingTest(StagingTestCase):
         self.assertTrue((destination / "agents").is_symlink())
         self.assertFalse((destination / "scripts").exists())
         self.assertFalse((destination / "assets").exists())
+
+    def test_links_resolve_when_destination_has_a_symlinked_ancestor(self) -> None:
+        real_parent = self.temp / "real" / "deep" / "nested"
+        real_parent.mkdir(parents=True)
+        alias = self.temp / "alias"
+        os.symlink(real_parent, alias)
+        destination = alias / "my-skill"
+
+        link_runtime_skill(self.skill, destination)
+
+        self.assertEqual(
+            (destination / "SKILL.md").resolve(),
+            (self.skill / "SKILL.md").resolve(),
+        )
+        self.assertEqual(
+            (destination / "SKILL.md").read_text(encoding="utf-8"),
+            "manifest\n",
+        )
 
 
 class WithSpecSkillStagingTest(StagingTestCase):
