@@ -22,11 +22,11 @@
           image = "ubuntu:latest";
           extraOptions = [
             "-v"
-            "xdg_bin:/root/.local/bin"
+            "skills-xdg-bin:/root/.local/bin"
             "-v"
-            "uv_data:/root/.local/share/uv"
+            "skills-uv-data:/root/.local/share/uv"
             "-v"
-            "opencode_data:/root/.local/share/opencode"
+            "skills-opencode-data:/root/.local/share/opencode"
             "-v"
             "/tmp/skill-description-trigger:/tmp/skill-description-trigger"
             "-v"
