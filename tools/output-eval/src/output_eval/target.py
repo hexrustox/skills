@@ -103,4 +103,5 @@ def target_profile(
     profile.allow_action("grep")
     profile.allow_directory("edit", ".", exclude=target_edit_protected_paths())
     profile.allow_skill(skill_id)
+    profile.allow_subagent(f"{TARGET_ROLE_PREFIX}-*")
     return profile

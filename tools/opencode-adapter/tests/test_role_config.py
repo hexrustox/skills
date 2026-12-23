@@ -46,7 +46,7 @@ class PrepareRoleConfigTest(unittest.TestCase):
                     "agents": {
                         role.agent_name: {
                             "description": "Isolated test agent.",
-                            "mode": "primary",
+                            "mode": "all",
                             "permissions": [
                                 {"action": "*", "resource": "*", "effect": "deny"},
                                 {"action": "read", "resource": "*", "effect": "allow"},

@@ -930,7 +930,7 @@ class EvaluateProbeTest(EvaluateTestCase):
             self.assertEqual(len(config["agents"]), 1)
             agent_name, definition = next(iter(config["agents"].items()))
             agent_names.add(agent_name)
-            self.assertEqual(definition["mode"], "primary")
+            self.assertEqual(definition["mode"], "all")
             skills = probe / ".opencode" / "skills"
             prompt = (probe / "fake-prompt.txt").read_text(encoding="utf-8")
             self.assertEqual(

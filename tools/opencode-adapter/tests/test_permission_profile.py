@@ -100,6 +100,16 @@ class DeclarativePermissionProfileTest(unittest.TestCase):
         self.assertTrue(profile.allows("skill", "competitor-skill"))
         self.assertFalse(profile.allows("skill", "other-skill"))
 
+    def test_allowed_subagents_match_agent_ids_not_paths(self) -> None:
+        profile = PermissionProfile("/run/case")
+        profile.allow_subagent("output-eval-target-*")
+        profile.allow_subagent("reviewer")
+
+        self.assertTrue(profile.allows("subagent", "output-eval-target-abc"))
+        self.assertTrue(profile.allows("subagent", "reviewer"))
+        self.assertFalse(profile.allows("subagent", "general"))
+        self.assertFalse(profile.allows("bash", "reviewer"))
+
     def test_unsupported_actions_and_invalid_declarations_are_rejected(self) -> None:
         profile = PermissionProfile("/run/case")
 
@@ -126,6 +136,9 @@ class DeclarativePermissionProfileTest(unittest.TestCase):
         profile.allow_skill("my-skill")
         with self.assertRaises(ValueError):
             profile.allow_skill("")
+        profile.allow_subagent("reviewer")
+        with self.assertRaises(ValueError):
+            profile.allow_subagent("")
         with self.assertRaises(ValueError):
             PermissionProfile().allows("read", "file.txt")
         with self.assertRaises(ValueError):
@@ -150,6 +163,24 @@ class DeclarativePermissionProfileTest(unittest.TestCase):
                     "resource": "competitor-skill",
                     "effect": "allow",
                 },
+            ),
+        )
+
+    def test_subagent_declarations_need_no_base_directory(self) -> None:
+        profile = PermissionProfile()
+        profile.allow_subagent("output-eval-target-*")
+        profile.allow_subagent("reviewer")
+
+        self.assertEqual(
+            tuple(_rendered_permissions(profile)),
+            (
+                {"action": "*", "resource": "*", "effect": "deny"},
+                {
+                    "action": "subagent",
+                    "resource": "output-eval-target-*",
+                    "effect": "allow",
+                },
+                {"action": "subagent", "resource": "reviewer", "effect": "allow"},
             ),
         )
 

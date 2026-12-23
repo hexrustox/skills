@@ -35,6 +35,7 @@ class OpenCodeError(Exception):
 
 _PATH_ACTIONS = frozenset({"read", "edit"})
 _ACTION_WIDE_ACTIONS = frozenset({"glob", "grep"})
+_RESOURCE_ID_ACTIONS = frozenset({"skill", "subagent"})
 
 
 class _DeclarationKind(IntEnum):
@@ -91,7 +92,7 @@ class PermissionProfile:
 
     A profile begins with a deny-all baseline. Callers declare read and edit
     directory scopes, exclusions, specifically allowed files, action-wide glob
-    and grep access, and allowed skills.
+    and grep access, and allowed skills and subagents.
     """
 
     def __init__(self, base: str | os.PathLike[str] | None = None) -> None:
@@ -99,6 +100,7 @@ class PermissionProfile:
         self._path_declarations: list[_PathDeclaration] = []
         self._action_grants: list[str] = []
         self._skills: list[str] = []
+        self._subagents: list[str] = []
 
     def allow_directory(
         self,
@@ -167,11 +169,18 @@ class PermissionProfile:
         if skill not in self._skills:
             self._skills.append(skill)
 
+    def allow_subagent(self, agent: str) -> None:
+        """Allow a subagent identifier for this profile; repeated calls accumulate."""
+        if not isinstance(agent, str) or not agent:
+            raise ValueError("subagent identifier must be a non-empty string")
+        if agent not in self._subagents:
+            self._subagents.append(agent)
+
     def allows(self, action: str, path: str | os.PathLike[str]) -> bool:
         """Return effective access for an action on a path from the base."""
         base = self._require_base()
         target = os.fspath(path)
-        if action == "skill":
+        if action in _RESOURCE_ID_ACTIONS:
             return self._evaluate(action, target, None)
         absolute = os.path.normpath(
             target if os.path.isabs(target) else os.path.join(base, target)
@@ -230,6 +239,10 @@ class PermissionProfile:
             rules.extend(self._render_declaration(declaration))
         for skill in self._skills:
             rules.append({"action": "skill", "resource": skill, "effect": "allow"})
+        for subagent in self._subagents:
+            rules.append(
+                {"action": "subagent", "resource": subagent, "effect": "allow"}
+            )
         return rules
 
     @staticmethod
@@ -281,7 +294,7 @@ class PermissionProfile:
             if rule_action != "*" and rule_action != action:
                 continue
             resource = rule["resource"]
-            if action == "skill" or resource.startswith("/"):
+            if action in _RESOURCE_ID_ACTIONS or resource.startswith("/"):
                 matched = _wildcard_match(resource, target)
             elif action in _ACTION_WIDE_ACTIONS and resource == "*":
                 matched = True

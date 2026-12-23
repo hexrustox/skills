@@ -718,7 +718,15 @@ class EvaluateLayoutTest(EvaluateTestCase):
             definition["description"],
             "Isolated output-eval target role.",
         )
-        self.assertEqual(definition["mode"], "primary")
+        self.assertEqual(definition["mode"], "all")
+        self.assertIn(
+            {
+                "action": "subagent",
+                "resource": "output-eval-target-*",
+                "effect": "allow",
+            },
+            definition["permissions"],
+        )
         self.assertNotIn("model", definition)
         self.assertNotIn("prompt", definition)
         self.assertNotIn("steps", definition)
@@ -1441,7 +1449,13 @@ class EvaluateGradeTest(EvaluateTestCase):
             definition["description"],
             "Read-only output-eval grader role.",
         )
-        self.assertEqual(definition["mode"], "primary")
+        self.assertEqual(definition["mode"], "all")
+        self.assertFalse(
+            any(
+                rule["action"] == "subagent" and rule["effect"] == "allow"
+                for rule in definition["permissions"]
+            )
+        )
         self.assertNotIn("model", definition)
         self.assertNotIn("prompt", definition)
         self.assertNotIn("steps", definition)
@@ -1979,7 +1993,13 @@ class EvaluateFeedbackTest(EvaluateTestCase):
             definition["description"],
             "Advisory output-eval feedback role.",
         )
-        self.assertEqual(definition["mode"], "primary")
+        self.assertEqual(definition["mode"], "all")
+        self.assertFalse(
+            any(
+                rule["action"] == "subagent" and rule["effect"] == "allow"
+                for rule in definition["permissions"]
+            )
+        )
         self.assertNotIn("model", definition)
         self.assertNotIn("prompt", definition)
         self.assertNotIn("steps", definition)

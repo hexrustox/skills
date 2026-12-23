@@ -68,7 +68,7 @@ class PrepareRoleTest(RoleAdapterTestCase):
         self.assertEqual(list(document["agents"]), [role.agent_name])
         definition = document["agents"][role.agent_name]
         self.assertEqual(definition["description"], "Isolated test role.")
-        self.assertEqual(definition["mode"], "primary")
+        self.assertEqual(definition["mode"], "all")
         self.assertEqual(
             definition["permissions"],
             [

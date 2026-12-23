@@ -115,7 +115,7 @@ def verify_probe(arguments: list[str], response: dict) -> str:
     assert config_path.is_file()
     config = json.loads(config_path.read_text(encoding="utf-8"))
     definition = config["agents"][agent]
-    assert definition["mode"] == "primary"
+    assert definition["mode"] == "all"
     skills = cwd / ".opencode" / "skills"
     skill_directories = sorted(path.name for path in skills.iterdir() if path.is_dir())
     expected = response.get("expected_skills")

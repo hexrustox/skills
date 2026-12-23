@@ -58,7 +58,7 @@ The run root is deleted only when every repeat of every case passed, feedback su
 
 ### Limits
 
-- The target role is file-only. Shell is denied, so a skill that needs commands, package managers, git, or network access cannot be evaluated; neither can one that needs web access, subagents, MCP, questions, or image generation.
+- The target role is file-only. Shell is denied, so a skill that needs commands, package managers, git, or network access cannot be evaluated; neither can one that needs web access, MCP, questions, or image generation. The target may launch its own role as a subagent with the same file-only permissions; other subagents are denied.
 - The target may read the skill and its workspace but may not edit the skill. Each repeat has a fresh workspace, target session, grader session, and grade. Fixtures are copied into the workspace, and each repeat keeps a pre-target original workspace copy in `original/` for grader and feedback reference.
 - Concurrent cases keep their own workspaces and configs but still share the global state.
 - The suite does not compare skills. Stability is reported only as repeat states and `matched=N/M`; there are no other statistics.
