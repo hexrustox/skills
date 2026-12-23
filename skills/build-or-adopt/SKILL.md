@@ -1,0 +1,1 @@
+../../src/build-or-adopt/SKILL.md
