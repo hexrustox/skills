@@ -142,7 +142,7 @@ def write_role_config(
             agent_name: {
                 "description": description,
                 "mode": "all",
-                "permissions": profile._render_rules(),
+                "permissions": profile._render_rules(agent_name),
             }
         },
     }

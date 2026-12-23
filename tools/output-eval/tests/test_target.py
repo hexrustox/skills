@@ -12,7 +12,7 @@ import opencode_adapter
 from output_eval.errors import EvaluationError
 from output_eval.layout import RunLayout
 from output_eval.suite import load_suite
-from output_eval.target import TARGET_ROLE_PREFIX, prepare_case, target_profile
+from output_eval.target import prepare_case, target_profile
 from skill_repeats import plan_repeats
 
 
@@ -84,8 +84,7 @@ class TargetProfileTest(unittest.TestCase):
         self.assertFalse(self.profile.allows("skill", "other-skill"))
         self.assertFalse(self.profile.allows("bash", "input.txt"))
 
-    def test_allows_only_the_target_role_as_subagent(self) -> None:
-        self.assertTrue(self.profile.allows("subagent", f"{TARGET_ROLE_PREFIX}-0123"))
+    def test_denies_subagents_other_than_the_target_role(self) -> None:
         self.assertFalse(self.profile.allows("subagent", "general"))
         self.assertFalse(self.profile.allows("subagent", "explore"))
         self.assertFalse(self.profile.allows("subagent", "other-skill"))
@@ -133,6 +132,14 @@ class TargetPreparationTest(unittest.TestCase):
             )
         )
         self.assertEqual(set(config["agents"]), {role.agent_name})
+        self.assertIn(
+            {
+                "action": "subagent",
+                "resource": role.agent_name,
+                "effect": "allow",
+            },
+            config["agents"][role.agent_name]["permissions"],
+        )
         self.assertTrue(self.layout.original_workspace.is_dir())
         self.assertEqual(list(self.layout.original_workspace.iterdir()), [])
 

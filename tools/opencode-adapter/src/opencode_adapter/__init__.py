@@ -101,6 +101,7 @@ class PermissionProfile:
         self._action_grants: list[str] = []
         self._skills: list[str] = []
         self._subagents: list[str] = []
+        self._own_subagent = False
 
     def allow_directory(
         self,
@@ -164,24 +165,29 @@ class PermissionProfile:
 
     def allow_skill(self, skill: str) -> None:
         """Allow a skill identifier for this profile; repeated calls accumulate."""
-        if not isinstance(skill, str) or not skill:
-            raise ValueError("skill identifier must be a non-empty string")
-        if skill not in self._skills:
-            self._skills.append(skill)
+        self._allow_resource_id(self._skills, skill, "skill")
 
-    def allow_subagent(self, agent: str) -> None:
-        """Allow a subagent identifier for this profile; repeated calls accumulate."""
-        if not isinstance(agent, str) or not agent:
-            raise ValueError("subagent identifier must be a non-empty string")
-        if agent not in self._subagents:
-            self._subagents.append(agent)
+    def allow_subagent(self, agent_id: str) -> None:
+        """Allow a subagent ID for this profile; repeated calls accumulate."""
+        self._allow_resource_id(self._subagents, agent_id, "subagent")
+
+    def allow_own_subagent(self) -> None:
+        """Allow the profile's own role ID as a subagent when the role is written."""
+        self._own_subagent = True
+
+    @staticmethod
+    def _allow_resource_id(values: list[str], value: str, label: str) -> None:
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"{label} identifier must be a non-empty string")
+        if value not in values:
+            values.append(value)
 
     def allows(self, action: str, path: str | os.PathLike[str]) -> bool:
         """Return effective access for an action on a path from the base."""
-        base = self._require_base()
         target = os.fspath(path)
         if action in _RESOURCE_ID_ACTIONS:
             return self._evaluate(action, target, None)
+        base = self._require_base()
         absolute = os.path.normpath(
             target if os.path.isabs(target) else os.path.join(base, target)
         )
@@ -229,7 +235,7 @@ class PermissionProfile:
             )
         return relative
 
-    def _render_rules(self) -> list[dict[str, str]]:
+    def _render_rules(self, agent_name: str | None = None) -> list[dict[str, str]]:
         rules = [{"action": "*", "resource": "*", "effect": "deny"}]
         for action in self._action_grants:
             rules.append({"action": action, "resource": "*", "effect": "allow"})
@@ -242,6 +248,10 @@ class PermissionProfile:
         for subagent in self._subagents:
             rules.append(
                 {"action": "subagent", "resource": subagent, "effect": "allow"}
+            )
+        if self._own_subagent and agent_name is not None:
+            rules.append(
+                {"action": "subagent", "resource": agent_name, "effect": "allow"}
             )
         return rules
 

@@ -13,16 +13,20 @@ from pathlib import Path
 from opencode_adapter import PermissionProfile, prepare_role
 
 
-def _rendered_permissions(profile: PermissionProfile) -> list[dict[str, str]]:
+def _rendered_role(profile: PermissionProfile) -> tuple[str, list[dict[str, str]]]:
     directory = Path(tempfile.mkdtemp())
     try:
         role = prepare_role("test-role", "Test agent.", directory, profile)
         document = json.loads(
             (directory / ".opencode" / "opencode.json").read_text(encoding="utf-8")
         )
-        return document["agents"][role.agent_name]["permissions"]
+        return role.agent_name, document["agents"][role.agent_name]["permissions"]
     finally:
         shutil.rmtree(directory, ignore_errors=True)
+
+
+def _rendered_permissions(profile: PermissionProfile) -> list[dict[str, str]]:
+    return _rendered_role(profile)[1]
 
 
 class DeclarativePermissionProfileTest(unittest.TestCase):
@@ -110,6 +114,18 @@ class DeclarativePermissionProfileTest(unittest.TestCase):
         self.assertFalse(profile.allows("subagent", "general"))
         self.assertFalse(profile.allows("bash", "reviewer"))
 
+    def test_own_subagent_grant_uses_the_generated_role_id(self) -> None:
+        profile = PermissionProfile("/run/case")
+        profile.allow_own_subagent()
+
+        agent_name, permissions = _rendered_role(profile)
+
+        self.assertIn(
+            {"action": "subagent", "resource": agent_name, "effect": "allow"},
+            permissions,
+        )
+        self.assertFalse(profile.allows("subagent", "general"))
+
     def test_unsupported_actions_and_invalid_declarations_are_rejected(self) -> None:
         profile = PermissionProfile("/run/case")
 
@@ -165,6 +181,8 @@ class DeclarativePermissionProfileTest(unittest.TestCase):
                 },
             ),
         )
+        self.assertTrue(profile.allows("skill", "my-skill"))
+        self.assertFalse(profile.allows("skill", "other-skill"))
 
     def test_subagent_declarations_need_no_base_directory(self) -> None:
         profile = PermissionProfile()
@@ -183,6 +201,9 @@ class DeclarativePermissionProfileTest(unittest.TestCase):
                 {"action": "subagent", "resource": "reviewer", "effect": "allow"},
             ),
         )
+        self.assertTrue(profile.allows("subagent", "output-eval-target-abc"))
+        self.assertTrue(profile.allows("subagent", "reviewer"))
+        self.assertFalse(profile.allows("subagent", "general"))
 
     def test_composed_rules_use_deny_all_and_specificity_ordering(self) -> None:
         profile = PermissionProfile("/run/case")

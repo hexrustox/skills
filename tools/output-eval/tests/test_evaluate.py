@@ -722,7 +722,7 @@ class EvaluateLayoutTest(EvaluateTestCase):
         self.assertIn(
             {
                 "action": "subagent",
-                "resource": "output-eval-target-*",
+                "resource": agent_name,
                 "effect": "allow",
             },
             definition["permissions"],
