@@ -17,7 +17,7 @@ Run one skill's authored cases in isolation, read every result, and report. The 
   | 2 | At least one case errored, or the invocation or preflight was invalid. |
 
 - **Cleanup and warnings:** Cleanup finishes before the tool report is printed. Each subject states what is deleted. Intentional retention — `--keep` or evidence retained after a case or feedback failure — reports `Run root: <path> (kept)` without a retention warning. A failed required deletion leaves the root in place, reports it as `kept`, adds a `Warning: ...` line to the tool report, and leaves the exit code determined only by the cases. Tool report warnings appear only in the tool report; stderr is reserved for invocation and preflight errors.
-- **Report:** The tool report lists each case with its state, ID, duration, and any note, error, or diagnostic; output-eval also prints load status. Its Summary records the skill, passed, failed, and error counts, models, OpenCode version, total duration, runs, case path, and run root. `Runs` counts executed case repeats (`cases * repeats`) for both subjects. `Case path` is the description-trigger case JSON file or the output-eval directory containing its case directories. The tool report ends with `Run root: <path> (kept|deleted)`. In your response, state whether artifacts were kept or deleted, and end with the exit code.
+- **Report:** The tool report lists each case with its state, ID, duration, and any note, error, or diagnostic; output-eval also prints load status. Its Summary records the skill, passed, failed, and error counts, models, OpenCode version, total duration, runs, case path, and run root. `Runs` counts executed case repeats (`cases * repeats`) for both subjects. `Case path` points at the authored case file or case directory being evaluated. The tool report ends with `Run root: <path> (kept|deleted)`. In your response, state whether artifacts were kept or deleted, and end with the exit code.
 - **Advisory evidence:** Treat feedback, diagnoses, classifications, and recommendations as advisory evidence: verify each against the case results and artifacts, then mark it `refuted` (not supported), `immaterial` (supported but not significant enough to warrant a change), or `material` (significant enough to warrant a change). Recommend changes; edit the skill or cases only when the user asks.
 - **Common limits:** Results are specific to the models used and to the permission profile; a pass or fail does not generalize. Coverage is exactly one skill's authored suite; skills without a case file are not audited, and there is no repository-wide mode. Global OpenCode configuration, instructions, plugins, and globally installed skills can still influence a run and run with host authority.
 - **Permission-rule limits:** Permission profiles compose to OpenCode permission rules, not a hard sandbox: rules match paths lexically and do not resolve symlinks.
@@ -46,7 +46,7 @@ Run one skill's authored cases in isolation, read every result, and report. The 
 | `FAIL` | The target skill loaded, every assertion was graded, and at least one is false. This is a quality result. |
 | `ERROR` | No quality verdict: the target skill did not load, its call errored or stayed incomplete, the target role timed out, OpenCode failed before producing a result, a non-zero target role exit left no output and no workspace changes, the grader role timed out or failed, or the grade was missing, incomplete, or non-boolean. |
 
-With `--repeats`, each repeat runs independently in its own directory: `<case-id>` for repeat 1 and `<case-id>-2`, `<case-id>-3`, … for later repeats. Each repeat has a fresh workspace, target session, grader session, and grade. A repeat has the same states as a case and matches when it is PASS. Below each multi-repeat case line, every repeat gets a `Run N:` line with its state, load status, and duration, then its note, error, diagnostics, and assertion values. Case-level `load=LOADED` only when every repeat loaded the skill; otherwise case-level `load=ERROR`.
+With `--repeats`, each repeat runs in its own directory: `<case-id>` for repeat 1 and `<case-id>-2`, `<case-id>-3`, … for later repeats. A repeat has the same states as a case and matches when it is PASS. Below each multi-repeat case line, every repeat gets a `Run N:` line with its state, load status, and duration, then its note, error, diagnostics, and assertion values. Case-level `load=LOADED` only when every repeat loaded the skill; otherwise case-level `load=ERROR`.
 
 The load status separates triggering from quality: `load=ERROR` skips the grader and points at the skill, harness, or model rather than output quality. A target timeout is ERROR even when the skill call completed first.
 
@@ -59,7 +59,7 @@ The run root is deleted only when every repeat of every case passed, feedback su
 ### Limits
 
 - The target role is file-only. Shell is denied, so a skill that needs commands, package managers, git, or network access cannot be evaluated; neither can one that needs web access, subagents, MCP, questions, or image generation.
-- The target may read the skill and its workspace but may not edit the skill. Fixtures are copied into a fresh workspace per case repeat, and each repeat keeps a pre-target original workspace copy in `original/` for grader and feedback reference.
+- The target may read the skill and its workspace but may not edit the skill. Each repeat has a fresh workspace, target session, grader session, and grade. Fixtures are copied into the workspace, and each repeat keeps a pre-target original workspace copy in `original/` for grader and feedback reference.
 - Concurrent cases keep their own workspaces and configs but still share the global state.
 - The suite does not compare skills. Stability is reported only as repeat states and `matched=N/M`; there are no other statistics.
 
@@ -119,22 +119,22 @@ For a description change, include in the recommendation:
 
 - The current and proposed text.
 - The failing cases it targets and the risk to passing cases.
-- A proposal that keeps the description within 1024 characters.
+- A proposal that keeps the description within the character limit in `writing-skills.md` § Invocation.
 - Front-loaded words the invoking prompt is likely to use.
 - Generalized trigger wording that applies beyond the case prompt, with no case IDs.
 - One recommendation per failure.
 
 For a case change, include in the recommendation:
 
-- The current and proposed prompt or `expect`.
+- The current and proposed prompt, `expect`, or competitor selection (`competitors` and `available` as needed).
 - Why the case does not match the skill's promise.
 
 ### Limits
 
-- Probes receive the target runtime skill: `SKILL.md` and any existing `references/`, `scripts/`, `assets/`, and `agents/` directories. They also receive one generated sparse runtime skill for each competitor selected by that case, carrying only the declared name and description with a neutral generic body. `SPEC.md`, `tests/`, loose files, and unknown directories are not exposed.
-- Competitors are authored synthetic alternatives. Probes advertise them and permit loading them, but do not grade competitor execution, body, or output, and do not model a real installed skill catalogue or measure selection among actual neighbouring skills.
+- Probes receive the target runtime skill defined in `writing-skills.md` § Layout; `SPEC.md`, `tests/`, loose files, and unknown directories are not exposed. They also receive one generated sparse runtime skill for each competitor selected by that case, carrying only the declared name and description with a neutral generic body.
+- Competitors are authored synthetic alternatives. A probe advertises only each competitor's declared name and description, with a neutral generated body; it permits loading them but does not grade execution, body, or output, and does not model a real installed skill catalogue or measure selection among actual neighbouring skills.
 - Tests description triggering only; it does not test execution, supporting files, tool use after loading, or output quality.
 - User-invoked skills have no model-facing description or trigger cases, so they cannot be evaluated.
-- There are no fixtures, multi-turn conversations, or repository setup.
+- There are no fixtures or repository setup.
 - Evaluation applies the authored case file as-is: it does not enforce skill eligibility or case-file coverage. Run `validate` for those authoring checks.
 - The probe denies all actions except loading the target skill and the competitors advertised for that case.

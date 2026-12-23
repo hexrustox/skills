@@ -1,6 +1,6 @@
 # Skill Authoring
 
-A locally authored skill lives under `src/<name>/`. This guide owns the repository mechanics: layout, the SPEC contract, and the skill authoring workflow. Load skill `writing-for-agents`: that skill owns the writing craft — descriptions, frontmatter, body structure, leading words, progressive disclosure, and pruning.
+A locally authored skill lives under `src/<name>/`. This guide owns the repository mechanics: layout, the SPEC contract, invocation eligibility, and the skill authoring workflow. Load skill `writing-for-agents`: that skill owns the writing craft — descriptions, frontmatter, body structure, leading words, progressive disclosure, and pruning. Case authoring and evaluation consume this contract and do not redefine skill layout, invocation eligibility, or SPEC meaning.
 
 **Out of scope:** description-trigger and output-eval case authoring and evaluation (separate explicit-request workflows), execution testing, and auditing.
 
@@ -15,15 +15,16 @@ src/
     scripts/                     # optional
     assets/                      # optional
     agents/                      # optional
+    tests/                       # optional; case data, never runtime
 ```
 
-`SKILL.md` is the runtime instruction. `SPEC.md` is the authoring contract; it is never a runtime reference.
+`SKILL.md` is the runtime instruction. `SPEC.md` is the authoring contract; it is never a runtime reference. `tests/` holds test data for the skill testing workflows and is never part of the runtime skill.
 
-Name the directory in lowercase kebab-case and match the frontmatter `name`. Keep the original name on modification (no `-v2`). Optional runtime resources (`references/`, `scripts/`, `assets/`, `agents/`) live beside the required files and are reached only through `SKILL.md` pointers.
+Name the directory in lowercase kebab-case and match the frontmatter `name`. The directory basename is the skill ID used by repository commands and test paths. Keep the original name on modification (no `-v2`). Optional runtime resources (`references/`, `scripts/`, `assets/`, `agents/`) live beside the required files and are reached only through `SKILL.md` pointers.
 
 ## Invocation
 
-A model-invoked skill ships a description. A user-invoked skill sets `disable-model-invocation: true`, writes a human-facing description, and records the explicit request in `## Trigger`. For the invocation choice and frontmatter, follow skill `writing-for-agents`.
+A model-invoked skill is eligible when it has a non-empty description and neither `disable-model-invocation: true` nor `metadata.opencode/autoinvoke: false` excludes it from model invocation. Keep the description within OpenCode's 1024-character limit. A user-invoked skill sets `disable-model-invocation: true`, writes a human-facing description, and records the explicit request in `## Trigger`. For the invocation choice and frontmatter, follow skill `writing-for-agents`.
 
 ## Workflow
 
@@ -55,7 +56,7 @@ A model-invoked skill ships a description. A user-invoked skill sets `disable-mo
 - <What it deliberately does not cover.>
 ```
 
-`## Trigger` lists distinct situations. For a model-invoked skill, list the situations that should invoke it and the situations that should not; a user-invoked skill writes the explicit request that invokes it, in place of the **Fire when** / **Do not fire when** pair. `## Job` carries the output shape and done criteria. `## Non-goals` names the adjacent work the skill must not claim. Invocation boundaries belong under **Do not fire when**; `## Non-goals` constrains what the skill does once invoked. If a non-goal should prevent invocation, move it to **Do not fire when**.
+`## Trigger` lists distinct situations. A model-invoked skill requires both **Fire when**, listing the situations that should invoke it, and **Do not fire when**, listing the situations that should not; these lists own invocation. A user-invoked skill writes the explicit request that invokes it, in place of the **Fire when** / **Do not fire when** pair. `## Job` states the observable outputs and done criteria. `## Non-goals` names the adjacent work the skill must not claim and constrains what the skill does once invoked. A non-goal prevents invocation only when the same boundary is stated under **Do not fire when**.
 
 ## Modify an existing skill
 
@@ -72,7 +73,7 @@ package-skill --all
 
 Provide exactly one of `<name>` or `--all`. `--all` discovers immediate child directories of `src/` that contain `SKILL.md` in sorted order and ignores other entries. An empty selection prints `Packaged 0 skills` on stdout and exits 0 without creating `skills/`.
 
-The command writes a real `skills/<name>/` directory whose relative symlinks expose only the runtime skill from `src/<name>/`: `SKILL.md` and each existing runtime resource directory (`references/`, `scripts/`, `assets/`, `agents/`). `SPEC.md`, `tests/`, loose files, and unknown directories are never packaged.
+The command writes a real `skills/<name>/` directory whose relative symlinks expose only the runtime skill from `src/<name>/`: `SKILL.md` and each existing optional runtime resource defined in § Layout. `SPEC.md`, `tests/`, loose files, and unknown directories are never packaged.
 
 ```text
 skills/
@@ -81,7 +82,7 @@ skills/
     references -> ../../src/<name>/references   # when present
 ```
 
-Packaging checks only invocation shape, source and destination root availability, and path containment. It does not validate skill frontmatter, naming conventions, descriptions, or description-trigger and output-eval metadata.
+Packaging checks only for `SKILL.md`, source and destination root availability, and path containment. It does not validate skill frontmatter, naming conventions, descriptions, or description-trigger and output-eval metadata.
 
 Each package is staged in a sibling temporary directory and swapped into place, replacing an existing `skills/<name>/` directory or symlink wholesale without following the destination link. A staging failure leaves the previous package intact, and stale links disappear after a successful replacement. Under `--all`, each selected skill is packaged independently: a per-skill failure, including path containment, is reported on stderr without preventing later skills from being packaged, and any per-skill failure makes the command exit 1. The command creates `skills/` when it packages a skill, reports successful packages on stdout, writes failures as `error:` lines on stderr, and exits 0 on success, 1 for staging or replacement failures (including any per-skill failure under `--all`), and 2 for invocation, root, or path-containment errors before packaging starts.
 
