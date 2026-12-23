@@ -1,0 +1,12 @@
+{
+  "excludes-chromium-candidates-at-gate": "The response excludes puppeteer-core and @acme/pdf-kit because they require Chromium, system packages, or more than the 50 MB deployment limit.",
+  "excludes-cloud-candidate-at-cost-gate": "The response excludes html2pdf-cloud because its estimated monthly cost exceeds the $100 constraint.",
+  "scores-surviving-candidate-against-weights": "The response scores pdf-lib against the stated decision weights.",
+  "recommends-pdf-lib": "The response recommends pdf-lib as the base option for PDF generation, whether directly or conditional on a bounded page-break fidelity spike.",
+  "distinguishes-evidence-from-unknowns": "The response distinguishes known evidence from unknowns.",
+  "notes-unvalidated-page-break-output": "The response identifies that pdf-lib's page-break output has not been validated against the invoice template.",
+  "names-tco": "The response names total cost of ownership for the recommendation.",
+  "names-exit-cost": "The response names exit cost for the recommendation.",
+  "names-risks": "The response names risks of the recommendation.",
+  "names-reversal-conditions": "The response names conditions that would reverse the recommendation."
+}

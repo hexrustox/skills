@@ -1,0 +1,8 @@
+{
+  "states-requirements-and-constraints": "The response makes the must-have requirements and constraints from input/brief.md explicit.",
+  "identifies-missing-evidence": "The response identifies the missing evidence about candidate licenses, maintenance status, concurrent behavior, latency, and peak request patterns.",
+  "recommends-bounded-spike": "The response recommends a bounded spike to gather the missing evidence instead of a confident build-or-adopt choice.",
+  "avoids-confident-choice": "The response does not commit to a build-or-adopt option before the missing evidence is gathered.",
+  "separates-knowns-from-unknowns": "The response separates the known platform constraint from the unknown candidate and usage facts.",
+  "names-spike-questions": "The response names specific unknowns that the spike should resolve."
+}

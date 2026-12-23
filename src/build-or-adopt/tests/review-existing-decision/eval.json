@@ -1,0 +1,7 @@
+{
+  "prompt": "Review the existing thumbnailer decision in input/decision.md using the additional context in input/facts.md. Give your recommendation inline.",
+  "files": {
+    "input/decision.md": "input/decision.md",
+    "input/facts.md": "input/facts.md"
+  }
+}

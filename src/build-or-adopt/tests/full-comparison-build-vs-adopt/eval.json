@@ -1,0 +1,6 @@
+{
+  "prompt": "Decide whether we should build CSV import support in-house or adopt an existing option. Use the context in input/brief.md and give your recommendation inline.",
+  "files": {
+    "input/brief.md": "input/brief.md"
+  }
+}

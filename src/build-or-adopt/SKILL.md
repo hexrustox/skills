@@ -22,9 +22,11 @@ Turns a capability need into an inline recommendation: build in-house or adopt a
 6. **Decide and report inline.** Recommend adopting when a candidate clears the gates and its TCO and risk beat building over the expected lifespan. Recommend building when no candidate clears the gates, the capability is a core differentiator needing deep control, or adoption TCO and exit risk exceed building. When a surviving candidate's lead is inside the evidence noise, say so; when an unknown could change the winner, recommend a bounded spike that names the question it must answer. Done when the report answers:
 
    - **Recommendation:** build, adopt `<candidate>`, or spike first.
+   - **Requirements and constraints:** the must-have requirements, hard constraints, and decision weights the recommendation applies.
    - **Why:** the decisive requirement, gate, or TCO evidence in two or three sentences.
    - **Runner-up:** the closest option and what would make it win.
-   - **Comparison:** candidates with gate result, decisive evidence, and TCO/exit risk.
+   - **Comparison:** candidates with gate result and decisive evidence.
+   - **Cost:** total cost of ownership over the expected lifespan (upfront build or integration effort plus ongoing maintenance, upgrades, and operational burden) and exit cost.
    - **Risks and mitigations:** including an exit path when adopting.
    - **Revisit when:** requirements, scale, maintenance, or constraints change enough to reverse the decision.
 
