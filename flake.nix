@@ -31,6 +31,8 @@
             "/tmp/skill-description-trigger:/tmp/skill-description-trigger"
             "-v"
             "/tmp/output-eval:/tmp/output-eval"
+            "-v"
+            "/tmp/project-skills:/tmp/project-skills"
           ];
           wrappers = [
             "description-trigger"
@@ -39,7 +41,9 @@
             "uv"
           ];
           preShellHook = ''
-            mkdir -p /tmp/skill-description-trigger /tmp/output-eval
+            mkdir -p /tmp/skill-description-trigger /tmp/output-eval /tmp/project-skills
+            export TEMP=/tmp/project-skills
+            export TEMPDIR=/tmp/project-skills
           '';
         };
         container = pkgs.mkShellNoCC {
@@ -52,6 +56,8 @@
           shellHook = ''
             export PATH="$HOME/.local/bin:$PATH"
             export SSL_CERT_FILE="${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
+            export TEMP=/tmp/project-skills
+            export TEMPDIR=/tmp/project-skills
           '';
         };
       };
