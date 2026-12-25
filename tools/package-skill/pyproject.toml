@@ -1,7 +1,7 @@
 [project]
 name = "package-skill"
 version = "0.1.0"
-description = "Package runtime skills as symlinked directories under skills/."
+description = "Package runtime skills as copied directories under skills/."
 requires-python = ">=3.11"
 dependencies = ["skill-staging"]
 

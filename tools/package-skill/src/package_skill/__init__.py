@@ -1,1 +1,1 @@
-"""Package runtime skills as symlinked directories under skills/."""
+"""Package runtime skills as copied directories under skills/."""

@@ -26,13 +26,16 @@ def test_help_documents_the_skill_name_and_all_option(
     assert "--all" in result.stdout
 
 
-def test_packages_one_skill_with_relative_runtime_links(
+def test_packages_one_skill_as_self_contained_copied_tree(
     run_package_cli: CliRunner,
     root: Path,
     source: Path,
     populate_runtime: Callable[[Path], None],
 ) -> None:
     populate_runtime(source)
+    nested = source / "references" / "nested" / "deep.md"
+    nested.parent.mkdir()
+    nested.write_text("deep\n", encoding="utf-8")
     assert not (root / "skills").exists()
 
     result = run_package_cli("my-skill")
@@ -48,21 +51,42 @@ def test_packages_one_skill_with_relative_runtime_links(
         "references",
         "scripts",
     ]
-    for name in ("SKILL.md", "references", "scripts"):
-        link = package / name
-        assert link.is_symlink()
-        target = os.readlink(link)
-        assert not os.path.isabs(target)
-        assert link.resolve() == (source / name).resolve()
+    assert (package / "SKILL.md").is_file()
+    assert not (package / "SKILL.md").is_symlink()
+    for name in ("references", "scripts"):
+        copied = package / name
+        assert copied.is_dir()
+        assert not copied.is_symlink()
+    copied_files = (
+        package / "SKILL.md",
+        package / "references" / "guide.md",
+        package / "references" / "nested" / "deep.md",
+        package / "scripts" / "run.sh",
+    )
+    for path in copied_files:
+        assert path.is_file()
+        assert not path.is_symlink()
     assert not (package / "SPEC.md").exists()
     assert not (package / "tests").exists()
     assert not (package / "notes.txt").exists()
     assert not (package / "unknown").exists()
+    assert (package / "SKILL.md").read_text(encoding="utf-8") == "manifest\n"
+    assert (package / "references" / "guide.md").read_text(
+        encoding="utf-8"
+    ) == "guide\n"
+    assert (package / "references" / "nested" / "deep.md").read_text(
+        encoding="utf-8"
+    ) == "deep\n"
+    assert (package / "scripts" / "run.sh").read_text(encoding="utf-8") == "#!/bin/sh\n"
+
+    (source / "references" / "guide.md").write_text("updated\n", encoding="utf-8")
     assert (package / "references" / "guide.md").read_text(
         encoding="utf-8"
     ) == "guide\n"
 
-    (source / "references" / "guide.md").write_text("updated\n", encoding="utf-8")
+    result = run_package_cli("my-skill")
+
+    assert result.returncode == 0, result.stderr
     assert (package / "references" / "guide.md").read_text(
         encoding="utf-8"
     ) == "updated\n"
@@ -402,7 +426,11 @@ def test_all_packages_discovered_skills_in_sorted_order(
     ]
     for name in ("alpha-skill", "my-skill", "zeta-skill"):
         package = skills / name
-        assert (package / "SKILL.md").is_symlink()
+        manifest = package / "SKILL.md"
+        assert package.is_dir()
+        assert not package.is_symlink()
+        assert manifest.is_file()
+        assert not manifest.is_symlink()
 
 
 def test_all_with_no_skills_is_a_zero_package_noop(

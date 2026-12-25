@@ -173,13 +173,15 @@ def test_create_probe_staging_filesystem_failure_carries_probe_context(
     probe_planned: PlannedRepeat,
     probe_directory: Path,
 ) -> None:
-    (probe_skill / "SKILL.md").unlink()
-
-    with pytest.raises(ProbeError) as caught:
+    with (
+        mock.patch("skill_staging.shutil.copy2", side_effect=OSError("disk full")),
+        pytest.raises(ProbeError) as caught,
+    ):
         create_probe(probe_skill, "my-skill", probe_run_root, probe_planned)
 
     assert f"could not prepare probe directory {probe_directory}:" in str(caught.value)
-    assert isinstance(caught.value.__cause__, FileNotFoundError)
+    assert "disk full" in str(caught.value)
+    assert isinstance(caught.value.__cause__, OSError)
     probe = caught.value.probe
     assert probe is not None
     assert probe.directory == probe_directory

@@ -25,25 +25,11 @@ def stage_skill_with_spec(skill_dir: Path, destination: Path) -> None:
     _stage(skill_dir, destination, include_spec=True)
 
 
-def link_runtime_skill(skill_dir: Path, destination: Path) -> None:
-    """Link a skill's manifest and runtime resources into a real directory."""
+def _stage(skill_dir: Path, destination: Path, *, include_spec: bool) -> None:
     manifest = _manifest(skill_dir)
     if not manifest.is_file():
         raise StagingError(f"skill manifest must be a regular file: {manifest}")
-    runtime_sources = [
-        source
-        for name in RUNTIME_DIRECTORIES
-        if (source := _runtime_source(skill_dir, name)) is not None
-    ]
     destination.mkdir(parents=True)
-    _link_relative(manifest, destination / SKILL_FILE)
-    for source in runtime_sources:
-        _link_relative(source, destination / source.name)
-
-
-def _stage(skill_dir: Path, destination: Path, *, include_spec: bool) -> None:
-    destination.mkdir(parents=True)
-    manifest = _manifest(skill_dir)
     shutil.copy2(manifest, destination / SKILL_FILE)
     if include_spec:
         spec = skill_dir / SPEC_FILE
@@ -76,11 +62,6 @@ def _runtime_source(skill_dir: Path, name: str) -> Path | None:
     return source
 
 
-def _link_relative(source: Path, link: Path) -> None:
-    target = os.path.relpath(source.resolve(), link.parent.resolve())
-    os.symlink(target, link)
-
-
 def _require_no_symlinks(directory: Path) -> None:
     for root, directories, files in os.walk(directory, followlinks=False):
         for name in (*directories, *files):
@@ -96,7 +77,6 @@ __all__ = [
     "SKILL_FILE",
     "SPEC_FILE",
     "StagingError",
-    "link_runtime_skill",
     "stage_runtime_skill",
     "stage_skill_with_spec",
 ]

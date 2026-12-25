@@ -9,7 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from skill_staging import SKILL_FILE, StagingError, link_runtime_skill
+from skill_staging import SKILL_FILE, StagingError, stage_runtime_skill
 
 
 class UsageError(Exception):
@@ -24,7 +24,7 @@ def main(argv: list[str] | None = None) -> int:
     """Run the command-line interface."""
     parser = argparse.ArgumentParser(
         prog="package-skill",
-        description="Package runtime skills as symlinked directories under skills/.",
+        description="Package runtime skills as copied directories under skills/.",
     )
     parser.add_argument(
         "skill_name",
@@ -58,7 +58,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def package_skill(skill_name: str) -> Path:
-    """Package one skill from src/ into a symlinked directory under skills/."""
+    """Package one skill from src/ into a copied directory under skills/."""
     root = _repository_root()
     return _package_skill_from_root(root, skill_name)
 
@@ -213,7 +213,7 @@ def _stage_and_replace(source: Path, destination: Path, skill_name: str) -> None
     skills_root = destination.parent
     staging = _unique_sibling(skills_root, skill_name, "stage")
     try:
-        link_runtime_skill(source, staging)
+        stage_runtime_skill(source, staging)
     except (OSError, StagingError) as error:
         _discard(staging)
         raise PackageError(f"could not stage skill {skill_name}: {error}") from error

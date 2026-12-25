@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 from skill_staging import (
     StagingError,
-    link_runtime_skill,
     stage_runtime_skill,
     stage_skill_with_spec,
 )
@@ -18,7 +17,6 @@ from skill_staging import (
 STAGING_OPERATIONS = [
     pytest.param(stage_runtime_skill, id="operation=runtime"),
     pytest.param(stage_skill_with_spec, id="operation=with-spec"),
-    pytest.param(link_runtime_skill, id="operation=link"),
 ]
 
 
@@ -111,102 +109,6 @@ def test_copies_empty_runtime_resource_directories(
     assert not (destination / "assets").exists()
 
 
-def test_links_manifest_and_runtime_resources_with_exclusions(
-    skill: Path,
-    destination: Path,
-) -> None:
-    populate_skill(skill)
-
-    link_runtime_skill(skill, destination)
-
-    assert destination.is_dir()
-    assert not destination.is_symlink()
-    assert sorted(path.name for path in destination.iterdir()) == [
-        "SKILL.md",
-        "agents",
-        "assets",
-        "references",
-        "scripts",
-    ]
-    assert (destination / "SKILL.md").read_text(encoding="utf-8") == "manifest\n"
-    assert os.path.samefile(
-        destination / "scripts" / "run.sh",
-        skill / "scripts" / "run.sh",
-    )
-    assert not (destination / "SPEC.md").exists()
-    assert not (destination / "tests").exists()
-    assert not (destination / "notes.txt").exists()
-    assert not (destination / "unknown").exists()
-
-
-@pytest.mark.parametrize(
-    "entry",
-    ["SKILL.md", "agents", "assets", "references", "scripts"],
-    ids=[
-        "entry=SKILL.md",
-        "entry=agents",
-        "entry=assets",
-        "entry=references",
-        "entry=scripts",
-    ],
-)
-def test_linked_entries_use_relative_symlinks_to_their_sources(
-    skill: Path,
-    destination: Path,
-    entry: str,
-) -> None:
-    populate_skill(skill)
-
-    link_runtime_skill(skill, destination)
-
-    link = destination / entry
-    assert link.is_symlink()
-    target = os.readlink(link)
-    assert not os.path.isabs(target)
-    assert link.resolve() == (skill / entry).resolve()
-
-
-def test_links_only_the_manifest_when_no_runtime_resources_exist(
-    skill: Path,
-    destination: Path,
-) -> None:
-    link_runtime_skill(skill, destination)
-
-    assert sorted(path.name for path in destination.iterdir()) == ["SKILL.md"]
-    assert (destination / "SKILL.md").is_symlink()
-
-
-def test_links_empty_runtime_resource_directories(
-    skill: Path,
-    destination: Path,
-) -> None:
-    (skill / "references").mkdir()
-    (skill / "agents").mkdir()
-
-    link_runtime_skill(skill, destination)
-
-    assert (destination / "references").is_symlink()
-    assert (destination / "agents").is_symlink()
-    assert not (destination / "scripts").exists()
-    assert not (destination / "assets").exists()
-
-
-def test_links_resolve_when_destination_has_a_symlinked_ancestor(
-    tmp_path: Path,
-    skill: Path,
-) -> None:
-    real_parent = tmp_path / "real" / "deep" / "nested"
-    real_parent.mkdir(parents=True)
-    alias = tmp_path / "alias"
-    os.symlink(real_parent, alias)
-    destination = alias / "my-skill"
-
-    link_runtime_skill(skill, destination)
-
-    assert (destination / "SKILL.md").resolve() == (skill / "SKILL.md").resolve()
-    assert (destination / "SKILL.md").read_text(encoding="utf-8") == "manifest\n"
-
-
 def test_copies_runtime_skill_plus_spec_and_excludes_non_runtime_entries(
     skill: Path,
     destination: Path,
@@ -269,17 +171,37 @@ def test_omits_the_spec_when_absent(
     ) == ["SKILL.md", "references/guide.md"]
 
 
-def test_missing_manifest_is_rejected_by_link_staging(
+@pytest.mark.parametrize("stage", STAGING_OPERATIONS)
+def test_missing_manifest_is_rejected_before_creating_destination(
     skill: Path,
     destination: Path,
+    stage: Callable[[Path, Path], None],
 ) -> None:
     manifest = skill / "SKILL.md"
     manifest.unlink()
 
     with pytest.raises(StagingError) as raised:
-        link_runtime_skill(skill, destination)
+        stage(skill, destination)
 
     assert str(raised.value) == f"skill manifest must be a regular file: {manifest}"
+    assert not destination.exists()
+
+
+@pytest.mark.parametrize("stage", STAGING_OPERATIONS)
+def test_non_regular_manifest_is_rejected_before_creating_destination(
+    skill: Path,
+    destination: Path,
+    stage: Callable[[Path, Path], None],
+) -> None:
+    manifest = skill / "SKILL.md"
+    manifest.unlink()
+    manifest.mkdir()
+
+    with pytest.raises(StagingError) as raised:
+        stage(skill, destination)
+
+    assert str(raised.value) == f"skill manifest must be a regular file: {manifest}"
+    assert not destination.exists()
 
 
 @pytest.mark.parametrize("stage", STAGING_OPERATIONS)
