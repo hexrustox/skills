@@ -38,7 +38,7 @@ To run one test file or one test item with ordinary pytest targeting, for exampl
 
 ```sh
 uv run pytest -v output-eval/tests/test_validate.py
-uv run pytest output-eval/tests/test_cli.py::CliSmokeTest::test_help_runs_from_outside_the_project
+uv run pytest output-eval/tests/test_cli.py::test_help_runs_from_outside_the_project
 ```
 
 Done when the checks and every changed package's tests pass.
