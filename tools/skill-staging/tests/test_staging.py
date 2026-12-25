@@ -33,56 +33,105 @@ def destination(tmp_path: Path) -> Path:
     return tmp_path / "staged" / "my-skill"
 
 
-def populate_skill(skill: Path) -> None:
-    (skill / "SPEC.md").write_text("spec\n", encoding="utf-8")
-    (skill / "notes.txt").write_text("loose\n", encoding="utf-8")
-    (skill / "tests").mkdir()
-    (skill / "tests" / "secret.md").write_text("case data\n", encoding="utf-8")
-    (skill / "unknown").mkdir()
-    (skill / "unknown" / "file.md").write_text("unknown\n", encoding="utf-8")
-    for name in ("references", "scripts", "assets", "agents"):
-        (skill / name).mkdir()
-    (skill / "references" / "guide.md").write_text("guide\n", encoding="utf-8")
-    (skill / "scripts" / "run.sh").write_text("#!/bin/sh\n", encoding="utf-8")
-    (skill / "assets" / "logo.txt").write_text("logo\n", encoding="utf-8")
-    (skill / "agents" / "helper.md").write_text("helper\n", encoding="utf-8")
-
-
-def test_copies_manifest_and_runtime_resources_with_modes_and_exclusions(
+def test_runtime_staging_copies_manifest_and_resources(
     skill: Path,
     destination: Path,
 ) -> None:
-    populate_skill(skill)
-    (skill / "SKILL.md").chmod(0o640)
-    (skill / "references" / "guide.md").chmod(0o600)
-    (skill / "scripts" / "run.sh").chmod(0o755)
+    (skill / "agents").mkdir()
+    (skill / "agents" / "helper.md").write_text("helper\n", encoding="utf-8")
+    (skill / "assets").mkdir()
+    (skill / "assets" / "logo.txt").write_text("logo\n", encoding="utf-8")
+    (skill / "references").mkdir()
+    (skill / "references" / "guide.md").write_text("guide\n", encoding="utf-8")
+    (skill / "scripts").mkdir()
+    (skill / "scripts" / "run.sh").write_text("#!/bin/sh\n", encoding="utf-8")
 
     stage_runtime_skill(skill, destination)
 
-    assert sorted(
+    staged_files = sorted(
         path.relative_to(destination).as_posix()
         for path in destination.rglob("*")
         if path.is_file()
-    ) == [
+    )
+    expected_files = [
         "SKILL.md",
         "agents/helper.md",
         "assets/logo.txt",
         "references/guide.md",
         "scripts/run.sh",
     ]
-    assert (destination / "SKILL.md").read_text(encoding="utf-8") == "manifest\n"
-    assert (destination / "scripts" / "run.sh").read_text(
-        encoding="utf-8"
-    ) == "#!/bin/sh\n"
-    assert stat.S_IMODE((destination / "SKILL.md").stat().st_mode) == 0o640
-    assert (
-        stat.S_IMODE((destination / "references" / "guide.md").stat().st_mode) == 0o600
+    assert staged_files == expected_files, (
+        f"staged runtime files: expected {expected_files}; actual {staged_files}"
     )
-    assert stat.S_IMODE((destination / "scripts" / "run.sh").stat().st_mode) == 0o755
-    assert not (destination / "SPEC.md").exists()
-    assert not (destination / "tests").exists()
-    assert not (destination / "notes.txt").exists()
-    assert not (destination / "unknown").exists()
+    manifest = (destination / "SKILL.md").read_text(encoding="utf-8")
+    assert manifest == "manifest\n", (
+        f"staged SKILL.md from manifest: expected 'manifest\\n'; actual {manifest!r}"
+    )
+    script = (destination / "scripts" / "run.sh").read_text(encoding="utf-8")
+    assert script == "#!/bin/sh\n", (
+        f"staged scripts/run.sh content: expected '#!/bin/sh\\n'; actual {script!r}"
+    )
+
+
+def test_runtime_staging_preserves_file_modes(
+    skill: Path,
+    destination: Path,
+) -> None:
+    (skill / "SKILL.md").chmod(0o640)
+    (skill / "references").mkdir()
+    (skill / "references" / "guide.md").write_text("guide\n", encoding="utf-8")
+    (skill / "references" / "guide.md").chmod(0o600)
+    (skill / "scripts").mkdir()
+    (skill / "scripts" / "run.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+    (skill / "scripts" / "run.sh").chmod(0o755)
+
+    stage_runtime_skill(skill, destination)
+
+    manifest_mode = stat.S_IMODE((destination / "SKILL.md").stat().st_mode)
+    assert manifest_mode == 0o640, (
+        f"staged SKILL.md mode from 0o640: expected 0o640; actual {manifest_mode:#o}"
+    )
+    guide_mode = stat.S_IMODE((destination / "references" / "guide.md").stat().st_mode)
+    assert guide_mode == 0o600, (
+        f"staged references/guide.md mode from 0o600: "
+        f"expected 0o600; actual {guide_mode:#o}"
+    )
+    script_mode = stat.S_IMODE((destination / "scripts" / "run.sh").stat().st_mode)
+    assert script_mode == 0o755, (
+        f"staged scripts/run.sh mode from 0o755: "
+        f"expected 0o755; actual {script_mode:#o}"
+    )
+
+
+def test_runtime_staging_omits_non_runtime_entries(
+    skill: Path,
+    destination: Path,
+) -> None:
+    (skill / "SPEC.md").write_text("spec\n", encoding="utf-8")
+    (skill / "notes.txt").write_text("loose\n", encoding="utf-8")
+    (skill / "tests").mkdir()
+    (skill / "tests" / "secret.md").write_text("case data\n", encoding="utf-8")
+    (skill / "unknown").mkdir()
+    (skill / "unknown" / "file.md").write_text("unknown\n", encoding="utf-8")
+
+    stage_runtime_skill(skill, destination)
+
+    spec = destination / "SPEC.md"
+    assert not spec.exists(), (
+        f"runtime staging of SPEC.md: expected absent at {spec}; actual present"
+    )
+    tests = destination / "tests"
+    assert not tests.exists(), (
+        f"runtime staging of tests/: expected absent at {tests}; actual present"
+    )
+    notes = destination / "notes.txt"
+    assert not notes.exists(), (
+        f"runtime staging of notes.txt: expected absent at {notes}; actual present"
+    )
+    unknown = destination / "unknown"
+    assert not unknown.exists(), (
+        f"runtime staging of unknown/: expected absent at {unknown}; actual present"
+    )
 
 
 def test_copies_only_the_manifest_when_no_runtime_resources_exist(
@@ -109,36 +158,28 @@ def test_copies_empty_runtime_resource_directories(
     assert not (destination / "assets").exists()
 
 
-def test_copies_runtime_skill_plus_spec_and_excludes_non_runtime_entries(
+def test_with_spec_staging_copies_manifest_spec_and_resources(
     skill: Path,
     destination: Path,
 ) -> None:
     (skill / "SPEC.md").write_text("spec\n", encoding="utf-8")
-    (skill / "SPEC.md").chmod(0o600)
-    (skill / "notes.txt").write_text("loose\n", encoding="utf-8")
-    (skill / "tests").mkdir()
-    (skill / "tests" / "secret.md").write_text("case data\n", encoding="utf-8")
-    (skill / "unknown").mkdir()
-    (skill / "unknown" / "file.md").write_text("unknown\n", encoding="utf-8")
-    (skill / "references").mkdir()
-    (skill / "references" / "guide.md").write_text("guide\n", encoding="utf-8")
-    script = skill / "scripts"
-    script.mkdir()
-    run = script / "run.sh"
-    run.write_text("#!/bin/sh\n", encoding="utf-8")
-    run.chmod(0o755)
-    (skill / "assets").mkdir()
-    (skill / "assets" / "logo.txt").write_text("logo\n", encoding="utf-8")
     (skill / "agents").mkdir()
     (skill / "agents" / "helper.md").write_text("helper\n", encoding="utf-8")
+    (skill / "assets").mkdir()
+    (skill / "assets" / "logo.txt").write_text("logo\n", encoding="utf-8")
+    (skill / "references").mkdir()
+    (skill / "references" / "guide.md").write_text("guide\n", encoding="utf-8")
+    (skill / "scripts").mkdir()
+    (skill / "scripts" / "run.sh").write_text("#!/bin/sh\n", encoding="utf-8")
 
     stage_skill_with_spec(skill, destination)
 
-    assert sorted(
+    staged_files = sorted(
         path.relative_to(destination).as_posix()
         for path in destination.rglob("*")
         if path.is_file()
-    ) == [
+    )
+    expected_files = [
         "SKILL.md",
         "SPEC.md",
         "agents/helper.md",
@@ -146,13 +187,66 @@ def test_copies_runtime_skill_plus_spec_and_excludes_non_runtime_entries(
         "references/guide.md",
         "scripts/run.sh",
     ]
-    assert (destination / "SKILL.md").read_text(encoding="utf-8") == "manifest\n"
-    assert (destination / "SPEC.md").read_text(encoding="utf-8") == "spec\n"
-    assert stat.S_IMODE((destination / "SPEC.md").stat().st_mode) == 0o600
-    assert stat.S_IMODE((destination / "scripts" / "run.sh").stat().st_mode) == 0o755
-    assert not (destination / "tests").exists()
-    assert not (destination / "notes.txt").exists()
-    assert not (destination / "unknown").exists()
+    assert staged_files == expected_files, (
+        f"staged with-spec files: expected {expected_files}; actual {staged_files}"
+    )
+    manifest = (destination / "SKILL.md").read_text(encoding="utf-8")
+    assert manifest == "manifest\n", (
+        f"staged SKILL.md from manifest: expected 'manifest\\n'; actual {manifest!r}"
+    )
+    spec = (destination / "SPEC.md").read_text(encoding="utf-8")
+    assert spec == "spec\n", (
+        f"staged SPEC.md content: expected 'spec\\n'; actual {spec!r}"
+    )
+
+
+def test_with_spec_staging_preserves_file_modes(
+    skill: Path,
+    destination: Path,
+) -> None:
+    (skill / "SPEC.md").write_text("spec\n", encoding="utf-8")
+    (skill / "SPEC.md").chmod(0o600)
+    (skill / "scripts").mkdir()
+    (skill / "scripts" / "run.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+    (skill / "scripts" / "run.sh").chmod(0o755)
+
+    stage_skill_with_spec(skill, destination)
+
+    spec_mode = stat.S_IMODE((destination / "SPEC.md").stat().st_mode)
+    assert spec_mode == 0o600, (
+        f"staged SPEC.md mode from 0o600: expected 0o600; actual {spec_mode:#o}"
+    )
+    script_mode = stat.S_IMODE((destination / "scripts" / "run.sh").stat().st_mode)
+    assert script_mode == 0o755, (
+        f"staged scripts/run.sh mode from 0o755: "
+        f"expected 0o755; actual {script_mode:#o}"
+    )
+
+
+def test_with_spec_staging_omits_non_runtime_entries(
+    skill: Path,
+    destination: Path,
+) -> None:
+    (skill / "notes.txt").write_text("loose\n", encoding="utf-8")
+    (skill / "tests").mkdir()
+    (skill / "tests" / "secret.md").write_text("case data\n", encoding="utf-8")
+    (skill / "unknown").mkdir()
+    (skill / "unknown" / "file.md").write_text("unknown\n", encoding="utf-8")
+
+    stage_skill_with_spec(skill, destination)
+
+    tests = destination / "tests"
+    assert not tests.exists(), (
+        f"with-spec staging of tests/: expected absent at {tests}; actual present"
+    )
+    notes = destination / "notes.txt"
+    assert not notes.exists(), (
+        f"with-spec staging of notes.txt: expected absent at {notes}; actual present"
+    )
+    unknown = destination / "unknown"
+    assert not unknown.exists(), (
+        f"with-spec staging of unknown/: expected absent at {unknown}; actual present"
+    )
 
 
 def test_omits_the_spec_when_absent(
