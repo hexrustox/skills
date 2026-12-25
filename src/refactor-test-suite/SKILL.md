@@ -6,11 +6,11 @@ disable-model-invocation: true
 
 # Refactor Test Suite
 
-Restructure existing tests within or across files without changing what they prove. `writing-tests` builds one test body and stops at cross-test structure; this skill owns that structure and keeps `writing-tests` as the acceptance bar for every resulting body.
+Restructure existing tests within or across files without changing what they prove. `writing-tests` builds one test body and stops at cross-test structure; this skill owns that structure and keeps `writing-tests` as the acceptance bar for every resulting body. Standalone deletion of low-value tests belongs to `remove-trivial-tests`; removing a duplicate here is only a structural move.
 
 A **claim** is what a test proves: its condition, expected outcomes, the seam where the act crosses, guards, and required negative effects. Its evidence is the assertions and messages that distinguish the outcome from a plausible wrong one. A refactor changes arrangement, names, grouping, or execution while preserving every claim at equal or greater evidentiary strength.
 
-A passing run confirms that the tests execute. The claim mapping proves that the refactor preserved them.
+A passing run confirms that the tests execute. The claim mapping and baseline runs prove that the refactor preserved them; preservation is never proved by breaking production code or mutating a test.
 
 ## Workflow
 
@@ -24,11 +24,11 @@ A passing run confirms that the tests execute. The claim mapping proves that the
 
 5. **Find candidates.** Look for hidden arrangement, several claims under one act, identical claim shapes repeated by input, fixture chains and helpers that hide outcome-bearing data, history-shaped file grouping, and state shared across tests. Apply the deletion test to a suspected helper: removing it should either concentrate incidental setup across its consumers or reveal that it was hiding part of the claim. Done when each candidate names its files, claims, friction, and structural move.
 
-6. **Report in the session.** Present each candidate inline with files, claims, problem, proposed change, compact before/after code, and what remains preserved. Give it `Strong`, `Worth exploring`, or `Speculative`. End with a **Top recommendation**, then ask which candidate to explore. Done when the report is in the conversation and no test has changed.
+6. **Report in the session.** Present each candidate inline with files, claims, friction, structural move, compact before/after code, and what remains preserved. Give it `Strong`, `Worth exploring`, or `Speculative`. End with a **Top recommendation**, then ask which candidate to explore. Done when the report is in the conversation and no test has changed.
 
 7. **Settle the chosen structure.** Use the `grilling` skill to work through claim boundaries, names, helper scope, file ownership, and framework constraints. Stop and name the boundary if preserving a claim would require changing behavior, seam, mocking approach, or production code. Done when the chosen move and every placement and sharing decision are settled.
 
-8. **Refactor and verify.** Apply the move below, then load `writing-tests` for every test body created or substantially rewritten. Map the old claims to their surviving counterparts before trusting a run. Run each affected test alone and with the suite; match the baseline outcome, including the recorded failure signature. Confirm the diff touches only tests and test support. Done when every touched body meets `writing-tests`, both runs match the baseline, and no production, framework, configuration, or CI file changed.
+8. **Refactor and verify.** Apply the move below, then load `writing-tests` for every test body created or substantially rewritten. Map the old claims to their surviving counterparts before trusting a run. Run each affected test alone and with the suite; match the baseline outcome, including the recorded failure signature. Confirm the diff touches only tests and test support. Done when every touched body meets `writing-tests`, both runs match the baseline, and the diff leaves production code, test framework, configuration, coverage policy, and CI unchanged.
 
 9. **Review the diff independently.** Dispatch a fresh-context, read-only subagent with the recorded starting revision. Have it compare the working tree against that revision using version control, read the full original and current files to reconstruct each claim, follow tests that moved or were renamed, and compare conditions, expected values, assertion strength and messages, guards, negative effects, doubles, seams, and isolation. It reports `pass` or `revise`, with each finding as `<file>:<line> — <claim change>. <evidence>`. It does not propose further refactors, assess coverage, edit files, or force failures. Repair any drift, rerun the affected tests, and obtain a fresh pass. Done when the reviewer confirms every original claim survives with its evidence.
 
@@ -46,4 +46,4 @@ A passing run confirms that the tests execute. The claim mapping proves that the
 
 **Consolidate duplicate claims.** Remove a duplicate only when every claim it proves survives elsewhere with equal or stronger evidence, including guards and negative effects. Prefer keeping the test whose failure identifies the cause most directly.
 
-Across every move, preserve expected outcomes, assertion strength, seam, test level, and mocking approach. Changes to those are new work, not a refactor.
+Across every move, preserve expected outcomes, assertion strength, seam, test level, and mocking approach, and add no coverage. Adding coverage or changing those is new work, not a refactor.
