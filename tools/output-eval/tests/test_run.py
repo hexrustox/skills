@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import unittest
-
+import pytest
 from output_eval.run import (
     AssertionResult,
     CaseResult,
@@ -34,103 +33,116 @@ def repeat_result(
     )
 
 
-class CaseResultTest(unittest.TestCase):
-    def test_keeps_repeat_results_in_order_and_sums_their_durations(self) -> None:
-        first = repeat_result(duration=1.25)
-        second = repeat_result(duration=2.5)
+def test_keeps_repeat_results_in_order_and_sums_their_durations() -> None:
+    first = repeat_result(duration=1.25)
+    second = repeat_result(duration=2.5)
 
-        result = CaseResult(case_id="summarize-invoice", runs=(first, second))
+    result = CaseResult(case_id="summarize-invoice", runs=(first, second))
 
-        self.assertEqual(result.case_id, "summarize-invoice")
-        self.assertEqual(result.runs, (first, second))
-        self.assertEqual(result.duration, 3.75)
+    assert result.case_id == "summarize-invoice"
+    assert result.runs == (first, second)
+    assert result.duration == 3.75
 
-    def test_passes_only_when_every_run_passed(self) -> None:
-        result = CaseResult(
-            case_id="summarize-invoice",
-            runs=(
-                repeat_result(state=ResultState.PASS),
-                repeat_result(state=ResultState.PASS),
-            ),
-        )
 
-        self.assertIs(result.state, ResultState.PASS)
+def test_passes_only_when_every_run_passed() -> None:
+    result = CaseResult(
+        case_id="summarize-invoice",
+        runs=(
+            repeat_result(state=ResultState.PASS),
+            repeat_result(state=ResultState.PASS),
+        ),
+    )
 
-    def test_fails_when_every_run_is_decisive_and_one_failed(self) -> None:
-        result = CaseResult(
-            case_id="summarize-invoice",
-            runs=(
-                repeat_result(state=ResultState.PASS),
-                repeat_result(state=ResultState.FAIL),
-            ),
-        )
+    assert result.state is ResultState.PASS
 
-        self.assertIs(result.state, ResultState.FAIL)
 
-    def test_error_outranks_failure_and_pass(self) -> None:
-        for states in (
+def test_fails_when_every_run_is_decisive_and_one_failed() -> None:
+    result = CaseResult(
+        case_id="summarize-invoice",
+        runs=(
+            repeat_result(state=ResultState.PASS),
+            repeat_result(state=ResultState.FAIL),
+        ),
+    )
+
+    assert result.state is ResultState.FAIL
+
+
+@pytest.mark.parametrize(
+    "states",
+    [
+        pytest.param(
             (ResultState.ERROR, ResultState.FAIL),
+            id="states=(ERROR, FAIL)",
+        ),
+        pytest.param(
             (ResultState.FAIL, ResultState.ERROR),
+            id="states=(FAIL, ERROR)",
+        ),
+        pytest.param(
             (ResultState.PASS, ResultState.ERROR),
-        ):
-            with self.subTest(states=states):
-                result = CaseResult(
-                    case_id="summarize-invoice",
-                    runs=tuple(repeat_result(state=state) for state in states),
-                )
+            id="states=(PASS, ERROR)",
+        ),
+    ],
+)
+def test_error_outranks_failure_and_pass(states) -> None:
+    result = CaseResult(
+        case_id="summarize-invoice",
+        runs=tuple(repeat_result(state=state) for state in states),
+    )
 
-                self.assertIs(result.state, ResultState.ERROR)
-
-    def test_loads_only_when_every_run_loaded(self) -> None:
-        loaded = CaseResult(
-            case_id="summarize-invoice",
-            runs=(
-                repeat_result(load=LoadState.LOADED),
-                repeat_result(load=LoadState.LOADED),
-            ),
-        )
-        partly_errored = CaseResult(
-            case_id="summarize-invoice",
-            runs=(
-                repeat_result(load=LoadState.LOADED),
-                repeat_result(load=LoadState.ERROR),
-            ),
-        )
-
-        self.assertIs(loaded.load, LoadState.LOADED)
-        self.assertIs(partly_errored.load, LoadState.ERROR)
-
-    def test_case_result_rejects_an_empty_repeat_tuple(self) -> None:
-        with self.assertRaises(ValueError):
-            CaseResult(case_id="summarize-invoice", runs=())
-
-    def test_matched_counts_only_passing_repeats(self) -> None:
-        result = CaseResult(
-            case_id="summarize-invoice",
-            runs=(
-                repeat_result(state=ResultState.PASS),
-                repeat_result(state=ResultState.FAIL),
-                repeat_result(state=ResultState.ERROR),
-                repeat_result(state=ResultState.PASS),
-            ),
-        )
-
-        self.assertEqual(result.matched, 2)
-
-    def test_repeat_result_carries_its_detail_fields(self) -> None:
-        assertion = AssertionResult(name="output-states-total", value=True)
-        result = repeat_result(
-            assertions=(assertion,),
-            note="a note",
-            error="an error",
-            diagnostics=("a diagnostic",),
-        )
-
-        self.assertEqual(result.assertions, (assertion,))
-        self.assertEqual(result.note, "a note")
-        self.assertEqual(result.error, "an error")
-        self.assertEqual(result.diagnostics, ("a diagnostic",))
+    assert result.state is ResultState.ERROR
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_loads_only_when_every_run_loaded() -> None:
+    loaded = CaseResult(
+        case_id="summarize-invoice",
+        runs=(
+            repeat_result(load=LoadState.LOADED),
+            repeat_result(load=LoadState.LOADED),
+        ),
+    )
+    partly_errored = CaseResult(
+        case_id="summarize-invoice",
+        runs=(
+            repeat_result(load=LoadState.LOADED),
+            repeat_result(load=LoadState.ERROR),
+        ),
+    )
+
+    assert loaded.load is LoadState.LOADED
+    assert partly_errored.load is LoadState.ERROR
+
+
+def test_case_result_rejects_an_empty_repeat_tuple() -> None:
+    with pytest.raises(ValueError):
+        CaseResult(case_id="summarize-invoice", runs=())
+
+
+def test_matched_counts_only_passing_repeats() -> None:
+    result = CaseResult(
+        case_id="summarize-invoice",
+        runs=(
+            repeat_result(state=ResultState.PASS),
+            repeat_result(state=ResultState.FAIL),
+            repeat_result(state=ResultState.ERROR),
+            repeat_result(state=ResultState.PASS),
+        ),
+    )
+
+    assert result.matched == 2
+
+
+def test_repeat_result_carries_its_detail_fields() -> None:
+    assertion = AssertionResult(name="output-states-total", value=True)
+    result = repeat_result(
+        assertions=(assertion,),
+        note="a note",
+        error="an error",
+        diagnostics=("a diagnostic",),
+    )
+
+    assert result.assertions == (assertion,)
+    assert result.note == "a note"
+    assert result.error == "an error"
+    assert result.diagnostics == ("a diagnostic",)
