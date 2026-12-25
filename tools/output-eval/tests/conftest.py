@@ -18,6 +18,8 @@ from unittest import mock
 import pytest
 from opencode_adapter import read_version as _read_opencode_version
 from output_eval.cli import main
+from output_eval.layout import CaseLayout, RunLayout, StagingError
+from skill_repeats import PlannedRepeat, plan_repeats
 
 SCRIPT = Path(sys.executable).with_name("output-eval")
 
@@ -444,6 +446,18 @@ def _write_fixture(case: Path, source: str, content: str = "fixture\n") -> Path:
     return path
 
 
+def _write_raw(path: Path, payload: str | dict[str, Any] | list[Any]) -> None:
+    if not isinstance(payload, str):
+        payload = json.dumps(payload)
+    path.write_text(payload, encoding="utf-8")
+
+
+def _planned_repeat(
+    case_id: str = "summarize-invoice", *, repeats: int = 1
+) -> PlannedRepeat:
+    return plan_repeats([case_id], repeats=repeats).entries[0]
+
+
 def _fake_responses_document(
     responses: dict[str, dict[str, Any]] | None = None,
     default: dict[str, Any] | None = None,
@@ -624,7 +638,12 @@ def skill_dir(repo_dir: Path) -> Path:
         encoding="utf-8",
     )
     (skill / "SPEC.md").write_text(
-        "# my-skill\n\nSummarize invoices.\n", encoding="utf-8"
+        "# my-skill\n\n## Trigger\n\n**Fire when:**\n"
+        "- the user asks for an invoice summary\n\n"
+        "**Do not fire when:**\n- the user asks to pay an invoice\n\n"
+        "## Job\n\nProduce a summary with the total.\n\n"
+        "## Non-goals\n\n- Paying invoices.\n",
+        encoding="utf-8",
     )
     return skill
 
@@ -855,3 +874,144 @@ def artifacts(
 @pytest.fixture
 def output_eval_script() -> Path:
     return SCRIPT
+
+
+@pytest.fixture
+def write_raw() -> Callable[..., None]:
+    return _write_raw
+
+
+@pytest.fixture
+def validate_cli(
+    temp_dir: Path,
+) -> Callable[..., subprocess.CompletedProcess[str]]:
+    def run(
+        *arguments: str | Path,
+        cwd: Path | None = None,
+        env: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        return _run_cli(*arguments, cwd=cwd or temp_dir, env=env)
+
+    return run
+
+
+@pytest.fixture
+def assert_rejected(
+    skill_dir: Path,
+    validate_cli: Callable[..., subprocess.CompletedProcess[str]],
+) -> Callable[..., None]:
+    def check(
+        *message_parts: str,
+        skill: Path | None = None,
+        cases: Path | str | None = None,
+        cwd: Path | None = None,
+    ) -> None:
+        arguments: list[str | Path] = ["validate", skill or skill_dir]
+        if cases is not None:
+            arguments.extend(("--cases", cases))
+        result = validate_cli(*arguments, cwd=cwd)
+        assert result.returncode == 2, result.stdout
+        for part in message_parts:
+            assert part in result.stderr
+
+    return check
+
+
+@pytest.fixture
+def assert_fixture_rejected(
+    assert_rejected: Callable[..., None],
+    write_case: Callable[..., Path],
+) -> Callable[..., None]:
+    def check(files: str | dict[str, Any] | list[Any], *message_parts: str) -> None:
+        write_case(files=files)
+        assert_rejected(*message_parts)
+
+    return check
+
+
+@pytest.fixture
+def assert_assertions_rejected(
+    assert_rejected: Callable[..., None],
+    write_case: Callable[..., Path],
+) -> Callable[..., None]:
+    def check(
+        assertions: str | dict[str, Any] | list[Any], *message_parts: str
+    ) -> None:
+        write_case(assertions=assertions)
+        assert_rejected(*message_parts)
+
+    return check
+
+
+@pytest.fixture
+def layout_run_root(temp_dir: Path) -> Path:
+    return temp_dir / "run-abc"
+
+
+@pytest.fixture
+def run_layout(layout_run_root: Path) -> RunLayout:
+    return RunLayout(layout_run_root, "my-skill")
+
+
+@pytest.fixture
+def planned_repeat() -> Callable[..., PlannedRepeat]:
+    return _planned_repeat
+
+
+@pytest.fixture
+def layout_case_directory(
+    layout_run_root: Path,
+) -> Callable[..., Path]:
+    def create(case_id: str = "summarize-invoice") -> Path:
+        case = layout_run_root / case_id
+        case.mkdir(parents=True, exist_ok=True)
+        return case
+
+    return create
+
+
+@pytest.fixture
+def layout_fixtures_directory(temp_dir: Path) -> Callable[..., Path]:
+    def create(case_id: str = "summarize-invoice") -> Path:
+        directory = temp_dir / "source-case" / case_id / "files"
+        directory.mkdir(parents=True, exist_ok=True)
+        return directory
+
+    return create
+
+
+@pytest.fixture
+def layout_skill(temp_dir: Path) -> Path:
+    skill = temp_dir / "my-skill"
+    skill.mkdir()
+    (skill / "SKILL.md").write_text("manifest\n", encoding="utf-8")
+    return skill
+
+
+@pytest.fixture
+def layout_workspace_case(
+    layout_run_root: Path,
+    run_layout: RunLayout,
+    planned_repeat: Callable[..., PlannedRepeat],
+) -> CaseLayout:
+    layout_run_root.mkdir()
+    case = run_layout.case(planned_repeat())
+    case.create_case_directory()
+    case.create_workspace()
+    return case
+
+
+@pytest.fixture
+def assert_skill_staging_rejected(
+    layout_workspace_case: CaseLayout,
+    run_layout: RunLayout,
+) -> Callable[..., None]:
+    def check(skill: Path, destination: str, message: str) -> None:
+        with pytest.raises(StagingError) as raised:
+            if destination == "workspace":
+                layout_workspace_case.stage_skill_resources(skill)
+            else:
+                run_layout.stage_harness_skill_resources(skill)
+        assert str(raised.value) == message
+
+    return check
