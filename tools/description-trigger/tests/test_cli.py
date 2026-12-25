@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
-import tempfile
-import unittest
+import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
-from description_trigger_support import SCRIPT, run_installed_cli
 
+def test_help_runs_from_outside_the_project(
+    tmp_path: Path,
+    cli_script: Path,
+    run_installed_cli: Callable[..., subprocess.CompletedProcess[str]],
+) -> None:
+    assert cli_script.is_file(), "missing console script"
 
-class CliSmokeTest(unittest.TestCase):
-    def test_help_runs_from_outside_the_project(self) -> None:
-        self.assertTrue(SCRIPT.is_file(), "missing console script")
+    result = run_installed_cli("--help", cwd=tmp_path)
 
-        with tempfile.TemporaryDirectory() as directory:
-            result = run_installed_cli("--help", cwd=Path(directory))
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("usage: description-trigger", result.stdout)
+    assert result.returncode == 0, result.stderr
+    assert "usage: description-trigger" in result.stdout
