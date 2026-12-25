@@ -16,6 +16,7 @@ from unittest import mock
 import pytest
 from description_trigger.cli import main
 from opencode_adapter import read_version as _read_opencode_version
+from skill_repeats import PlannedRepeat, plan_repeats
 
 JsonPayload = str | dict[str, Any] | list[Any]
 Response = dict[str, Any] | list[dict[str, Any]]
@@ -373,8 +374,36 @@ def _valid_cases() -> dict[str, Any]:
 
 
 @pytest.fixture
-def skill_dir(tmp_path: Path) -> Path:
-    return tmp_path / "repo" / "src" / "my-skill"
+def repo_dir(tmp_path: Path) -> Path:
+    return tmp_path / "repo"
+
+
+@pytest.fixture
+def skill_dir(repo_dir: Path) -> Path:
+    return repo_dir / "src" / "my-skill"
+
+
+@pytest.fixture
+def probe_skill(tmp_path: Path) -> Path:
+    skill = tmp_path / "my-skill"
+    skill.mkdir()
+    (skill / "SKILL.md").write_text("# My Skill\n", encoding="utf-8")
+    return skill
+
+
+@pytest.fixture
+def probe_run_root(tmp_path: Path) -> Path:
+    return tmp_path / "run"
+
+
+@pytest.fixture
+def probe_directory(probe_run_root: Path) -> Path:
+    return probe_run_root / "probe"
+
+
+@pytest.fixture
+def probe_planned() -> PlannedRepeat:
+    return plan_repeats(["probe"]).entries[0]
 
 
 @pytest.fixture
@@ -538,7 +567,6 @@ def triggering_prompts(
 def run_cli(
     tmp_path: Path,
     opencode_env: dict[str, str],
-    written_cases: Path,
 ) -> Callable[..., subprocess.CompletedProcess[str]]:
     default_env = opencode_env
 
@@ -555,6 +583,7 @@ def run_cli(
 def evaluate(
     run_cli: Callable[..., subprocess.CompletedProcess[str]],
     skill: Path,
+    written_cases: Path,
 ) -> Callable[..., subprocess.CompletedProcess[str]]:
     def evaluate(
         *arguments: str | Path,

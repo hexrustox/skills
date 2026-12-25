@@ -293,6 +293,7 @@ def test_explicit_case_path_is_used(
 def test_unusable_probe_root_exits_2_without_launching_a_probe(
     tmp_path: Path,
     skill: Path,
+    written_cases: Path,
     opencode_env: dict[str, str],
     run_cli: Callable[..., subprocess.CompletedProcess[str]],
 ) -> None:
