@@ -11,7 +11,7 @@ from unittest import mock
 
 import opencode_adapter
 from opencode_adapter import OpenCodeError, read_version
-from support import install_fake_opencode
+from opencode_adapter_support import install_fake_opencode
 
 
 class PublicInterfaceTest(unittest.TestCase):

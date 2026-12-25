@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from support import fake_opencode_environment, run_cli
+from output_eval_support import fake_opencode_environment, run_cli
 
 JsonPayload = str | dict[str, Any] | list[Any]
 

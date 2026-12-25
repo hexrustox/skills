@@ -25,14 +25,20 @@ uv run ty check
 From this directory, run every package's unit tests in parallel:
 
 ```sh
-uv run python run_tests.py
+uv run pytest -n auto
 ```
 
-Use `-j` to bound the worker count and name package directories to narrow the run, for example `uv run python run_tests.py -j 2 output-eval`. For a single package with verbose output while debugging:
+Use `-n <workers>` to bound the worker count, or run plain `uv run pytest` for a single process. To run one package's tests, name its test directory, for example:
 
 ```sh
-cd <package>
-uv run python -m unittest discover -s tests -v
+uv run pytest output-eval/tests
+```
+
+To run one test file or one test item with ordinary pytest targeting, for example:
+
+```sh
+uv run pytest -v output-eval/tests/test_validate.py
+uv run pytest output-eval/tests/test_cli.py::CliSmokeTest::test_help_runs_from_outside_the_project
 ```
 
 Done when the checks and every changed package's tests pass.

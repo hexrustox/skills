@@ -16,8 +16,12 @@ from description_trigger import cli as cli_module
 from description_trigger.cases import CaseSet, load_case_set
 from description_trigger.evaluate import evaluate_cases
 from description_trigger.probe import ProbeError
+from description_trigger_support import (
+    install_fake_opencode,
+    run_cli,
+    skill_call_stdout,
+)
 from opencode_adapter import OpenCodeError
-from support import install_fake_opencode, run_cli, skill_call_stdout
 
 JsonPayload = str | dict[str, Any] | list[Any]
 Response = dict[str, Any] | list[dict[str, Any]]

@@ -24,7 +24,7 @@ from opencode_adapter import (
     prepare_role,
     run_role,
 )
-from support import install_fake_opencode
+from opencode_adapter_support import install_fake_opencode
 
 
 class RoleAdapterTestCase(unittest.TestCase):

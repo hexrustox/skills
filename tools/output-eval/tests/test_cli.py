@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from support import SCRIPT, run_installed_cli
+from output_eval_support import SCRIPT, run_installed_cli
 
 
 class CliSmokeTest(unittest.TestCase):
