@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Remove Trivial Tests
 
-Finds tests whose maintenance cost exceeds what they protect, reports them for selection, and deletes what the user chooses. A retained test stays unchanged: for restructuring that preserves claims use `refactor-test-suite`, and for repairing one test body use `writing-tests`. The diff removes only selected tests and test-only support orphaned by their deletion; retained tests, production code, framework, configuration, coverage policy, and CI stay untouched. Evidence for deletion is the test's claim and what existing tests or checks cover, never an induced failure from mutating a test or breaking production code.
+Finds tests whose maintenance cost exceeds what they protect, reports them for selection, and deletes what the user chooses. A retained test stays unchanged. The diff removes only selected tests and test-only support orphaned by their deletion; retained tests, production code, framework, configuration, coverage policy, and CI stay untouched. Evidence for deletion is the test's claim and what existing tests or checks cover, never an induced failure from mutating a test or breaking production code.
 
 ## Low-value reasons
 

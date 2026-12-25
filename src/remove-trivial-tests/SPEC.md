@@ -17,7 +17,7 @@ Done when:
 
 ## Non-goals
 
-- Restructuring, repairing, or rewriting retained tests; those belong to `refactor-test-suite` and `writing-tests`.
+- Restructuring, repairing, or rewriting retained tests.
 - Adding tests, improving coverage, or setting coverage policy.
 - Changing production code, test framework, configuration, or CI.
 - Proving a test can fail through mutation testing or deliberate production breakage.
