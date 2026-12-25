@@ -126,9 +126,6 @@ def verify_probe_response(case: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-# EvaluateInvocationTest
-
-
 def test_model_is_required(
     skill: Path,
     marker_path: Path,
@@ -137,7 +134,7 @@ def test_model_is_required(
     result = run_cli("evaluate", skill)
     assert result.returncode == 2
     assert "--model" in result.stderr
-    assert not marker_path.exists()
+    assert not marker_path.exists(), "missing model launched OpenCode"
 
 
 def test_invalid_case_file_exits_2_without_launching_opencode(
@@ -150,7 +147,7 @@ def test_invalid_case_file_exits_2_without_launching_opencode(
     result = evaluate()
     assert result.returncode == 2
     assert "invalid JSON" in result.stderr
-    assert not marker_path.exists()
+    assert not marker_path.exists(), "preflight launched OpenCode"
     assert probe_directories() == []
 
 
@@ -181,7 +178,7 @@ def test_hidden_skill_is_evaluated(
     trigger_expected_cases()
     result = evaluate()
     assert result.returncode == 0, result.stderr
-    assert marker_path.exists()
+    assert marker_path.exists(), "evaluation skipped the probes"
 
 
 def test_case_file_below_coverage_minimum_is_evaluated(
@@ -237,7 +234,7 @@ def test_empty_case_file_exits_2_without_launching_opencode(
     result = evaluate()
     assert result.returncode == 2
     assert "no cases" in result.stderr
-    assert not marker_path.exists()
+    assert not marker_path.exists(), "preflight launched OpenCode"
     assert probe_directories() == []
 
 
@@ -254,7 +251,7 @@ def test_invalid_case_schema_exits_2_without_launching_opencode(
     result = evaluate()
     assert result.returncode == 2
     assert "must be a JSON boolean" in result.stderr
-    assert not marker_path.exists()
+    assert not marker_path.exists(), "preflight launched OpenCode"
     assert probe_directories() == []
 
 
@@ -272,7 +269,7 @@ def test_missing_skill_directory_exits_2_without_launching_opencode(
     result = evaluate("--cases", cases)
     assert result.returncode == 2
     assert "skill directory not found" in result.stderr
-    assert not marker_path.exists()
+    assert not marker_path.exists(), "preflight launched OpenCode"
     assert probe_directories() == []
 
 
@@ -308,7 +305,7 @@ def test_unusable_probe_root_exits_2_without_launching_a_probe(
     result = run_cli("evaluate", skill, "--model", "test/model", env=env)
     assert result.returncode == 2
     assert "could not create a run directory" in result.stderr
-    assert not events.exists()
+    assert not events.exists(), "invalid probe root launched a probe"
 
 
 def test_keep_and_standalone_are_documented_options(
@@ -348,7 +345,7 @@ def test_parallel_conflicts_with_jobs_before_launching_opencode(
     assert "--parallel" in result.stderr
     assert "--jobs" in result.stderr
     assert "not allowed with argument" in result.stderr
-    assert not marker_path.exists()
+    assert not marker_path.exists(), "conflicting flags launched OpenCode"
     assert probe_directories() == []
 
 
@@ -375,7 +372,7 @@ def test_non_integer_repeats_is_rejected(
     assert result.returncode == 2, result.stdout
     assert "--repeats" in result.stderr
     assert "integer" in result.stderr
-    assert not marker_path.exists()
+    assert not marker_path.exists(), "invalid repeats launched OpenCode"
 
 
 @pytest.mark.parametrize("value", ["0", "-1"], ids=["value=0", "value=-1"])
@@ -401,10 +398,7 @@ def test_non_integer_jobs_is_rejected(
     assert result.returncode == 2, result.stdout
     assert "--jobs" in result.stderr
     assert "integer" in result.stderr
-    assert not marker_path.exists()
-
-
-# EvaluatePlanningTest
+    assert not marker_path.exists(), "invalid jobs launched OpenCode"
 
 
 def test_programmatic_non_positive_repeats_fails_before_opencode_work(
@@ -429,9 +423,6 @@ def test_programmatic_parallel_jobs_conflict_fails_before_opencode_work(
     assert_rejected_before_version_read_and_run_root(
         skill, written_cases, "parallel", "jobs", repeats=2, jobs=2, parallel=True
     )
-
-
-# EvaluateLayoutTest
 
 
 def test_run_directory_contains_one_directory_per_case(
@@ -505,12 +496,9 @@ def test_colliding_repeat_directory_names_are_rejected(
         "generated directory names collide: direct-request-2; rename case IDs so no ID is another ID plus a repeat suffix"
         in result.stderr
     )
-    assert not events.exists()
-    assert not marker_path.exists()
+    assert not events.exists(), "collided probe names launched OpenCode"
+    assert not marker_path.exists(), "collided probe names read OpenCode version"
     assert get_run_directories() == []
-
-
-# EvaluateResultTest
 
 
 def test_completed_target_skill_call_passes(
@@ -694,9 +682,6 @@ def test_error_takes_precedence_over_failure_in_report_and_exit_code(
     assert "Error: 3" in result.stdout
 
 
-# EvaluateRepeatTest
-
-
 def test_each_case_and_repeat_gets_a_fresh_project(
     cases: dict[str, Any],
     trigger_expected_cases: Callable[..., None],
@@ -861,9 +846,6 @@ def test_undecidable_repeat_outranks_mismatch_in_the_same_case(
     assert "Error: 1" in result.stdout
 
 
-# EvaluateParallelTest
-
-
 def test_parallel_runs_every_case_and_repeat_at_once(
     tmp_path: Path,
     case_file: dict[str, Any],
@@ -961,9 +943,6 @@ def test_default_jobs_runs_one_probe_at_a_time(
     assert len(spans) == len(cases)
     assert max_overlap(spans) == 1
     assert "Runs: 6" in result.stdout
-
-
-# EvaluateProbeTest
 
 
 def test_each_case_gets_a_fresh_project_with_target_and_selected_competitors(
@@ -1170,9 +1149,6 @@ def test_report_records_run_metadata(
     assert "OpenCode version: fake-opencode 9.9.9" in result.stdout
 
 
-# EvaluateCleanupTest
-
-
 def test_passing_probe_directories_are_deleted_by_default(
     probe_root: Path,
     trigger_expected_cases: Callable[..., None],
@@ -1370,9 +1346,6 @@ def test_report_summary_uses_canonical_order_and_terminal_run_root(
     assert last_line.endswith(" (kept)")
 
 
-# EvaluateTimeoutTest
-
-
 def test_timeout_option_defaults_to_no_timeout(
     run_cli: Callable[..., subprocess.CompletedProcess[str]],
 ) -> None:
@@ -1388,7 +1361,7 @@ def test_non_positive_timeout_is_rejected(
     result = evaluate("--timeout", "0")
     assert result.returncode == 2
     assert "timeout must be greater than zero" in result.stderr
-    assert not marker_path.exists()
+    assert not marker_path.exists(), "invalid timeout launched OpenCode"
 
 
 @pytest.mark.parametrize("value", ["nan", "inf"], ids=["value=nan", "value=inf"])
@@ -1476,7 +1449,7 @@ def test_hung_probe_gets_sigkill_after_grace_period(
     elapsed = time.monotonic() - started
     assert result.returncode == 2, result.stdout
     assert "ERROR direct-request" in result.stdout
-    assert marker.is_file()
+    assert marker.is_file(), "SIGTERM was not delivered"
     assert (
         f"Diagnostic: probe timed out after {TEST_TIMEOUT}s; sent SIGTERM, then SIGKILL\n"
         in result.stdout
@@ -1484,9 +1457,6 @@ def test_hung_probe_gets_sigkill_after_grace_period(
     assert elapsed >= TEST_TIMEOUT + TEST_GRACE_SECONDS - 0.1
     assert elapsed < 10
     assert_process_stopped(timed_probe(probe_directories, cases, "direct-request"))
-
-
-# EvaluateCompetitorProbeTest
 
 
 def test_probe_contains_target_and_exactly_selected_competitors(
@@ -1526,7 +1496,9 @@ def test_probe_contains_target_and_exactly_selected_competitors(
             ]
         for competitor in case_file["competitors"]:
             if competitor not in case["available"]:
-                assert not (skills / competitor).exists()
+                assert not (skills / competitor).exists(), (
+                    f"unselected competitor {competitor} staged"
+                )
 
 
 def test_generated_competitor_manifests_are_sparse_declared_and_neutral(
@@ -1568,7 +1540,7 @@ def test_generated_competitor_manifests_are_sparse_declared_and_neutral(
             encoded = frontmatter[1].split(": ", 1)[1]
             assert json.loads(encoded) == declared
             body = "\n".join(lines[closing + 1 :]).strip()
-            assert body
+            assert body, "competitor body is empty"
             lowered = body.lower()
             for forbidden in (
                 "evaluation",
@@ -1605,7 +1577,7 @@ def test_probe_permissions_allow_target_and_advertised_competitors_only(
         definition = next(iter(config["agents"].values()))
         permissions = definition["permissions"]
         assert permissions[0] == {"action": "*", "resource": "*", "effect": "deny"}
-        assert all(rule["action"] == "skill" for rule in permissions[1:])
+        assert all(rule["action"] == "skill" for rule in permissions[1:]), permissions
         allowed = sorted(
             (rule["action"], rule["resource"])
             for rule in permissions
@@ -1614,9 +1586,6 @@ def test_probe_permissions_allow_target_and_advertised_competitors_only(
         assert allowed == sorted(
             [("skill", "my-skill"), *(("skill", name) for name in case["available"])]
         )
-
-
-# EvaluateCompetitorVerdictTest
 
 
 def test_negative_passes_when_only_a_competitor_loads(
@@ -1695,9 +1664,6 @@ def test_positive_passes_when_target_and_competitor_load(
     assert result.returncode == 0, result.stdout + result.stderr
     assert "PASS direct-request expected=true actual=true" in result.stdout
     assert "Diagnostic: other skill loaded: translate-document" in result.stdout
-
-
-# EvaluateCompetitorDiagnosticsTest
 
 
 def test_competitor_call_error_is_only_a_diagnostic(
@@ -1787,9 +1753,6 @@ def test_target_error_remains_error_when_competitor_completed(
     assert "Diagnostic: other skill loaded: translate-document" in result.stdout
 
 
-# EvaluateCompetitorReportTest
-
-
 def test_every_case_line_reports_available_competitors_in_stable_order(
     case_file: dict[str, Any],
     cases: dict[str, Any],
@@ -1820,9 +1783,6 @@ def test_every_case_line_reports_available_competitors_in_stable_order(
         assert "available=" in case_lines[case_id]
 
 
-# EvaluateCompetitorCleanupTest
-
-
 def test_failed_probes_retain_generated_competitor_skills(
     case_file: dict[str, Any],
     cases: dict[str, Any],
@@ -1848,9 +1808,6 @@ def test_failed_probes_retain_generated_competitor_skills(
                 json.loads(manifest.splitlines()[2].split(": ", 1)[1])
                 == case_file["competitors"][name]
             )
-
-
-# EvaluateSmokeTest
 
 
 def test_synthetic_probe_loads_target_skill_under_deny_all(
