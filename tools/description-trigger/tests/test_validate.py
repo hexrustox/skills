@@ -96,9 +96,6 @@ def assert_skill_rejected(
         assert part in result.stderr
 
 
-# ValidateSuccessTest
-
-
 def test_literal_block_description_is_accepted(
     write_skill: Callable[..., Path],
     run_cli: Callable[..., subprocess.CompletedProcess[str]],
@@ -325,9 +322,6 @@ def test_ineligible_skill_rejection_never_launches_opencode(
 
     assert result.returncode == 2, result.stdout
     assert not marker_path.exists(), "validation launched OpenCode"
-
-
-# ValidateRejectionTest
 
 
 def test_missing_skill_directory_is_rejected(

@@ -18,8 +18,6 @@ from opencode_adapter import OpenCodeError, PermissionProfile
 from skill_repeats import PlannedRepeat, plan_repeats
 from skill_staging import StagingError
 
-# ProbeProfileTest
-
 
 def test_profile_allows_only_the_target_skill() -> None:
     profile = probe_profile("my-skill", Path("/tmp/probe"))
@@ -46,9 +44,6 @@ def test_profile_denies_other_actions_and_paths(action: str, path: str) -> None:
     profile = probe_profile("my-skill", Path("/tmp/probe"))
 
     assert not profile.allows(action, path)
-
-
-# ProbePreparationTest
 
 
 def test_create_probe_copies_the_target_skill(

@@ -39,9 +39,6 @@ TIMEOUT = TimeoutObservation(limit=30, termination=Termination.SIGTERM)
 TIMEOUT_DIAGNOSTIC = "probe timed out after 30s; sent SIGTERM"
 
 
-# TargetCallPolicyTest
-
-
 def test_target_error_is_undecidable() -> None:
     result = interpret_transcript(
         outcome(TargetCallResult.ERROR, target_error="denied"),
@@ -104,9 +101,6 @@ def test_clean_run_without_target_call_is_not_triggered() -> None:
     assert result == TranscriptResult(actual=False)
 
 
-# RunErrorPolicyTest
-
-
 def test_run_error_without_completed_call_is_undecidable() -> None:
     result = interpret_transcript(
         outcome(run_errors=("probe failed",)),
@@ -151,9 +145,6 @@ def test_run_error_is_reported_before_target_error() -> None:
         error="probe failed",
         diagnostics=("probe failed",),
     )
-
-
-# TimeoutPolicyTest
 
 
 def test_timeout_after_completed_target_call_triggers_with_note() -> None:
@@ -239,9 +230,6 @@ def test_timeout_diagnostic_reports_limit_and_sigkill_termination() -> None:
     )
 
 
-# ExitStatusPolicyTest
-
-
 def test_nonzero_exit_without_target_call_is_undecidable() -> None:
     result = interpret_transcript(outcome(returncode=1), SKILL_ID)
 
@@ -263,9 +251,6 @@ def test_nonzero_exit_after_completed_target_call_triggers_with_note() -> None:
     )
 
 
-# MalformedPolicyTest
-
-
 def test_malformed_input_without_target_call_is_undecidable() -> None:
     result = interpret_transcript(outcome(malformed=True), SKILL_ID)
 
@@ -282,9 +267,6 @@ def test_malformed_input_after_completed_target_call_still_triggers() -> None:
     )
 
     assert result == TranscriptResult(actual=True)
-
-
-# DiagnosticsPolicyTest
 
 
 def test_other_skill_calls_are_diagnostics_without_deciding_the_verdict() -> None:
