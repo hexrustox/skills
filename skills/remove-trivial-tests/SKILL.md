@@ -1,0 +1,1 @@
+../../src/remove-trivial-tests/SKILL.md
