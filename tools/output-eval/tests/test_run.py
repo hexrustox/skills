@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+from unittest import mock
+
 import pytest
 from output_eval.run import (
     AssertionResult,
@@ -9,7 +12,20 @@ from output_eval.run import (
     LoadState,
     RepeatResult,
     ResultState,
+    create_run_root,
 )
+
+
+def test_create_run_root_uses_the_native_tempdir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("SKILL_EVALUATION_RUN_ROOT", raising=False)
+
+    with mock.patch("output_eval.run.tempfile.gettempdir", return_value=str(tmp_path)):
+        run_root = create_run_root()
+
+    assert run_root.parent == tmp_path
+    assert run_root.name.startswith("run-")
 
 
 def repeat_result(

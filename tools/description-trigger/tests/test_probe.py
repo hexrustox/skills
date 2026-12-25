@@ -11,12 +11,27 @@ from description_trigger.probe import (
     Probe,
     ProbeError,
     create_probe,
+    create_run_root,
     probe_profile,
     run_probe,
 )
 from opencode_adapter import OpenCodeError, PermissionProfile
 from skill_repeats import PlannedRepeat, plan_repeats
 from skill_staging import StagingError
+
+
+def test_create_run_root_uses_the_native_tempdir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DESCRIPTION_TRIGGER_PROBE_ROOT", raising=False)
+
+    with mock.patch(
+        "description_trigger.probe.tempfile.gettempdir", return_value=str(tmp_path)
+    ):
+        run_root = create_run_root()
+
+    assert run_root.parent == tmp_path
+    assert run_root.name.startswith("run-")
 
 
 def test_profile_allows_only_the_target_skill() -> None:

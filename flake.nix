@@ -28,10 +28,6 @@
             "-v"
             "skills-opencode-data:/root/.local/share/opencode"
             "-v"
-            "/tmp/skill-description-trigger:/tmp/skill-description-trigger"
-            "-v"
-            "/tmp/output-eval:/tmp/output-eval"
-            "-v"
             "/tmp/project-skills:/tmp/project-skills"
           ];
           wrappers = [
@@ -41,7 +37,7 @@
             "uv"
           ];
           preShellHook = ''
-            mkdir -p /tmp/skill-description-trigger /tmp/output-eval /tmp/project-skills
+            mkdir -p /tmp/project-skills
             export TEMP=/tmp/project-skills
             export TEMPDIR=/tmp/project-skills
           '';

@@ -35,7 +35,6 @@ from output_eval.suite import EvalCase, EvalSuite
 from output_eval.target import combined_prompt, prepare_case, run_target
 from output_eval.transcript import LoadResult, interpret_transcript
 
-RUN_ROOT = Path("/tmp") / "output-eval"
 RUN_ROOT_ENV = "SKILL_EVALUATION_RUN_ROOT"
 RUN_PREFIX = "run-"
 DEFAULT_TIMEOUT: float | None = None
@@ -167,7 +166,8 @@ def read_opencode_version() -> str:
 
 def create_run_root() -> Path:
     """Create the shared directory for one evaluation invocation."""
-    root = Path(os.environ.get(RUN_ROOT_ENV, str(RUN_ROOT)))
+    override = os.environ.get(RUN_ROOT_ENV)
+    root = Path(override) if override is not None else Path(tempfile.gettempdir())
     try:
         root.mkdir(parents=True, exist_ok=True)
         return Path(tempfile.mkdtemp(prefix=RUN_PREFIX, dir=root))

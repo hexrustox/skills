@@ -27,7 +27,6 @@ TRANSCRIPT_NAME = "transcript.jsonl"
 STDERR_NAME = "stderr.txt"
 PROBE_ROLE_PREFIX = "description-trigger-probe"
 PROBE_ROLE_DESCRIPTION = "Isolated description-trigger probe."
-PROBE_ROOT = Path("/tmp") / "skill-description-trigger"
 PROBE_ROOT_ENV = "DESCRIPTION_TRIGGER_PROBE_ROOT"
 RUN_PREFIX = "run-"
 COMPETITOR_BODY = "Follow the user's request.\n"
@@ -53,7 +52,8 @@ class Probe:
 
 def create_run_root() -> Path:
     """Create the shared directory for one evaluation invocation."""
-    root = Path(os.environ.get(PROBE_ROOT_ENV, str(PROBE_ROOT)))
+    override = os.environ.get(PROBE_ROOT_ENV)
+    root = Path(override) if override is not None else Path(tempfile.gettempdir())
     try:
         root.mkdir(parents=True, exist_ok=True)
         return Path(tempfile.mkdtemp(prefix=RUN_PREFIX, dir=root))
