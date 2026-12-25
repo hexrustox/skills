@@ -11,7 +11,7 @@ Finds tests whose maintenance cost exceeds what they protect, reports them for s
 ## Low-value reasons
 
 - **Vacuous or tautological** — asserts a constant or literal, has no meaningful assertion, or cannot fail on a product defect.
-- **Duplicate or subsumed** — another test proves the same or stronger claim with equal or better diagnostics.
+- **Duplicate or subsumed** — another test proves the same or stronger claim with equal or better diagnostics, including every guard and negative effect. Prefer keeping the test whose failure identifies the cause most directly.
 - **Platform behavior** — verifies language, framework, or dependency behavior rather than the product's contract.
 - **Implementation echo** — asserts private calls, mock call logs outside the seam, or copied internal constants instead of the outcome.
 - **Trivial surface** — exercises a getter, constructor, data holder, or pass-through wiring with no branching or logic.
@@ -24,7 +24,7 @@ Finds tests whose maintenance cost exceeds what they protect, reports them for s
 
 2. **Scope.** Use the tests, files, or concept the user named. Without a direction, let recent changes lead: tests around recently changed production and recently changed tests. Done when the scope is known.
 
-3. **Inventory and classify.** For each test in scope, record its claim—condition, act and seam, expected outcome—and the assertions that evidence it. Check what else covers that claim: another test, a type checker, a compiler, or a framework guarantee. Mark each test either keep or a candidate with one reason above and one deletion consequence: `Covered by <test or check>`, `No product-specific claim`, or `Accepted coverage loss — removes coverage of <claim> without replacement`. Mark as `Speculative` any candidate where you cannot tell whether it protects a product behavior. Done when every test in scope is classified and every candidate has a claim, reason, and consequence.
+3. **Inventory and classify.** For each test in scope, record its claim—condition, act and seam, expected outcome—and the assertions that evidence it. Check what else covers that claim: another test, a type checker, a compiler, or a framework guarantee. For a duplicate or subsumed candidate, verify the retained test covers every claim, guard, and negative effect with equal or stronger evidence; if it does not, keep the test or report the boundary instead of marking it covered. Mark each test either keep or a candidate with one reason above and one deletion consequence: `Covered by <test or check>`, `No product-specific claim`, or `Accepted coverage loss — removes coverage of <claim> without replacement`. Mark as `Speculative` any candidate where you cannot tell whether it protects a product behavior. Done when every test in scope is classified and every candidate has a claim, reason, and consequence.
 
 4. **Report inline.** Present each candidate with `<file>:<line> — <test name>`, what it proves, why it is low-value, its deletion consequence, and confidence: `Strong`, `Worth exploring`, or `Speculative`. End with a **Top recommendation**, then ask which candidates to delete. Done when the report is in the conversation and no test has changed.
 

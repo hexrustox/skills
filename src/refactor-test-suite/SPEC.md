@@ -21,6 +21,6 @@ Done when:
 
 - Adding coverage, changing expected behavior, choosing a seam or test level, or changing the mocking approach.
 - Repairing a single test body without changing cross-test structure; that belongs to `writing-tests`.
-- Deleting low-value tests without restructuring surrounding tests; that belongs to `remove-trivial-tests`.
+- Deleting low-value or duplicate tests without restructuring surrounding tests; that belongs to `remove-trivial-tests`.
 - Changing production code, test frameworks, configuration, coverage policy, or CI.
 - Proving a claim by deliberately breaking production code or mutating a test.

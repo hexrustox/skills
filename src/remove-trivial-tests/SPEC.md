@@ -2,11 +2,11 @@
 
 ## Trigger
 
-Invoke when the user explicitly asks to remove trivial or low-value tests from a test suite.
+Invoke when the user explicitly asks to remove trivial, duplicate, or low-value tests from a test suite.
 
 ## Job
 
-Scan the requested tests, then report each low-value candidate with its claim, low-value reason, and deletion consequence. After the user selects candidates, delete only those tests and any test-only support rendered unused by their deletion.
+Scan the requested tests, then report each low-value candidate with its claim, low-value reason, and deletion consequence. For duplicate candidates, confirm every claim, guard, and negative effect survives in the retained test with equal or stronger evidence, preferring the test whose failure identifies the cause most directly. After the user selects candidates, delete only those tests and any test-only support rendered unused by their deletion.
 
 Done when:
 

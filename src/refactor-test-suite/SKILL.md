@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Refactor Test Suite
 
-Restructure existing tests within or across files without changing what they prove. `writing-tests` builds one test body and stops at cross-test structure; this skill owns that structure and keeps `writing-tests` as the acceptance bar for every resulting body. Standalone deletion of low-value tests belongs to `remove-trivial-tests`; removing a duplicate here is only a structural move.
+Restructure existing tests within or across files without changing what they prove. `writing-tests` builds one test body and stops at cross-test structure; this skill owns that structure and keeps `writing-tests` as the acceptance bar for every resulting body. Deleting low-value or duplicate tests belongs to `remove-trivial-tests`.
 
 A **claim** is what a test proves: its condition, expected outcomes, the seam where the act crosses, guards, and required negative effects. Its evidence is the assertions and messages that distinguish the outcome from a plausible wrong one. A refactor changes arrangement, names, grouping, or execution while preserving every claim at equal or greater evidentiary strength.
 
@@ -43,7 +43,5 @@ A passing run confirms that the tests execute. The claim mapping and baseline ru
 **Relocate or regroup tests.** Group tests by the domain concept or seam a maintainer seeks. File size and production file layout are weak reasons to split or merge files. Move tests without combining their claims; extracting their shared setup is a separate candidate.
 
 **Make shared state fresh.** Replace module-level, suite-level, or order-dependent mutable setup with a fresh fixture for each test, and clean it up even after failure. This move owns fixture lifetime and topology; controlling time, randomness, or an external resource inside one test belongs to `writing-tests`. Stop if the production interface cannot supply a fresh instance.
-
-**Consolidate duplicate claims.** Remove a duplicate only when every claim it proves survives elsewhere with equal or stronger evidence, including guards and negative effects. Prefer keeping the test whose failure identifies the cause most directly.
 
 Across every move, preserve expected outcomes, assertion strength, seam, test level, and mocking approach, and add no coverage. Adding coverage or changing those is new work, not a refactor.
