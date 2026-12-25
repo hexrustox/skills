@@ -6,525 +6,560 @@ import os
 import shutil
 import subprocess
 import tempfile
-import unittest
+from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
-from package_skill_support import run_cli as run_in_process_cli
-from package_skill_support import run_installed_cli
+import pytest
+
+CliRunner = Callable[..., subprocess.CompletedProcess[str]]
 
 
-class PackageSkillCases(unittest.TestCase):
-    __test__ = False
+def test_help_documents_the_skill_name_and_all_option(
+    run_package_cli: CliRunner,
+) -> None:
+    result = run_package_cli("--help")
 
-    root: Path
-    source: Path
+    assert result.returncode == 0, result.stderr
+    assert "usage: package-skill" in result.stdout
+    assert "skill-name" in result.stdout
+    assert "--all" in result.stdout
 
-    def run_package_cli(self, *arguments: str) -> subprocess.CompletedProcess[str]:
-        raise NotImplementedError
 
-    def setUp(self) -> None:
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
-        self.source = self.root / "src" / "my-skill"
-        self.source.mkdir(parents=True)
-        (self.source / "SKILL.md").write_text("manifest\n", encoding="utf-8")
+def test_packages_one_skill_with_relative_runtime_links(
+    run_package_cli: CliRunner,
+    root: Path,
+    source: Path,
+    populate_runtime: Callable[[Path], None],
+) -> None:
+    populate_runtime(source)
+    assert not (root / "skills").exists()
 
-    def outside_directory(self) -> Path:
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        return Path(directory.name)
+    result = run_package_cli("my-skill")
 
-    def make_outside_skill(self) -> Path:
-        outside_skill = self.outside_directory() / "my-skill"
-        outside_skill.mkdir()
-        (outside_skill / "SKILL.md").write_text("manifest\n", encoding="utf-8")
-        return outside_skill
+    assert result.returncode == 0, result.stderr
+    assert "my-skill" in result.stdout
+    assert result.stderr == ""
+    package = root / "skills" / "my-skill"
+    assert package.is_dir()
+    assert not package.is_symlink()
+    assert sorted(entry.name for entry in package.iterdir()) == [
+        "SKILL.md",
+        "references",
+        "scripts",
+    ]
+    for name in ("SKILL.md", "references", "scripts"):
+        link = package / name
+        assert link.is_symlink()
+        target = os.readlink(link)
+        assert not os.path.isabs(target)
+        assert link.resolve() == (source / name).resolve()
+    assert not (package / "SPEC.md").exists()
+    assert not (package / "tests").exists()
+    assert not (package / "notes.txt").exists()
+    assert not (package / "unknown").exists()
+    assert (package / "references" / "guide.md").read_text(
+        encoding="utf-8"
+    ) == "guide\n"
 
-    def populate_runtime(self) -> None:
-        (self.source / "SPEC.md").write_text("spec\n", encoding="utf-8")
-        (self.source / "notes.txt").write_text("loose\n", encoding="utf-8")
-        (self.source / "tests").mkdir()
-        (self.source / "tests" / "case.md").write_text("case\n", encoding="utf-8")
-        (self.source / "unknown").mkdir()
-        (self.source / "unknown" / "file.md").write_text("unknown\n", encoding="utf-8")
-        (self.source / "references").mkdir()
-        (self.source / "references" / "guide.md").write_text(
-            "guide\n", encoding="utf-8"
-        )
-        (self.source / "scripts").mkdir()
-        (self.source / "scripts" / "run.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+    (source / "references" / "guide.md").write_text("updated\n", encoding="utf-8")
+    assert (package / "references" / "guide.md").read_text(
+        encoding="utf-8"
+    ) == "updated\n"
 
-    def test_help_documents_the_skill_name_and_all_option(self) -> None:
-        result = self.run_package_cli("--help")
 
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("usage: package-skill", result.stdout)
-        self.assertIn("skill-name", result.stdout)
-        self.assertIn("--all", result.stdout)
+def test_repackaging_replaces_stale_links_and_adds_new_runtime_entries(
+    run_package_cli: CliRunner,
+    root: Path,
+    source: Path,
+) -> None:
+    (source / "references").mkdir()
+    (source / "scripts").mkdir()
+    assert run_package_cli("my-skill").returncode == 0
 
-    def test_packages_one_skill_with_relative_runtime_links(self) -> None:
-        self.populate_runtime()
-        self.assertFalse((self.root / "skills").exists())
+    shutil.rmtree(source / "scripts")
+    (source / "assets").mkdir()
+    result = run_package_cli("my-skill")
 
-        result = self.run_package_cli("my-skill")
+    assert result.returncode == 0, result.stderr
+    package = root / "skills" / "my-skill"
+    assert sorted(entry.name for entry in package.iterdir()) == [
+        "SKILL.md",
+        "assets",
+        "references",
+    ]
+    assert not os.path.lexists(package / "scripts")
 
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("my-skill", result.stdout)
-        self.assertEqual(result.stderr, "")
-        package = self.root / "skills" / "my-skill"
-        self.assertTrue(package.is_dir())
-        self.assertFalse(package.is_symlink())
-        self.assertEqual(
-            sorted(entry.name for entry in package.iterdir()),
-            ["SKILL.md", "references", "scripts"],
-        )
-        for name in ("SKILL.md", "references", "scripts"):
-            with self.subTest(entry=name):
-                link = package / name
-                self.assertTrue(link.is_symlink())
-                target = os.readlink(link)
-                self.assertFalse(os.path.isabs(target))
-                self.assertEqual(link.resolve(), (self.source / name).resolve())
-        self.assertFalse((package / "SPEC.md").exists())
-        self.assertFalse((package / "tests").exists())
-        self.assertFalse((package / "notes.txt").exists())
-        self.assertFalse((package / "unknown").exists())
-        self.assertEqual(
-            (package / "references" / "guide.md").read_text(encoding="utf-8"),
-            "guide\n",
-        )
 
-        (self.source / "references" / "guide.md").write_text(
-            "updated\n", encoding="utf-8"
-        )
-        self.assertEqual(
-            (package / "references" / "guide.md").read_text(encoding="utf-8"),
-            "updated\n",
-        )
+def test_replaces_existing_package_directory_wholesale(
+    run_package_cli: CliRunner,
+    root: Path,
+    source: Path,
+    populate_runtime: Callable[[Path], None],
+) -> None:
+    populate_runtime(source)
+    package = root / "skills" / "my-skill"
+    package.mkdir(parents=True)
+    (package / "stale.txt").write_text("stale\n", encoding="utf-8")
+    (package / "old").mkdir()
 
-    def test_repackaging_replaces_stale_links_and_adds_new_runtime_entries(
-        self,
+    result = run_package_cli("my-skill")
+
+    assert result.returncode == 0, result.stderr
+    assert sorted(entry.name for entry in package.iterdir()) == [
+        "SKILL.md",
+        "references",
+        "scripts",
+    ]
+    assert sorted(entry.name for entry in (root / "skills").iterdir()) == ["my-skill"]
+
+
+def test_replaces_destination_symlink_without_touching_its_target(
+    run_package_cli: CliRunner,
+    root: Path,
+    source: Path,
+) -> None:
+    target = root / "target"
+    target.mkdir()
+    (target / "sentinel.txt").write_text("keep\n", encoding="utf-8")
+    skills = root / "skills"
+    skills.mkdir()
+    os.symlink(target, skills / "my-skill")
+
+    result = run_package_cli("my-skill")
+
+    assert result.returncode == 0, result.stderr
+    package = skills / "my-skill"
+    assert package.is_dir()
+    assert not package.is_symlink()
+    assert sorted(entry.name for entry in target.iterdir()) == ["sentinel.txt"]
+    assert (target / "sentinel.txt").read_text(encoding="utf-8") == "keep\n"
+    assert sorted(entry.name for entry in package.iterdir()) == ["SKILL.md"]
+
+
+def test_staging_failure_keeps_old_package_and_exits_one(
+    run_package_cli: CliRunner,
+    root: Path,
+    source: Path,
+) -> None:
+    assert run_package_cli("my-skill").returncode == 0
+    package = root / "skills" / "my-skill"
+    old_entries = sorted(entry.name for entry in package.iterdir())
+    real_manifest = source / "real-manifest.md"
+    (source / "SKILL.md").rename(real_manifest)
+    os.symlink(real_manifest, source / "SKILL.md")
+
+    result = run_package_cli("my-skill")
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("error:"), result.stderr
+    assert sorted(entry.name for entry in package.iterdir()) == old_entries
+    assert sorted(entry.name for entry in (root / "skills").iterdir()) == ["my-skill"]
+
+
+def test_missing_manifest_is_a_staging_failure(
+    run_package_cli: CliRunner,
+    root: Path,
+    source: Path,
+) -> None:
+    (source / "SKILL.md").unlink()
+
+    result = run_package_cli("my-skill")
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("error:"), result.stderr
+    assert list((root / "skills").iterdir()) == []
+
+
+def test_non_directory_runtime_resource_is_a_staging_failure(
+    run_package_cli: CliRunner,
+    root: Path,
+    source: Path,
+) -> None:
+    (source / "references").write_text("not a dir\n", encoding="utf-8")
+
+    result = run_package_cli("my-skill")
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("error:"), result.stderr
+    assert list((root / "skills").iterdir()) == []
+
+
+def test_packaging_does_not_validate_skill_contents_or_name_format(
+    run_package_cli: CliRunner,
+    root: Path,
+    source: Path,
+) -> None:
+    odd_source = root / "src" / "Odd_Name"
+    odd_source.mkdir()
+    (odd_source / "SKILL.md").write_text("not frontmatter\n", encoding="utf-8")
+
+    result = run_package_cli("Odd_Name")
+
+    assert result.returncode == 0, result.stderr
+    package = root / "skills" / "Odd_Name"
+    assert package.is_dir()
+    assert (package / "SKILL.md").read_text(encoding="utf-8") == "not frontmatter\n"
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        pytest.param((), id="no-arguments"),
+        pytest.param(("my-skill", "extra"), id="extra-argument"),
+        pytest.param(("--all", "my-skill"), id="all-and-skill-name"),
+        pytest.param(("my-skill", "--all"), id="skill-name-and-all"),
+    ],
+)
+def test_invocation_errors_exit_two(
+    run_package_cli: CliRunner,
+    root: Path,
+    arguments: tuple[str, ...],
+) -> None:
+    result = run_package_cli(*arguments)
+    assert result.returncode == 2
+    assert "usage: package-skill" in result.stderr
+    assert not (root / "skills").exists()
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param("", id="empty"),
+        pytest.param(".", id="dot"),
+        pytest.param("..", id="dot-dot"),
+        pytest.param("../escape", id="parent-escape"),
+        pytest.param("a/b", id="slash"),
+        pytest.param("a\\b", id="backslash"),
+        pytest.param(None, id="absolute"),
+    ],
+)
+def test_invalid_skill_names_exit_two(
+    run_package_cli: CliRunner,
+    root: Path,
+    source: Path,
+    name: str | None,
+) -> None:
+    candidate = str(source) if name is None else name
+    result = run_package_cli(candidate)
+    assert result.returncode == 2
+    assert result.stderr.startswith("error:"), result.stderr
+    assert not (root / "skills").exists()
+
+
+def test_missing_source_root_exits_two(
+    run_package_cli: CliRunner,
+    root: Path,
+    source: Path,
+) -> None:
+    shutil.rmtree(root / "src")
+
+    result = run_package_cli("my-skill")
+
+    assert result.returncode == 2
+    assert result.stderr.startswith("error:"), result.stderr
+    assert not (root / "skills").exists()
+
+
+def test_missing_skill_source_exits_two(
+    run_package_cli: CliRunner,
+    root: Path,
+    source: Path,
+) -> None:
+    result = run_package_cli("missing-skill")
+
+    assert result.returncode == 2
+    assert result.stderr.startswith("error:"), result.stderr
+    assert not (root / "skills").exists()
+
+
+def test_source_root_symlink_escape_exits_two(
+    run_package_cli: CliRunner,
+    root: Path,
+    source: Path,
+    outside_skill: Path,
+) -> None:
+    shutil.rmtree(root / "src")
+    os.symlink(outside_skill.parent, root / "src")
+
+    result = run_package_cli("my-skill")
+
+    assert result.returncode == 2
+    assert result.stderr.startswith("error:"), result.stderr
+    assert not (root / "skills").exists()
+
+
+def test_source_root_symlink_inside_repository_exits_two(
+    run_package_cli: CliRunner,
+    root: Path,
+    source: Path,
+) -> None:
+    shutil.rmtree(root / "src")
+    other = root / "other"
+    other.mkdir()
+    other_source = other / "my-skill"
+    other_source.mkdir()
+    (other_source / "SKILL.md").write_text("manifest\n", encoding="utf-8")
+    os.symlink(other, root / "src")
+
+    result = run_package_cli("my-skill")
+
+    assert result.returncode == 2
+    assert result.stderr.startswith("error:"), result.stderr
+    assert not (root / "skills").exists()
+
+
+def test_source_skill_symlink_escape_exits_two(
+    run_package_cli: CliRunner,
+    root: Path,
+    source: Path,
+    outside_skill: Path,
+) -> None:
+    shutil.rmtree(source)
+    os.symlink(outside_skill, root / "src" / "my-skill")
+
+    result = run_package_cli("my-skill")
+
+    assert result.returncode == 2
+    assert result.stderr.startswith("error:"), result.stderr
+    assert not (root / "skills").exists()
+
+
+def test_destination_root_symlink_escape_exits_two(
+    run_package_cli: CliRunner,
+    root: Path,
+    source: Path,
+    outside_directory: Path,
+) -> None:
+    os.symlink(outside_directory, root / "skills")
+
+    result = run_package_cli("my-skill")
+
+    assert result.returncode == 2
+    assert result.stderr.startswith("error:"), result.stderr
+    assert list(outside_directory.iterdir()) == []
+
+
+def test_destination_root_symlink_inside_repository_exits_two(
+    run_package_cli: CliRunner,
+    root: Path,
+    source: Path,
+) -> None:
+    os.symlink(root / "src", root / "skills")
+
+    result = run_package_cli("my-skill")
+
+    assert result.returncode == 2
+    assert result.stderr.startswith("error:"), result.stderr
+    assert (source / "SKILL.md").is_file()
+    assert not (source / "skills").exists()
+
+
+def test_destination_root_file_exits_two(
+    run_package_cli: CliRunner,
+    root: Path,
+    source: Path,
+) -> None:
+    (root / "skills").write_text("not a dir\n", encoding="utf-8")
+
+    result = run_package_cli("my-skill")
+
+    assert result.returncode == 2
+    assert result.stderr.startswith("error:"), result.stderr
+
+
+def test_all_packages_discovered_skills_in_sorted_order(
+    run_package_cli: CliRunner,
+    root: Path,
+    source: Path,
+) -> None:
+    for name in ("zeta-skill", "alpha-skill"):
+        skill_source = root / "src" / name
+        skill_source.mkdir()
+        (skill_source / "SKILL.md").write_text("manifest\n", encoding="utf-8")
+    ignored = root / "src" / "not-a-skill"
+    ignored.mkdir()
+    (ignored / "notes.txt").write_text("notes\n", encoding="utf-8")
+    (root / "src" / "README.txt").write_text("loose\n", encoding="utf-8")
+
+    result = run_package_cli("--all")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+    skills = root / "skills"
+    assert sorted(entry.name for entry in skills.iterdir()) == [
+        "alpha-skill",
+        "my-skill",
+        "zeta-skill",
+    ]
+    assert result.stdout.splitlines() == [
+        "Packaged alpha-skill -> skills/alpha-skill",
+        "Packaged my-skill -> skills/my-skill",
+        "Packaged zeta-skill -> skills/zeta-skill",
+    ]
+    for name in ("alpha-skill", "my-skill", "zeta-skill"):
+        package = skills / name
+        assert (package / "SKILL.md").is_symlink()
+
+
+def test_all_with_no_skills_is_a_zero_package_noop(
+    run_package_cli: CliRunner,
+    root: Path,
+    source: Path,
+) -> None:
+    shutil.rmtree(source)
+    (root / "src" / "not-a-skill").mkdir()
+
+    result = run_package_cli("--all")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+    assert result.stdout == "Packaged 0 skills\n"
+    assert not (root / "skills").exists()
+
+
+def test_all_with_no_skills_ignores_destination_root_errors(
+    run_package_cli: CliRunner,
+    root: Path,
+    source: Path,
+) -> None:
+    shutil.rmtree(source)
+    (root / "skills").write_text("not a dir\n", encoding="utf-8")
+
+    result = run_package_cli("--all")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+    assert result.stdout == "Packaged 0 skills\n"
+    assert (root / "skills").read_text(encoding="utf-8") == "not a dir\n"
+
+
+def test_all_continues_after_a_containment_failure_and_exits_one(
+    run_package_cli: CliRunner,
+    root: Path,
+    source: Path,
+    outside_skill: Path,
+) -> None:
+    os.symlink(outside_skill, root / "src" / "a-escape")
+    good = root / "src" / "z-good"
+    good.mkdir()
+    (good / "SKILL.md").write_text("manifest\n", encoding="utf-8")
+
+    result = run_package_cli("--all")
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == [
+        "Packaged my-skill -> skills/my-skill",
+        "Packaged z-good -> skills/z-good",
+    ]
+    assert result.stderr.startswith("error:"), result.stderr
+    assert "a-escape" in result.stderr
+    skills = root / "skills"
+    assert sorted(entry.name for entry in skills.iterdir()) == ["my-skill", "z-good"]
+
+
+def test_all_continues_after_a_failure_and_exits_one(
+    run_package_cli: CliRunner,
+    root: Path,
+    source: Path,
+) -> None:
+    broken = root / "src" / "a-broken"
+    broken.mkdir()
+    real_manifest = broken / "real-manifest.md"
+    real_manifest.write_text("manifest\n", encoding="utf-8")
+    os.symlink(real_manifest, broken / "SKILL.md")
+    good = root / "src" / "z-good"
+    good.mkdir()
+    (good / "SKILL.md").write_text("manifest\n", encoding="utf-8")
+
+    result = run_package_cli("--all")
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == [
+        "Packaged my-skill -> skills/my-skill",
+        "Packaged z-good -> skills/z-good",
+    ]
+    assert result.stderr.startswith("error:"), result.stderr
+    assert "a-broken" in result.stderr
+    skills = root / "skills"
+    assert sorted(entry.name for entry in skills.iterdir()) == ["my-skill", "z-good"]
+
+
+def test_replacement_failure_rolls_back_and_exits_one(
+    run_package_cli_in_process: CliRunner,
+    root: Path,
+    source: Path,
+) -> None:
+    assert run_package_cli_in_process("my-skill").returncode == 0
+    package = root / "skills" / "my-skill"
+    (package / "old-marker.txt").write_text("old\n", encoding="utf-8")
+    (source / "assets").mkdir()
+    real_replace = os.replace
+    calls = 0
+
+    def fail_first_replace(
+        source: str | bytes | os.PathLike[str] | os.PathLike[bytes],
+        destination: str | bytes | os.PathLike[str] | os.PathLike[bytes],
     ) -> None:
-        (self.source / "references").mkdir()
-        (self.source / "scripts").mkdir()
-        self.assertEqual(self.run_package_cli("my-skill").returncode, 0)
-
-        shutil.rmtree(self.source / "scripts")
-        (self.source / "assets").mkdir()
-        result = self.run_package_cli("my-skill")
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        package = self.root / "skills" / "my-skill"
-        self.assertEqual(
-            sorted(entry.name for entry in package.iterdir()),
-            ["SKILL.md", "assets", "references"],
-        )
-        self.assertFalse(os.path.lexists(package / "scripts"))
-
-    def test_replaces_existing_package_directory_wholesale(self) -> None:
-        self.populate_runtime()
-        package = self.root / "skills" / "my-skill"
-        package.mkdir(parents=True)
-        (package / "stale.txt").write_text("stale\n", encoding="utf-8")
-        (package / "old").mkdir()
-
-        result = self.run_package_cli("my-skill")
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(
-            sorted(entry.name for entry in package.iterdir()),
-            ["SKILL.md", "references", "scripts"],
-        )
-        self.assertEqual(
-            sorted(entry.name for entry in (self.root / "skills").iterdir()),
-            ["my-skill"],
-        )
-
-    def test_replaces_destination_symlink_without_touching_its_target(self) -> None:
-        target = self.root / "target"
-        target.mkdir()
-        (target / "sentinel.txt").write_text("keep\n", encoding="utf-8")
-        skills = self.root / "skills"
-        skills.mkdir()
-        os.symlink(target, skills / "my-skill")
-
-        result = self.run_package_cli("my-skill")
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        package = skills / "my-skill"
-        self.assertTrue(package.is_dir())
-        self.assertFalse(package.is_symlink())
-        self.assertEqual(
-            sorted(entry.name for entry in target.iterdir()), ["sentinel.txt"]
-        )
-        self.assertEqual(
-            (target / "sentinel.txt").read_text(encoding="utf-8"), "keep\n"
-        )
-        self.assertEqual(
-            sorted(entry.name for entry in package.iterdir()), ["SKILL.md"]
-        )
-
-    def test_staging_failure_keeps_old_package_and_exits_one(self) -> None:
-        self.assertEqual(self.run_package_cli("my-skill").returncode, 0)
-        package = self.root / "skills" / "my-skill"
-        old_entries = sorted(entry.name for entry in package.iterdir())
-        real_manifest = self.source / "real-manifest.md"
-        (self.source / "SKILL.md").rename(real_manifest)
-        os.symlink(real_manifest, self.source / "SKILL.md")
-
-        result = self.run_package_cli("my-skill")
-
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout, "")
-        self.assertTrue(result.stderr.startswith("error:"), result.stderr)
-        self.assertEqual(sorted(entry.name for entry in package.iterdir()), old_entries)
-        self.assertEqual(
-            sorted(entry.name for entry in (self.root / "skills").iterdir()),
-            ["my-skill"],
-        )
-
-    def test_missing_manifest_is_a_staging_failure(self) -> None:
-        (self.source / "SKILL.md").unlink()
-
-        result = self.run_package_cli("my-skill")
-
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout, "")
-        self.assertTrue(result.stderr.startswith("error:"), result.stderr)
-        self.assertEqual(list((self.root / "skills").iterdir()), [])
-
-    def test_non_directory_runtime_resource_is_a_staging_failure(self) -> None:
-        (self.source / "references").write_text("not a dir\n", encoding="utf-8")
-
-        result = self.run_package_cli("my-skill")
-
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout, "")
-        self.assertTrue(result.stderr.startswith("error:"), result.stderr)
-        self.assertEqual(list((self.root / "skills").iterdir()), [])
-
-    def test_packaging_does_not_validate_skill_contents_or_name_format(self) -> None:
-        source = self.root / "src" / "Odd_Name"
-        source.mkdir()
-        (source / "SKILL.md").write_text("not frontmatter\n", encoding="utf-8")
-
-        result = self.run_package_cli("Odd_Name")
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        package = self.root / "skills" / "Odd_Name"
-        self.assertTrue(package.is_dir())
-        self.assertEqual(
-            (package / "SKILL.md").read_text(encoding="utf-8"), "not frontmatter\n"
-        )
-
-    def test_invocation_errors_exit_two(self) -> None:
-        for arguments in (
-            (),
-            ("my-skill", "extra"),
-            ("--all", "my-skill"),
-            ("my-skill", "--all"),
-        ):
-            with self.subTest(arguments=arguments):
-                result = self.run_package_cli(*arguments)
-                self.assertEqual(result.returncode, 2)
-                self.assertIn("usage: package-skill", result.stderr)
-                self.assertFalse((self.root / "skills").exists())
-
-    def test_invalid_skill_names_exit_two(self) -> None:
-        absolute = str(self.source)
-        for name in ("", ".", "..", "../escape", "a/b", "a\\b", absolute):
-            with self.subTest(name=name):
-                result = self.run_package_cli(name)
-                self.assertEqual(result.returncode, 2)
-                self.assertTrue(result.stderr.startswith("error:"), result.stderr)
-                self.assertFalse((self.root / "skills").exists())
-
-    def test_missing_source_root_exits_two(self) -> None:
-        shutil.rmtree(self.root / "src")
-
-        result = self.run_package_cli("my-skill")
-
-        self.assertEqual(result.returncode, 2)
-        self.assertTrue(result.stderr.startswith("error:"), result.stderr)
-        self.assertFalse((self.root / "skills").exists())
-
-    def test_missing_skill_source_exits_two(self) -> None:
-        result = self.run_package_cli("missing-skill")
-
-        self.assertEqual(result.returncode, 2)
-        self.assertTrue(result.stderr.startswith("error:"), result.stderr)
-        self.assertFalse((self.root / "skills").exists())
-
-    def test_source_root_symlink_escape_exits_two(self) -> None:
-        outside_skill = self.make_outside_skill()
-        shutil.rmtree(self.root / "src")
-        os.symlink(outside_skill.parent, self.root / "src")
-
-        result = self.run_package_cli("my-skill")
-
-        self.assertEqual(result.returncode, 2)
-        self.assertTrue(result.stderr.startswith("error:"), result.stderr)
-        self.assertFalse((self.root / "skills").exists())
-
-    def test_source_root_symlink_inside_repository_exits_two(self) -> None:
-        shutil.rmtree(self.root / "src")
-        other = self.root / "other"
-        other.mkdir()
-        source = other / "my-skill"
-        source.mkdir()
-        (source / "SKILL.md").write_text("manifest\n", encoding="utf-8")
-        os.symlink(other, self.root / "src")
-
-        result = self.run_package_cli("my-skill")
-
-        self.assertEqual(result.returncode, 2)
-        self.assertTrue(result.stderr.startswith("error:"), result.stderr)
-        self.assertFalse((self.root / "skills").exists())
-
-    def test_source_skill_symlink_escape_exits_two(self) -> None:
-        outside_skill = self.make_outside_skill()
-        shutil.rmtree(self.source)
-        os.symlink(outside_skill, self.root / "src" / "my-skill")
-
-        result = self.run_package_cli("my-skill")
-
-        self.assertEqual(result.returncode, 2)
-        self.assertTrue(result.stderr.startswith("error:"), result.stderr)
-        self.assertFalse((self.root / "skills").exists())
-
-    def test_destination_root_symlink_escape_exits_two(self) -> None:
-        outside = self.outside_directory()
-        os.symlink(outside, self.root / "skills")
-
-        result = self.run_package_cli("my-skill")
-
-        self.assertEqual(result.returncode, 2)
-        self.assertTrue(result.stderr.startswith("error:"), result.stderr)
-        self.assertEqual(list(outside.iterdir()), [])
-
-    def test_destination_root_symlink_inside_repository_exits_two(self) -> None:
-        os.symlink(self.root / "src", self.root / "skills")
-
-        result = self.run_package_cli("my-skill")
-
-        self.assertEqual(result.returncode, 2)
-        self.assertTrue(result.stderr.startswith("error:"), result.stderr)
-        self.assertTrue((self.source / "SKILL.md").is_file())
-        self.assertFalse((self.source / "skills").exists())
-
-    def test_destination_root_file_exits_two(self) -> None:
-        (self.root / "skills").write_text("not a dir\n", encoding="utf-8")
-
-        result = self.run_package_cli("my-skill")
-
-        self.assertEqual(result.returncode, 2)
-        self.assertTrue(result.stderr.startswith("error:"), result.stderr)
-
-    def test_all_packages_discovered_skills_in_sorted_order(self) -> None:
-        for name in ("zeta-skill", "alpha-skill"):
-            source = self.root / "src" / name
-            source.mkdir()
-            (source / "SKILL.md").write_text("manifest\n", encoding="utf-8")
-        ignored = self.root / "src" / "not-a-skill"
-        ignored.mkdir()
-        (ignored / "notes.txt").write_text("notes\n", encoding="utf-8")
-        (self.root / "src" / "README.txt").write_text("loose\n", encoding="utf-8")
-
-        result = self.run_package_cli("--all")
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stderr, "")
-        skills = self.root / "skills"
-        self.assertEqual(
-            sorted(entry.name for entry in skills.iterdir()),
-            ["alpha-skill", "my-skill", "zeta-skill"],
-        )
-        self.assertEqual(
-            result.stdout.splitlines(),
-            [
-                "Packaged alpha-skill -> skills/alpha-skill",
-                "Packaged my-skill -> skills/my-skill",
-                "Packaged zeta-skill -> skills/zeta-skill",
-            ],
-        )
-        for name in ("alpha-skill", "my-skill", "zeta-skill"):
-            with self.subTest(skill=name):
-                package = skills / name
-                self.assertTrue((package / "SKILL.md").is_symlink())
-
-    def test_all_with_no_skills_is_a_zero_package_noop(self) -> None:
-        shutil.rmtree(self.source)
-        (self.root / "src" / "not-a-skill").mkdir()
-
-        result = self.run_package_cli("--all")
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stderr, "")
-        self.assertEqual(result.stdout, "Packaged 0 skills\n")
-        self.assertFalse((self.root / "skills").exists())
-
-    def test_all_with_no_skills_ignores_destination_root_errors(self) -> None:
-        shutil.rmtree(self.source)
-        (self.root / "skills").write_text("not a dir\n", encoding="utf-8")
-
-        result = self.run_package_cli("--all")
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stderr, "")
-        self.assertEqual(result.stdout, "Packaged 0 skills\n")
-        self.assertEqual(
-            (self.root / "skills").read_text(encoding="utf-8"), "not a dir\n"
-        )
-
-    def test_all_continues_after_a_containment_failure_and_exits_one(self) -> None:
-        outside_skill = self.make_outside_skill()
-        os.symlink(outside_skill, self.root / "src" / "a-escape")
-        good = self.root / "src" / "z-good"
-        good.mkdir()
-        (good / "SKILL.md").write_text("manifest\n", encoding="utf-8")
-
-        result = self.run_package_cli("--all")
-
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(
-            result.stdout.splitlines(),
-            [
-                "Packaged my-skill -> skills/my-skill",
-                "Packaged z-good -> skills/z-good",
-            ],
-        )
-        self.assertTrue(result.stderr.startswith("error:"), result.stderr)
-        self.assertIn("a-escape", result.stderr)
-        skills = self.root / "skills"
-        self.assertEqual(
-            sorted(entry.name for entry in skills.iterdir()),
-            ["my-skill", "z-good"],
-        )
-
-    def test_all_continues_after_a_failure_and_exits_one(self) -> None:
-        broken = self.root / "src" / "a-broken"
-        broken.mkdir()
-        real_manifest = broken / "real-manifest.md"
-        real_manifest.write_text("manifest\n", encoding="utf-8")
-        os.symlink(real_manifest, broken / "SKILL.md")
-        good = self.root / "src" / "z-good"
-        good.mkdir()
-        (good / "SKILL.md").write_text("manifest\n", encoding="utf-8")
-
-        result = self.run_package_cli("--all")
-
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(
-            result.stdout.splitlines(),
-            [
-                "Packaged my-skill -> skills/my-skill",
-                "Packaged z-good -> skills/z-good",
-            ],
-        )
-        self.assertTrue(result.stderr.startswith("error:"), result.stderr)
-        self.assertIn("a-broken", result.stderr)
-        skills = self.root / "skills"
-        self.assertEqual(
-            sorted(entry.name for entry in skills.iterdir()),
-            ["my-skill", "z-good"],
-        )
-
-
-class InProcessPackageSkillTest(PackageSkillCases):
-    __test__ = True
-
-    def run_package_cli(self, *arguments: str) -> subprocess.CompletedProcess[str]:
-        return run_in_process_cli(*arguments, cwd=self.root)
-
-    def test_replacement_failure_rolls_back_and_exits_one(self) -> None:
-        self.assertEqual(self.run_package_cli("my-skill").returncode, 0)
-        package = self.root / "skills" / "my-skill"
-        (package / "old-marker.txt").write_text("old\n", encoding="utf-8")
-        (self.source / "assets").mkdir()
-        real_replace = os.replace
-        calls = 0
-
-        def fail_first_replace(
-            source: str | bytes | os.PathLike[str] | os.PathLike[bytes],
-            destination: str | bytes | os.PathLike[str] | os.PathLike[bytes],
-        ) -> None:
-            nonlocal calls
-            calls += 1
-            if calls == 1:
-                raise OSError("swap failed")
-            real_replace(source, destination)
-
-        with mock.patch("package_skill.cli.os.replace", side_effect=fail_first_replace):
-            result = self.run_package_cli("my-skill")
-
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout, "")
-        self.assertTrue(result.stderr.startswith("error:"), result.stderr)
-        self.assertTrue((package / "old-marker.txt").is_file())
-        self.assertFalse(os.path.lexists(package / "assets"))
-        self.assertEqual(
-            sorted(entry.name for entry in (self.root / "skills").iterdir()),
-            ["my-skill"],
-        )
-
-    def test_staging_allocation_failure_is_reported(self) -> None:
-        with mock.patch(
-            "package_skill.cli.tempfile.mkdtemp", side_effect=OSError("no temp")
-        ):
-            result = self.run_package_cli("my-skill")
-
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout, "")
-        self.assertTrue(result.stderr.startswith("error:"), result.stderr)
-
-    def test_backup_allocation_failure_keeps_old_package(self) -> None:
-        self.assertEqual(self.run_package_cli("my-skill").returncode, 0)
-        package = self.root / "skills" / "my-skill"
-        old_entries = sorted(entry.name for entry in package.iterdir())
-        real_mkdtemp = tempfile.mkdtemp
-        calls = 0
-
-        def fail_second_mkdtemp(*, prefix: str, dir: Path) -> str:
-            nonlocal calls
-            calls += 1
-            if calls == 2:
-                raise OSError("no backup")
-            return real_mkdtemp(prefix=prefix, dir=dir)
-
-        with mock.patch(
-            "package_skill.cli.tempfile.mkdtemp", side_effect=fail_second_mkdtemp
-        ):
-            result = self.run_package_cli("my-skill")
-
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout, "")
-        self.assertTrue(result.stderr.startswith("error:"), result.stderr)
-        self.assertEqual(sorted(entry.name for entry in package.iterdir()), old_entries)
-        self.assertEqual(
-            sorted(entry.name for entry in (self.root / "skills").iterdir()),
-            ["my-skill"],
-        )
-
-
-class InstalledPackageSkillTest(PackageSkillCases):
-    __test__ = True
-
-    def run_package_cli(self, *arguments: str) -> subprocess.CompletedProcess[str]:
-        return run_installed_cli(*arguments, cwd=self.root)
-
-
-def load_tests(
-    loader: unittest.TestLoader,
-    tests: unittest.TestSuite,
-    pattern: str | None,
-) -> unittest.TestSuite:
-    suite = unittest.TestSuite()
-    suite.addTests(loader.loadTestsFromTestCase(InProcessPackageSkillTest))
-    suite.addTests(loader.loadTestsFromTestCase(InstalledPackageSkillTest))
-    return suite
-
-
-if __name__ == "__main__":
-    unittest.main()
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise OSError("swap failed")
+        real_replace(source, destination)
+
+    with mock.patch("package_skill.cli.os.replace", side_effect=fail_first_replace):
+        result = run_package_cli_in_process("my-skill")
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("error:"), result.stderr
+    assert (package / "old-marker.txt").is_file()
+    assert not os.path.lexists(package / "assets")
+    assert sorted(entry.name for entry in (root / "skills").iterdir()) == ["my-skill"]
+
+
+def test_staging_allocation_failure_is_reported(
+    run_package_cli_in_process: CliRunner,
+    source: Path,
+) -> None:
+    with mock.patch(
+        "package_skill.cli.tempfile.mkdtemp", side_effect=OSError("no temp")
+    ):
+        result = run_package_cli_in_process("my-skill")
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("error:"), result.stderr
+
+
+def test_backup_allocation_failure_keeps_old_package(
+    run_package_cli_in_process: CliRunner,
+    root: Path,
+    source: Path,
+) -> None:
+    assert run_package_cli_in_process("my-skill").returncode == 0
+    package = root / "skills" / "my-skill"
+    old_entries = sorted(entry.name for entry in package.iterdir())
+    real_mkdtemp = tempfile.mkdtemp
+    calls = 0
+
+    def fail_second_mkdtemp(*, prefix: str, dir: Path) -> str:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError("no backup")
+        return real_mkdtemp(prefix=prefix, dir=dir)
+
+    with mock.patch(
+        "package_skill.cli.tempfile.mkdtemp", side_effect=fail_second_mkdtemp
+    ):
+        result = run_package_cli_in_process("my-skill")
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("error:"), result.stderr
+    assert sorted(entry.name for entry in package.iterdir()) == old_entries
+    assert sorted(entry.name for entry in (root / "skills").iterdir()) == ["my-skill"]

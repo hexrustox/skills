@@ -1,10 +1,17 @@
-"""Shared helpers for direct OpenCode adapter tests."""
+"""Shared fixtures and helpers for direct OpenCode adapter tests."""
 
 from __future__ import annotations
 
+import json
 import os
 import sys
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack
 from pathlib import Path
+from typing import Any
+from unittest import mock
+
+import pytest
 
 FAKE_OPENCODE_SCRIPT = """\
 import json
@@ -89,3 +96,46 @@ def install_fake_opencode(directory: Path) -> dict[str, str]:
         "PATH": f"{bin_directory}{os.pathsep}{os.environ.get('PATH', '')}",
         "FAKE_OPENCODE_CAPTURE": str(directory / "capture.json"),
     }
+
+
+@pytest.fixture
+def fake_opencode_env(tmp_path: Path) -> dict[str, str]:
+    """An environment whose PATH starts with a fresh fake OpenCode executable."""
+    return install_fake_opencode(tmp_path)
+
+
+@pytest.fixture
+def use_environment(
+    fake_opencode_env: dict[str, str],
+) -> Iterator[Callable[..., None]]:
+    """Patch the process environment with overrides for the duration of a test."""
+    with ExitStack() as stack:
+
+        def apply(**overrides: str) -> None:
+            stack.enter_context(
+                mock.patch.dict(
+                    os.environ,
+                    {**fake_opencode_env, **overrides},
+                    clear=True,
+                )
+            )
+
+        yield apply
+
+
+@pytest.fixture
+def work_directory(tmp_path: Path) -> Path:
+    """A fresh working directory for role preparation and runs."""
+    directory = tmp_path / "work"
+    directory.mkdir()
+    return directory
+
+
+@pytest.fixture
+def read_capture(tmp_path: Path) -> Callable[[], dict[str, Any]]:
+    """Read the fake OpenCode invocation capture written during a test."""
+
+    def read() -> dict[str, Any]:
+        return json.loads((tmp_path / "capture.json").read_text(encoding="utf-8"))
+
+    return read

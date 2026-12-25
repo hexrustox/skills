@@ -5,292 +5,386 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
-import tempfile
-import unittest
+from collections.abc import Callable
 from pathlib import Path
 
+import pytest
 from opencode_adapter import PermissionProfile, prepare_role
 
+RenderRole = Callable[[PermissionProfile], tuple[str, list[dict[str, str]]]]
+RenderPermissions = Callable[[PermissionProfile], list[dict[str, str]]]
 
-def _rendered_role(profile: PermissionProfile) -> tuple[str, list[dict[str, str]]]:
-    directory = Path(tempfile.mkdtemp())
-    try:
+
+@pytest.fixture
+def rendered_role(tmp_path: Path) -> RenderRole:
+    count = 0
+
+    def render(profile: PermissionProfile) -> tuple[str, list[dict[str, str]]]:
+        nonlocal count
+        count += 1
+        directory = tmp_path / f"render-{count}"
+        directory.mkdir()
         role = prepare_role("test-role", "Test agent.", directory, profile)
         document = json.loads(
             (directory / ".opencode" / "opencode.json").read_text(encoding="utf-8")
         )
         return role.agent_name, document["agents"][role.agent_name]["permissions"]
-    finally:
-        shutil.rmtree(directory, ignore_errors=True)
+
+    return render
 
 
-def _rendered_permissions(profile: PermissionProfile) -> list[dict[str, str]]:
-    return _rendered_role(profile)[1]
+@pytest.fixture
+def rendered_permissions(rendered_role: RenderRole) -> RenderPermissions:
+    def render(profile: PermissionProfile) -> list[dict[str, str]]:
+        return rendered_role(profile)[1]
+
+    return render
 
 
-class DeclarativePermissionProfileTest(unittest.TestCase):
-    def test_raw_rule_interface_is_not_public(self) -> None:
-        profile = PermissionProfile("/run/case")
+@pytest.mark.parametrize(
+    "retired",
+    ["allow", "deny", "allow_path", "deny_path", "rules"],
+)
+def test_raw_rule_interface_is_not_public(retired: str) -> None:
+    profile = PermissionProfile("/run/case")
 
-        for retired in ("allow", "deny", "allow_path", "deny_path", "rules"):
-            with self.subTest(retired=retired):
-                self.assertFalse(hasattr(profile, retired))
+    assert not hasattr(profile, retired)
 
-    def test_directory_scope_grants_contained_descendants_only(self) -> None:
-        profile = PermissionProfile("/run/case")
-        profile.allow_directory("read", "workspace")
 
-        self.assertTrue(profile.allows("read", "workspace/file.txt"))
-        self.assertTrue(profile.allows("read", "workspace/nested/file.txt"))
-        self.assertTrue(profile.allows("read", "/run/case/workspace/file.txt"))
-        self.assertFalse(profile.allows("read", "other.txt"))
-        self.assertFalse(profile.allows("read", "workspace/../secret.txt"))
-        self.assertFalse(profile.allows("read", "../secret.txt"))
-        self.assertFalse(profile.allows("read", "/run/other/file.txt"))
-        self.assertFalse(profile.allows("edit", "workspace/file.txt"))
+def test_directory_scope_grants_contained_descendants_only() -> None:
+    profile = PermissionProfile("/run/case")
+    profile.allow_directory("read", "workspace")
 
-    def test_exclusions_carve_broad_scopes_and_allowed_files_reallow(
-        self,
-    ) -> None:
-        profile = PermissionProfile("/run/case")
-        profile.allow_directory("read", ".", exclude=(".opencode",))
-        profile.allow_file("read", ".opencode/allowed.txt")
-        profile.allow_file("edit", "grade.json")
+    assert profile.allows("read", "workspace/file.txt")
+    assert profile.allows("read", "workspace/nested/file.txt")
+    assert profile.allows("read", "/run/case/workspace/file.txt")
+    assert not profile.allows("read", "other.txt")
+    assert not profile.allows("read", "workspace/../secret.txt")
+    assert not profile.allows("read", "../secret.txt")
+    assert not profile.allows("read", "/run/other/file.txt")
+    assert not profile.allows("edit", "workspace/file.txt")
 
-        self.assertTrue(profile.allows("read", "prompt.md"))
-        self.assertTrue(profile.allows("read", "workspace/nested/file.txt"))
-        self.assertFalse(profile.allows("read", ".opencode/opencode.json"))
-        self.assertFalse(profile.allows("read", ".opencode/skills/my-skill/SKILL.md"))
-        self.assertTrue(profile.allows("read", ".opencode/allowed.txt"))
-        self.assertTrue(profile.allows("edit", "grade.json"))
-        self.assertFalse(profile.allows("edit", "other.json"))
-        self.assertFalse(profile.allows("edit", "grade.json/child"))
-        self.assertFalse(profile.allows("edit", "prompt.md"))
 
-    def test_directory_exclusions_are_relative_to_the_granted_scope(self) -> None:
-        profile = PermissionProfile("/run/case")
-        profile.allow_directory("read", ".")
-        profile.allow_directory("read", "workspace", exclude=("secret",))
+def test_exclusions_carve_broad_scopes_and_allowed_files_reallow() -> None:
+    profile = PermissionProfile("/run/case")
+    profile.allow_directory("read", ".", exclude=(".opencode",))
+    profile.allow_file("read", ".opencode/allowed.txt")
+    profile.allow_file("edit", "grade.json")
 
-        self.assertTrue(profile.allows("read", "workspace/open.txt"))
-        self.assertFalse(profile.allows("read", "workspace/secret/file.txt"))
-        self.assertTrue(profile.allows("read", "secret/file.txt"))
-        self.assertTrue(profile.allows("read", "other.txt"))
+    assert profile.allows("read", "prompt.md")
+    assert profile.allows("read", "workspace/nested/file.txt")
+    assert not profile.allows("read", ".opencode/opencode.json")
+    assert not profile.allows("read", ".opencode/skills/my-skill/SKILL.md")
+    assert profile.allows("read", ".opencode/allowed.txt")
+    assert profile.allows("edit", "grade.json")
+    assert not profile.allows("edit", "other.json")
+    assert not profile.allows("edit", "grade.json/child")
+    assert not profile.allows("edit", "prompt.md")
 
-    def test_narrower_scopes_override_broader_exclusions_and_grants(self) -> None:
-        profile = PermissionProfile("/run/case")
-        profile.allow_directory("read", ".")
-        profile.exclude("read", "workspace/secret")
-        profile.allow_directory("read", "workspace/secret/public")
 
-        self.assertTrue(profile.allows("read", "workspace/open.txt"))
-        self.assertFalse(profile.allows("read", "workspace/secret/private.txt"))
-        self.assertTrue(profile.allows("read", "workspace/secret/public/file.txt"))
+def test_directory_exclusions_are_relative_to_the_granted_scope() -> None:
+    profile = PermissionProfile("/run/case")
+    profile.allow_directory("read", ".")
+    profile.allow_directory("read", "workspace", exclude=("secret",))
 
-    def test_action_wide_capabilities_and_allowed_skills(self) -> None:
-        profile = PermissionProfile("/run/case")
-        profile.allow_action("glob")
-        profile.allow_action("grep")
-        profile.allow_skill("my-skill")
-        profile.allow_skill("competitor-skill")
+    assert profile.allows("read", "workspace/open.txt")
+    assert not profile.allows("read", "workspace/secret/file.txt")
+    assert profile.allows("read", "secret/file.txt")
+    assert profile.allows("read", "other.txt")
 
-        self.assertTrue(profile.allows("glob", "workspace/file.txt"))
-        self.assertTrue(profile.allows("glob", "../outside"))
-        self.assertTrue(profile.allows("grep", "."))
-        self.assertFalse(profile.allows("bash", "workspace/file.txt"))
-        self.assertFalse(profile.allows("read", "workspace/file.txt"))
-        self.assertTrue(profile.allows("skill", "my-skill"))
-        self.assertTrue(profile.allows("skill", "competitor-skill"))
-        self.assertFalse(profile.allows("skill", "other-skill"))
 
-    def test_allowed_subagents_match_agent_ids_not_paths(self) -> None:
-        profile = PermissionProfile("/run/case")
-        profile.allow_subagent("output-eval-target-*")
-        profile.allow_subagent("reviewer")
+def test_narrower_scopes_override_broader_exclusions_and_grants() -> None:
+    profile = PermissionProfile("/run/case")
+    profile.allow_directory("read", ".")
+    profile.exclude("read", "workspace/secret")
+    profile.allow_directory("read", "workspace/secret/public")
 
-        self.assertTrue(profile.allows("subagent", "output-eval-target-abc"))
-        self.assertTrue(profile.allows("subagent", "reviewer"))
-        self.assertFalse(profile.allows("subagent", "general"))
-        self.assertFalse(profile.allows("bash", "reviewer"))
+    assert profile.allows("read", "workspace/open.txt")
+    assert not profile.allows("read", "workspace/secret/private.txt")
+    assert profile.allows("read", "workspace/secret/public/file.txt")
 
-    def test_own_subagent_grant_uses_the_generated_role_id(self) -> None:
-        profile = PermissionProfile("/run/case")
-        profile.allow_own_subagent()
 
-        agent_name, permissions = _rendered_role(profile)
+def test_action_wide_capabilities_and_allowed_skills() -> None:
+    profile = PermissionProfile("/run/case")
+    profile.allow_action("glob")
+    profile.allow_action("grep")
+    profile.allow_skill("my-skill")
+    profile.allow_skill("competitor-skill")
 
-        self.assertIn(
-            {"action": "subagent", "resource": agent_name, "effect": "allow"},
-            permissions,
-        )
-        self.assertFalse(profile.allows("subagent", "general"))
+    assert profile.allows("glob", "workspace/file.txt")
+    assert profile.allows("glob", "../outside")
+    assert profile.allows("grep", ".")
+    assert not profile.allows("bash", "workspace/file.txt")
+    assert not profile.allows("read", "workspace/file.txt")
+    assert profile.allows("skill", "my-skill")
+    assert profile.allows("skill", "competitor-skill")
+    assert not profile.allows("skill", "other-skill")
 
-    def test_unsupported_actions_and_invalid_declarations_are_rejected(self) -> None:
-        profile = PermissionProfile("/run/case")
 
-        for declare in (
-            lambda: profile.allow_directory("bash", "."),
-            lambda: profile.exclude("write", "file.txt"),
-            lambda: profile.allow_file("glob", "file.txt"),
-            lambda: profile.allow_action("bash"),
-            lambda: profile.allow_action("read"),
-            lambda: profile.allow_directory("read", "../outside"),
-            lambda: profile.allow_file("edit", "wild*card.txt"),
-        ):
-            with self.subTest(declare=declare), self.assertRaises(ValueError):
-                declare()
+def test_allowed_subagents_match_agent_ids_not_paths() -> None:
+    profile = PermissionProfile("/run/case")
+    profile.allow_subagent("output-eval-target-*")
+    profile.allow_subagent("reviewer")
 
-        invalid_exclusion = PermissionProfile("/run/case")
-        for exclusion in ("../outside", "../../outside", "wild*card.txt"):
-            with self.subTest(exclusion=exclusion), self.assertRaises(ValueError):
-                invalid_exclusion.allow_directory(
-                    "read", "workspace", exclude=(exclusion,)
-                )
-        self.assertFalse(invalid_exclusion.allows("read", "workspace/file.txt"))
+    assert profile.allows("subagent", "output-eval-target-abc")
+    assert profile.allows("subagent", "reviewer")
+    assert not profile.allows("subagent", "general")
+    assert not profile.allows("bash", "reviewer")
 
-        profile.allow_skill("my-skill")
-        with self.assertRaises(ValueError):
-            profile.allow_skill("")
-        profile.allow_subagent("reviewer")
-        with self.assertRaises(ValueError):
-            profile.allow_subagent("")
-        with self.assertRaises(ValueError):
-            PermissionProfile().allows("read", "file.txt")
-        with self.assertRaises(ValueError):
-            PermissionProfile().allow_directory("read", ".")
 
-    def test_action_wide_and_skill_declarations_need_no_base_directory(self) -> None:
-        profile = PermissionProfile()
-        profile.allow_action("glob")
-        profile.allow_action("grep")
-        profile.allow_skill("my-skill")
-        profile.allow_skill("competitor-skill")
+def test_own_subagent_grant_uses_the_generated_role_id(
+    rendered_role: RenderRole,
+) -> None:
+    profile = PermissionProfile("/run/case")
+    profile.allow_own_subagent()
 
-        self.assertEqual(
-            tuple(_rendered_permissions(profile)),
-            (
-                {"action": "*", "resource": "*", "effect": "deny"},
-                {"action": "glob", "resource": "*", "effect": "allow"},
-                {"action": "grep", "resource": "*", "effect": "allow"},
-                {"action": "skill", "resource": "my-skill", "effect": "allow"},
-                {
-                    "action": "skill",
-                    "resource": "competitor-skill",
-                    "effect": "allow",
-                },
-            ),
-        )
-        self.assertTrue(profile.allows("skill", "my-skill"))
-        self.assertFalse(profile.allows("skill", "other-skill"))
+    agent_name, permissions = rendered_role(profile)
 
-    def test_subagent_declarations_need_no_base_directory(self) -> None:
-        profile = PermissionProfile()
-        profile.allow_subagent("output-eval-target-*")
-        profile.allow_subagent("reviewer")
+    assert {"action": "subagent", "resource": agent_name, "effect": "allow"} in (
+        permissions
+    )
+    assert not profile.allows("subagent", "general")
 
-        self.assertEqual(
-            tuple(_rendered_permissions(profile)),
-            (
-                {"action": "*", "resource": "*", "effect": "deny"},
-                {
-                    "action": "subagent",
-                    "resource": "output-eval-target-*",
-                    "effect": "allow",
-                },
-                {"action": "subagent", "resource": "reviewer", "effect": "allow"},
-            ),
-        )
-        self.assertTrue(profile.allows("subagent", "output-eval-target-abc"))
-        self.assertTrue(profile.allows("subagent", "reviewer"))
-        self.assertFalse(profile.allows("subagent", "general"))
 
-    def test_composed_rules_use_deny_all_and_specificity_ordering(self) -> None:
-        profile = PermissionProfile("/run/case")
-        profile.allow_directory("read", "workspace")
-        profile.exclude("read", "workspace/secret")
-        profile.allow_file("read", "workspace/secret/allowed.txt")
-        profile.allow_action("glob")
-        profile.allow_action("grep")
-        profile.allow_skill("my-skill")
+@pytest.mark.parametrize(
+    "declare",
+    [
+        pytest.param(
+            lambda profile: profile.allow_directory("bash", "."),
+            id="allow-directory-bash",
+        ),
+        pytest.param(
+            lambda profile: profile.exclude("write", "file.txt"),
+            id="exclude-write",
+        ),
+        pytest.param(
+            lambda profile: profile.allow_file("glob", "file.txt"),
+            id="allow-file-glob",
+        ),
+        pytest.param(
+            lambda profile: profile.allow_action("bash"),
+            id="allow-action-bash",
+        ),
+        pytest.param(
+            lambda profile: profile.allow_action("read"),
+            id="allow-action-read",
+        ),
+        pytest.param(
+            lambda profile: profile.allow_directory("read", "../outside"),
+            id="allow-directory-parent",
+        ),
+        pytest.param(
+            lambda profile: profile.allow_file("edit", "wild*card.txt"),
+            id="allow-file-wildcard",
+        ),
+    ],
+)
+def test_unsupported_actions_and_invalid_declarations_are_rejected(
+    declare: Callable[[PermissionProfile], None],
+) -> None:
+    profile = PermissionProfile("/run/case")
 
-        self.assertEqual(
-            tuple(_rendered_permissions(profile)),
-            (
-                {"action": "*", "resource": "*", "effect": "deny"},
-                {"action": "glob", "resource": "*", "effect": "allow"},
-                {"action": "grep", "resource": "*", "effect": "allow"},
-                {"action": "read", "resource": "workspace/*", "effect": "allow"},
-                {
-                    "action": "read",
-                    "resource": "/run/case/workspace/*",
-                    "effect": "allow",
-                },
-                {
-                    "action": "read",
-                    "resource": "workspace/secret",
-                    "effect": "deny",
-                },
-                {
-                    "action": "read",
-                    "resource": "/run/case/workspace/secret",
-                    "effect": "deny",
-                },
-                {
-                    "action": "read",
-                    "resource": "workspace/secret/*",
-                    "effect": "deny",
-                },
-                {
-                    "action": "read",
-                    "resource": "/run/case/workspace/secret/*",
-                    "effect": "deny",
-                },
-                {
-                    "action": "read",
-                    "resource": "workspace/secret/allowed.txt",
-                    "effect": "allow",
-                },
-                {
-                    "action": "read",
-                    "resource": "/run/case/workspace/secret/allowed.txt",
-                    "effect": "allow",
-                },
-                {"action": "skill", "resource": "my-skill", "effect": "allow"},
-            ),
-        )
-        self.assertTrue(profile.allows("read", "workspace/secret/allowed.txt"))
-        self.assertFalse(profile.allows("read", "workspace/secret/other.txt"))
-        self.assertTrue(profile.allows("read", "workspace/open.txt"))
+    with pytest.raises(ValueError):
+        declare(profile)
 
-    def test_effective_access_agrees_with_rendered_rules(self) -> None:
-        base = "/run/case"
-        profile = PermissionProfile(base)
-        profile.allow_directory("read", "workspace")
-        profile.exclude("read", "workspace/secret")
-        profile.allow_file("edit", "workspace/result.md")
-        profile.allow_action("glob")
-        profile.allow_skill("my-skill")
-        rules = tuple(_rendered_permissions(profile))
-        cases = (
-            ("read", "workspace/file.txt", True),
-            ("read", "workspace/secret/private.txt", False),
-            ("read", "../outside.txt", False),
-            ("edit", "workspace/result.md", True),
-            ("edit", "workspace/other.md", False),
-            ("glob", "workspace/file.txt", True),
-            ("glob", "../outside.txt", True),
-            ("glob", ".", True),
-            ("skill", "my-skill", True),
-            ("skill", "other-skill", False),
-        )
-        for action, path, expected in cases:
-            with self.subTest(action=action, path=path):
-                self.assertEqual(profile.allows(action, path), expected)
-                self.assertEqual(
-                    _rules_allow(rules, base, action, path),
-                    expected,
-                )
+
+@pytest.mark.parametrize(
+    "exclusion",
+    [
+        pytest.param("../outside", id="parent-directory"),
+        pytest.param("../../outside", id="grandparent-directory"),
+        pytest.param("wild*card.txt", id="wildcard"),
+    ],
+)
+def test_invalid_directory_exclusions_are_rejected(exclusion: str) -> None:
+    profile = PermissionProfile("/run/case")
+
+    with pytest.raises(ValueError):
+        profile.allow_directory("read", "workspace", exclude=(exclusion,))
+
+    assert not profile.allows("read", "workspace/file.txt")
+
+
+def test_invalid_skill_subagent_and_base_directory_declarations_are_rejected() -> None:
+    profile = PermissionProfile("/run/case")
+
+    profile.allow_skill("my-skill")
+    with pytest.raises(ValueError):
+        profile.allow_skill("")
+    profile.allow_subagent("reviewer")
+    with pytest.raises(ValueError):
+        profile.allow_subagent("")
+    with pytest.raises(ValueError):
+        PermissionProfile().allows("read", "file.txt")
+    with pytest.raises(ValueError):
+        PermissionProfile().allow_directory("read", ".")
+
+
+def test_action_wide_and_skill_declarations_need_no_base_directory(
+    rendered_permissions: RenderPermissions,
+) -> None:
+    profile = PermissionProfile()
+    profile.allow_action("glob")
+    profile.allow_action("grep")
+    profile.allow_skill("my-skill")
+    profile.allow_skill("competitor-skill")
+
+    assert tuple(rendered_permissions(profile)) == (
+        {"action": "*", "resource": "*", "effect": "deny"},
+        {"action": "glob", "resource": "*", "effect": "allow"},
+        {"action": "grep", "resource": "*", "effect": "allow"},
+        {"action": "skill", "resource": "my-skill", "effect": "allow"},
+        {
+            "action": "skill",
+            "resource": "competitor-skill",
+            "effect": "allow",
+        },
+    )
+    assert profile.allows("skill", "my-skill")
+    assert not profile.allows("skill", "other-skill")
+
+
+def test_subagent_declarations_need_no_base_directory(
+    rendered_permissions: RenderPermissions,
+) -> None:
+    profile = PermissionProfile()
+    profile.allow_subagent("output-eval-target-*")
+    profile.allow_subagent("reviewer")
+
+    assert tuple(rendered_permissions(profile)) == (
+        {"action": "*", "resource": "*", "effect": "deny"},
+        {
+            "action": "subagent",
+            "resource": "output-eval-target-*",
+            "effect": "allow",
+        },
+        {"action": "subagent", "resource": "reviewer", "effect": "allow"},
+    )
+    assert profile.allows("subagent", "output-eval-target-abc")
+    assert profile.allows("subagent", "reviewer")
+    assert not profile.allows("subagent", "general")
+
+
+def test_composed_rules_use_deny_all_and_specificity_ordering(
+    rendered_permissions: RenderPermissions,
+) -> None:
+    profile = PermissionProfile("/run/case")
+    profile.allow_directory("read", "workspace")
+    profile.exclude("read", "workspace/secret")
+    profile.allow_file("read", "workspace/secret/allowed.txt")
+    profile.allow_action("glob")
+    profile.allow_action("grep")
+    profile.allow_skill("my-skill")
+
+    assert tuple(rendered_permissions(profile)) == (
+        {"action": "*", "resource": "*", "effect": "deny"},
+        {"action": "glob", "resource": "*", "effect": "allow"},
+        {"action": "grep", "resource": "*", "effect": "allow"},
+        {"action": "read", "resource": "workspace/*", "effect": "allow"},
+        {
+            "action": "read",
+            "resource": "/run/case/workspace/*",
+            "effect": "allow",
+        },
+        {
+            "action": "read",
+            "resource": "workspace/secret",
+            "effect": "deny",
+        },
+        {
+            "action": "read",
+            "resource": "/run/case/workspace/secret",
+            "effect": "deny",
+        },
+        {
+            "action": "read",
+            "resource": "workspace/secret/*",
+            "effect": "deny",
+        },
+        {
+            "action": "read",
+            "resource": "/run/case/workspace/secret/*",
+            "effect": "deny",
+        },
+        {
+            "action": "read",
+            "resource": "workspace/secret/allowed.txt",
+            "effect": "allow",
+        },
+        {
+            "action": "read",
+            "resource": "/run/case/workspace/secret/allowed.txt",
+            "effect": "allow",
+        },
+        {"action": "skill", "resource": "my-skill", "effect": "allow"},
+    )
+    assert profile.allows("read", "workspace/secret/allowed.txt")
+    assert not profile.allows("read", "workspace/secret/other.txt")
+    assert profile.allows("read", "workspace/open.txt")
+
+
+@pytest.mark.parametrize(
+    ("action", "path", "expected"),
+    [
+        pytest.param(
+            "read",
+            "workspace/file.txt",
+            True,
+            id="read-workspace-file-allowed",
+        ),
+        pytest.param(
+            "read",
+            "workspace/secret/private.txt",
+            False,
+            id="read-workspace-secret-denied",
+        ),
+        pytest.param("read", "../outside.txt", False, id="read-outside-denied"),
+        pytest.param(
+            "edit",
+            "workspace/result.md",
+            True,
+            id="edit-workspace-result-allowed",
+        ),
+        pytest.param(
+            "edit",
+            "workspace/other.md",
+            False,
+            id="edit-workspace-other-denied",
+        ),
+        pytest.param(
+            "glob",
+            "workspace/file.txt",
+            True,
+            id="glob-workspace-file-allowed",
+        ),
+        pytest.param("glob", "../outside.txt", True, id="glob-outside-allowed"),
+        pytest.param("glob", ".", True, id="glob-dot-allowed"),
+        pytest.param("skill", "my-skill", True, id="skill-my-skill-allowed"),
+        pytest.param(
+            "skill",
+            "other-skill",
+            False,
+            id="skill-other-skill-denied",
+        ),
+    ],
+)
+def test_effective_access_agrees_with_rendered_rules(
+    action: str,
+    path: str,
+    expected: bool,
+    rendered_permissions: RenderPermissions,
+) -> None:
+    base = "/run/case"
+    profile = PermissionProfile(base)
+    profile.allow_directory("read", "workspace")
+    profile.exclude("read", "workspace/secret")
+    profile.allow_file("edit", "workspace/result.md")
+    profile.allow_action("glob")
+    profile.allow_skill("my-skill")
+    rules = tuple(rendered_permissions(profile))
+
+    assert profile.allows(action, path) == expected
+    assert _rules_allow(rules, base, action, path) == expected
 
 
 def _rules_allow(
@@ -336,7 +430,3 @@ def _glob(pattern: str, value: str) -> bool:
         for character in pattern
     )
     return re.fullmatch(regex, value) is not None
-
-
-if __name__ == "__main__":
-    unittest.main()

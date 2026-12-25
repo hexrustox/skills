@@ -4,15 +4,14 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
+import re
 import signal
-import tempfile
 import time
-import unittest
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
+import pytest
 from opencode_adapter import (
     OpenCodeError,
     PermissionProfile,
@@ -24,304 +23,309 @@ from opencode_adapter import (
     prepare_role,
     run_role,
 )
-from opencode_adapter_support import install_fake_opencode
 
 
-class RoleAdapterTestCase(unittest.TestCase):
-    def setUp(self) -> None:
-        self.temp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.temp, ignore_errors=True)
-        self.env = install_fake_opencode(self.temp)
-        self.work = self.temp / "work"
-        self.work.mkdir()
-
-    def use_environment(self, **overrides: str) -> None:
-        self.env.update(overrides)
-        patcher = mock.patch.dict(os.environ, self.env, clear=True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-    def capture(self) -> dict[str, Any]:
-        return json.loads((self.temp / "capture.json").read_text(encoding="utf-8"))
-
-    def profile(self, directory: Path | None = None) -> PermissionProfile:
-        profile = PermissionProfile(directory or self.work)
-        profile.allow_directory("read", ".")
-        profile.allow_file("edit", "output.md")
-        return profile
+def profile_for(directory: Path) -> PermissionProfile:
+    profile = PermissionProfile(directory)
+    profile.allow_directory("read", ".")
+    profile.allow_file("edit", "output.md")
+    return profile
 
 
-class PrepareRoleTest(RoleAdapterTestCase):
-    def test_prepare_role_writes_agent_config_and_returns_prepared_role(self) -> None:
-        role = prepare_role(
+@pytest.fixture
+def prepared_role(work_directory: Path) -> Role:
+    return prepare_role(
+        "test-role",
+        "Isolated test role.",
+        work_directory,
+        profile_for(work_directory),
+    )
+
+
+def test_prepare_role_writes_agent_config_and_returns_prepared_role(
+    work_directory: Path,
+) -> None:
+    role = prepare_role(
+        "test-role",
+        "Isolated test role.",
+        work_directory,
+        profile_for(work_directory),
+    )
+
+    assert re.search(r"^test-role-[0-9a-f]{32}$", role.agent_name)
+    assert role.working_directory == work_directory
+    config_path = work_directory / ".opencode" / "opencode.json"
+    document = json.loads(config_path.read_text(encoding="utf-8"))
+    assert document["$schema"] == "https://opencode.ai/config.json"
+    assert list(document["agents"]) == [role.agent_name]
+    definition = document["agents"][role.agent_name]
+    assert definition["description"] == "Isolated test role."
+    assert definition["mode"] == "all"
+    assert definition["permissions"] == [
+        {"action": "*", "resource": "*", "effect": "deny"},
+        {"action": "read", "resource": "*", "effect": "allow"},
+        {"action": "read", "resource": f"{work_directory}/*", "effect": "allow"},
+        {"action": "edit", "resource": "output.md", "effect": "allow"},
+        {
+            "action": "edit",
+            "resource": f"{work_directory}/output.md",
+            "effect": "allow",
+        },
+    ]
+
+
+def test_agent_names_use_declared_prefix_and_are_unique(tmp_path: Path) -> None:
+    first_directory = tmp_path / "first"
+    second_directory = tmp_path / "second"
+    first_directory.mkdir()
+    second_directory.mkdir()
+
+    first = prepare_role(
+        "custom-prefix",
+        "First role.",
+        first_directory,
+        profile_for(first_directory),
+    )
+    second = prepare_role(
+        "custom-prefix",
+        "Second role.",
+        second_directory,
+        profile_for(second_directory),
+    )
+
+    assert first.agent_name.startswith("custom-prefix-")
+    assert second.agent_name.startswith("custom-prefix-")
+    assert first.agent_name != second.agent_name
+
+
+def test_prepare_role_rejects_empty_prefix(work_directory: Path) -> None:
+    with pytest.raises(ValueError):
+        prepare_role(
+            "",
+            "Unnamed role.",
+            work_directory,
+            profile_for(work_directory),
+        )
+
+
+def test_prepare_role_raises_adapter_error_when_config_cannot_be_written(
+    work_directory: Path,
+) -> None:
+    (work_directory / ".opencode").write_text(
+        "not a directory",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(OpenCodeError) as caught:
+        prepare_role(
             "test-role",
-            "Isolated test role.",
-            self.work,
-            self.profile(),
+            "Blocked role.",
+            work_directory,
+            profile_for(work_directory),
         )
 
-        self.assertRegex(role.agent_name, r"^test-role-[0-9a-f]{32}$")
-        self.assertEqual(role.working_directory, self.work)
-        config_path = self.work / ".opencode" / "opencode.json"
-        document = json.loads(config_path.read_text(encoding="utf-8"))
-        self.assertEqual(document["$schema"], "https://opencode.ai/config.json")
-        self.assertEqual(list(document["agents"]), [role.agent_name])
-        definition = document["agents"][role.agent_name]
-        self.assertEqual(definition["description"], "Isolated test role.")
-        self.assertEqual(definition["mode"], "all")
-        self.assertEqual(
-            definition["permissions"],
-            [
-                {"action": "*", "resource": "*", "effect": "deny"},
-                {"action": "read", "resource": "*", "effect": "allow"},
-                {"action": "read", "resource": f"{self.work}/*", "effect": "allow"},
-                {"action": "edit", "resource": "output.md", "effect": "allow"},
-                {
-                    "action": "edit",
-                    "resource": f"{self.work}/output.md",
-                    "effect": "allow",
-                },
-            ],
-        )
-
-    def test_agent_names_use_declared_prefix_and_are_unique(self) -> None:
-        first_directory = self.temp / "first"
-        second_directory = self.temp / "second"
-        first_directory.mkdir()
-        second_directory.mkdir()
-
-        first = prepare_role(
-            "custom-prefix",
-            "First role.",
-            first_directory,
-            self.profile(first_directory),
-        )
-        second = prepare_role(
-            "custom-prefix",
-            "Second role.",
-            second_directory,
-            self.profile(second_directory),
-        )
-
-        self.assertTrue(first.agent_name.startswith("custom-prefix-"))
-        self.assertTrue(second.agent_name.startswith("custom-prefix-"))
-        self.assertNotEqual(first.agent_name, second.agent_name)
-
-    def test_prepare_role_rejects_empty_prefix(self) -> None:
-        with self.assertRaises(ValueError):
-            prepare_role(
-                "",
-                "Unnamed role.",
-                self.work,
-                self.profile(),
-            )
-
-    def test_prepare_role_raises_adapter_error_when_config_cannot_be_written(
-        self,
-    ) -> None:
-        (self.work / ".opencode").write_text("not a directory", encoding="utf-8")
-
-        with self.assertRaises(OpenCodeError) as caught:
-            prepare_role(
-                "test-role",
-                "Blocked role.",
-                self.work,
-                self.profile(),
-            )
-
-        self.assertIsInstance(caught.exception.__cause__, OSError)
-        self.assertIn(str(self.work), str(caught.exception))
+    assert isinstance(caught.value.__cause__, OSError)
+    assert str(work_directory) in str(caught.value)
 
 
-class RunRoleTest(RoleAdapterTestCase):
-    def prepared_role(self) -> Role:
-        return prepare_role(
-            "test-role",
-            "Isolated test role.",
-            self.work,
-            self.profile(),
-        )
+def test_run_role_passes_role_arguments_and_captures_outcome(
+    use_environment: Callable[..., None],
+    prepared_role: Role,
+    work_directory: Path,
+    read_capture: Callable[[], dict[str, Any]],
+) -> None:
+    use_environment(
+        FAKE_OPENCODE_STDOUT="hello\n",
+        FAKE_OPENCODE_STDERR="noise\n",
+        FAKE_OPENCODE_EXIT="3",
+    )
+    role = prepared_role
+    files_before = sorted(
+        path.relative_to(work_directory) for path in work_directory.rglob("*")
+    )
 
-    def test_run_role_passes_role_arguments_and_captures_outcome(self) -> None:
-        self.use_environment(
-            FAKE_OPENCODE_STDOUT="hello\n",
-            FAKE_OPENCODE_STDERR="noise\n",
-            FAKE_OPENCODE_EXIT="3",
-        )
-        role = self.prepared_role()
-        files_before = sorted(
-            path.relative_to(self.work) for path in self.work.rglob("*")
-        )
+    result = run_role(role, "do the thing\n", "test/model", timeout=12)
 
-        result = run_role(role, "do the thing\n", "test/model", timeout=12)
+    capture = read_capture()
+    assert capture["arguments"] == [
+        "run",
+        "--format",
+        "json",
+        "--agent",
+        role.agent_name,
+        "--model",
+        "test/model",
+        "--archived",
+    ]
+    assert capture["stdin"] == "do the thing\n"
+    assert capture["cwd"] == str(work_directory)
+    assert capture["pwd"] == str(work_directory)
+    assert capture["new_session"]
+    assert isinstance(result, RoleRun)
+    assert result.stdout == "hello\n"
+    assert result.stderr == "noise\n"
+    assert result.returncode == 3
+    assert result.timeout is None
+    assert not result.timed_out
+    assert (
+        sorted(path.relative_to(work_directory) for path in work_directory.rglob("*"))
+        == files_before
+    )
 
-        capture = self.capture()
-        self.assertEqual(
-            capture["arguments"],
-            [
-                "run",
-                "--format",
-                "json",
-                "--agent",
-                role.agent_name,
-                "--model",
-                "test/model",
-                "--archived",
-            ],
-        )
-        self.assertEqual(capture["stdin"], "do the thing\n")
-        self.assertEqual(capture["cwd"], str(self.work))
-        self.assertEqual(capture["pwd"], str(self.work))
-        self.assertTrue(capture["new_session"])
-        self.assertIsInstance(result, RoleRun)
-        self.assertEqual(result.stdout, "hello\n")
-        self.assertEqual(result.stderr, "noise\n")
-        self.assertEqual(result.returncode, 3)
-        self.assertIsNone(result.timeout)
-        self.assertFalse(result.timed_out)
-        self.assertEqual(
-            sorted(path.relative_to(self.work) for path in self.work.rglob("*")),
-            files_before,
-        )
 
-    def test_run_role_passes_standalone_when_requested(self) -> None:
-        self.use_environment()
-        role = self.prepared_role()
+def test_run_role_passes_standalone_when_requested(
+    use_environment: Callable[..., None],
+    prepared_role: Role,
+    read_capture: Callable[[], dict[str, Any]],
+) -> None:
+    use_environment()
+    role = prepared_role
 
-        result = run_role(role, "prompt", "test/model", standalone=True)
+    result = run_role(role, "prompt", "test/model", standalone=True)
 
-        self.assertEqual(self.capture()["arguments"][-1], "--standalone")
-        self.assertEqual(result.returncode, 0)
-        self.assertFalse(result.timed_out)
-        self.assertIsNone(result.timeout)
+    assert read_capture()["arguments"][-1] == "--standalone"
+    assert result.returncode == 0
+    assert not result.timed_out
+    assert result.timeout is None
 
-    def test_run_role_raises_adapter_error_when_opencode_cannot_be_launched(
-        self,
-    ) -> None:
-        empty = self.temp / "empty"
-        empty.mkdir()
-        self.use_environment(PATH=str(empty))
-        role = self.prepared_role()
 
-        with self.assertRaises(OpenCodeError) as caught:
-            run_role(role, "prompt", "model")
+def test_run_role_raises_adapter_error_when_opencode_cannot_be_launched(
+    tmp_path: Path,
+    use_environment: Callable[..., None],
+    prepared_role: Role,
+    work_directory: Path,
+) -> None:
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    use_environment(PATH=str(empty))
+    role = prepared_role
 
-        self.assertIn(str(self.work), str(caught.exception))
+    with pytest.raises(OpenCodeError) as caught:
+        run_role(role, "prompt", "model")
 
-    def test_timeout_returns_sigterm_outcome_with_limit_and_message(self) -> None:
-        self.use_environment(FAKE_OPENCODE_SLEEP="30")
-        role = self.prepared_role()
+    assert str(work_directory) in str(caught.value)
 
-        started = time.monotonic()
+
+def test_timeout_returns_sigterm_outcome_with_limit_and_message(
+    use_environment: Callable[..., None],
+    prepared_role: Role,
+) -> None:
+    use_environment(FAKE_OPENCODE_SLEEP="30")
+    role = prepared_role
+
+    started = time.monotonic()
+    result = run_role(role, "prompt", "test/model", timeout=0.2)
+    elapsed = time.monotonic() - started
+
+    assert result.timed_out
+    expected = TimeoutObservation(
+        limit=0.2,
+        termination=Termination.SIGTERM,
+    )
+    assert result.timeout == expected
+    assert (
+        format_timeout(expected, "probe") == "probe timed out after 0.2s; sent SIGTERM"
+    )
+    assert elapsed < 0.9
+
+
+def test_ignored_sigterm_escalates_to_sigkill_with_escalation_detail(
+    tmp_path: Path,
+    use_environment: Callable[..., None],
+    prepared_role: Role,
+) -> None:
+    marker = tmp_path / "sigterm-received"
+    use_environment(
+        FAKE_OPENCODE_SLEEP="30",
+        FAKE_OPENCODE_IGNORE_SIGTERM="1",
+        FAKE_OPENCODE_SIGTERM_MARKER=str(marker),
+    )
+    role = prepared_role
+
+    started = time.monotonic()
+    result = run_role(role, "prompt", "test/model", timeout=0.2)
+    elapsed = time.monotonic() - started
+
+    assert result.timed_out
+    expected = TimeoutObservation(
+        limit=0.2,
+        termination=Termination.SIGKILL,
+    )
+    assert result.timeout == expected
+    assert marker.is_file(), "SIGTERM was not delivered"
+    assert (
+        format_timeout(expected, "feedback role")
+        == "feedback role timed out after 0.2s; sent SIGTERM, then SIGKILL"
+    )
+    assert elapsed >= 1.1
+    assert elapsed < 4
+
+
+def test_escaped_descendant_holding_pipes_does_not_hang_the_run(
+    tmp_path: Path,
+    use_environment: Callable[..., None],
+    prepared_role: Role,
+) -> None:
+    descendant_marker = tmp_path / "descendant-pid"
+    use_environment(
+        FAKE_OPENCODE_SLEEP="30",
+        FAKE_OPENCODE_IGNORE_SIGTERM="1",
+        FAKE_OPENCODE_SPAWN_DESCENDANT="1",
+        FAKE_OPENCODE_DESCENDANT_PID=str(descendant_marker),
+    )
+    role = prepared_role
+
+    started = time.monotonic()
+    try:
         result = run_role(role, "prompt", "test/model", timeout=0.2)
-        elapsed = time.monotonic() - started
+    finally:
+        if descendant_marker.is_file():
+            descendant = int(descendant_marker.read_text(encoding="utf-8"))
+            try:
+                os.kill(descendant, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+    elapsed = time.monotonic() - started
 
-        self.assertTrue(result.timed_out)
-        expected = TimeoutObservation(
-            limit=0.2,
-            termination=Termination.SIGTERM,
-        )
-        self.assertEqual(result.timeout, expected)
-        self.assertEqual(
-            format_timeout(expected, "probe"),
-            "probe timed out after 0.2s; sent SIGTERM",
-        )
-        self.assertLess(elapsed, 0.9)
-
-    def test_ignored_sigterm_escalates_to_sigkill_with_escalation_detail(
-        self,
-    ) -> None:
-        marker = self.temp / "sigterm-received"
-        self.use_environment(
-            FAKE_OPENCODE_SLEEP="30",
-            FAKE_OPENCODE_IGNORE_SIGTERM="1",
-            FAKE_OPENCODE_SIGTERM_MARKER=str(marker),
-        )
-        role = self.prepared_role()
-
-        started = time.monotonic()
-        result = run_role(role, "prompt", "test/model", timeout=0.2)
-        elapsed = time.monotonic() - started
-
-        self.assertTrue(result.timed_out)
-        expected = TimeoutObservation(
-            limit=0.2,
-            termination=Termination.SIGKILL,
-        )
-        self.assertEqual(result.timeout, expected)
-        self.assertTrue(marker.is_file(), "SIGTERM was not delivered")
-        self.assertEqual(
-            format_timeout(expected, "feedback role"),
-            "feedback role timed out after 0.2s; sent SIGTERM, then SIGKILL",
-        )
-        self.assertGreaterEqual(elapsed, 1.1)
-        self.assertLess(elapsed, 4)
-
-    def test_escaped_descendant_holding_pipes_does_not_hang_the_run(self) -> None:
-        descendant_marker = self.temp / "descendant-pid"
-        self.use_environment(
-            FAKE_OPENCODE_SLEEP="30",
-            FAKE_OPENCODE_IGNORE_SIGTERM="1",
-            FAKE_OPENCODE_SPAWN_DESCENDANT="1",
-            FAKE_OPENCODE_DESCENDANT_PID=str(descendant_marker),
-        )
-        role = self.prepared_role()
-
-        started = time.monotonic()
-        try:
-            result = run_role(role, "prompt", "test/model", timeout=0.2)
-        finally:
-            if descendant_marker.is_file():
-                descendant = int(descendant_marker.read_text(encoding="utf-8"))
-                try:
-                    os.kill(descendant, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-        elapsed = time.monotonic() - started
-
-        self.assertTrue(result.timed_out)
-        self.assertEqual(
-            result.timeout,
-            TimeoutObservation(limit=0.2, termination=Termination.SIGKILL),
-        )
-        self.assertEqual(result.stdout, "")
-        self.assertEqual(result.stderr, "")
-        self.assertLess(elapsed, 5)
+    assert result.timed_out
+    assert result.timeout == TimeoutObservation(
+        limit=0.2,
+        termination=Termination.SIGKILL,
+    )
+    assert result.stdout == ""
+    assert result.stderr == ""
+    assert elapsed < 5
 
 
-class TimeoutFormattingTest(unittest.TestCase):
-    def test_formats_whole_second_limit_without_decimal(self) -> None:
-        timeout = TimeoutObservation(
-            limit=300,
-            termination=Termination.SIGTERM,
-        )
+def test_formats_whole_second_limit_without_decimal() -> None:
+    timeout = TimeoutObservation(
+        limit=300,
+        termination=Termination.SIGTERM,
+    )
 
-        self.assertEqual(
-            format_timeout(timeout, "target"),
-            "target timed out after 300s; sent SIGTERM",
-        )
-
-    def test_formats_decimal_limit_and_sigkill_escalation(self) -> None:
-        timeout = TimeoutObservation(
-            limit=0.25,
-            termination=Termination.SIGKILL,
-        )
-
-        self.assertEqual(
-            format_timeout(timeout, "grader"),
-            "grader timed out after 0.25s; sent SIGTERM, then SIGKILL",
-        )
-
-    def test_timed_out_cannot_be_set_independently_on_records(self) -> None:
-        kwargs: Any = {
-            "returncode": 0,
-            "stdout": "",
-            "stderr": "",
-            "timed_out": True,
-        }
-        with self.assertRaises(TypeError):
-            RoleRun(**kwargs)
+    assert (
+        format_timeout(timeout, "target") == "target timed out after 300s; sent SIGTERM"
+    )
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_formats_decimal_limit_and_sigkill_escalation() -> None:
+    timeout = TimeoutObservation(
+        limit=0.25,
+        termination=Termination.SIGKILL,
+    )
+
+    assert (
+        format_timeout(timeout, "grader")
+        == "grader timed out after 0.25s; sent SIGTERM, then SIGKILL"
+    )
+
+
+def test_timed_out_cannot_be_set_independently_on_records() -> None:
+    kwargs: Any = {
+        "returncode": 0,
+        "stdout": "",
+        "stderr": "",
+        "timed_out": True,
+    }
+    with pytest.raises(TypeError):
+        RoleRun(**kwargs)
