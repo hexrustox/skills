@@ -27,8 +27,3 @@ members = [
 
 [tool.pytest.ini_options]
 addopts = "--import-mode=importlib"
-pythonpath = [
-    "opencode-adapter/tests",
-    "output-eval/tests",
-    "package-skill/tests",
-]
