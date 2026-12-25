@@ -172,30 +172,21 @@ def test_omits_the_spec_when_absent(
 
 
 @pytest.mark.parametrize("stage", STAGING_OPERATIONS)
-def test_missing_manifest_is_rejected_before_creating_destination(
+@pytest.mark.parametrize(
+    "manifest_state",
+    ["missing", "directory"],
+    ids=["state=missing", "state=directory"],
+)
+def test_missing_or_non_regular_manifest_is_rejected_before_creating_destination(
     skill: Path,
     destination: Path,
     stage: Callable[[Path, Path], None],
+    manifest_state: str,
 ) -> None:
     manifest = skill / "SKILL.md"
     manifest.unlink()
-
-    with pytest.raises(StagingError) as raised:
-        stage(skill, destination)
-
-    assert str(raised.value) == f"skill manifest must be a regular file: {manifest}"
-    assert not destination.exists()
-
-
-@pytest.mark.parametrize("stage", STAGING_OPERATIONS)
-def test_non_regular_manifest_is_rejected_before_creating_destination(
-    skill: Path,
-    destination: Path,
-    stage: Callable[[Path, Path], None],
-) -> None:
-    manifest = skill / "SKILL.md"
-    manifest.unlink()
-    manifest.mkdir()
+    if manifest_state == "directory":
+        manifest.mkdir()
 
     with pytest.raises(StagingError) as raised:
         stage(skill, destination)

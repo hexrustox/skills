@@ -92,7 +92,7 @@ def test_packages_one_skill_as_self_contained_copied_tree(
     ) == "updated\n"
 
 
-def test_repackaging_replaces_stale_links_and_adds_new_runtime_entries(
+def test_repackaging_replaces_stale_copies_and_adds_new_runtime_entries(
     run_package_cli: CliRunner,
     root: Path,
     source: Path,
