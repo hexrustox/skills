@@ -28,7 +28,7 @@
             "-v"
             "skills-opencode-data:/root/.local/share/opencode"
             "-v"
-            "/tmp/project-skills:/tmp/project-skills"
+            "/tmp:/tmp"
           ];
           wrappers = [
             "description-trigger"
@@ -36,11 +36,6 @@
             "package-skill"
             "uv"
           ];
-          preShellHook = ''
-            mkdir -p /tmp/project-skills
-            export TEMP=/tmp/project-skills
-            export TEMPDIR=/tmp/project-skills
-          '';
         };
         container = pkgs.mkShellNoCC {
           packages = with pkgs; [
@@ -52,8 +47,6 @@
           shellHook = ''
             export PATH="$HOME/.local/bin:$PATH"
             export SSL_CERT_FILE="${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
-            export TEMP=/tmp/project-skills
-            export TEMPDIR=/tmp/project-skills
           '';
         };
       };
