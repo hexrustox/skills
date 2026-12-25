@@ -18,8 +18,7 @@ from output_eval.errors import EvaluationError
 from output_eval.grader import GRADER_PROMPT
 from output_eval.run import evaluate_cases
 from output_eval.suite import load_suite
-from skill_repeats import RepeatPlanError
-from support import (
+from output_eval_support import (
     DEFAULT_FEEDBACK_TEXT,
     install_fake_opencode,
     max_concurrency,
@@ -27,6 +26,7 @@ from support import (
     skill_call_stdout,
     text_stdout,
 )
+from skill_repeats import RepeatPlanError
 
 JsonPayload = str | dict[str, Any] | list[Any]
 

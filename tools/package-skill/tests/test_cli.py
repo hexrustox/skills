@@ -10,11 +10,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import run_cli as run_in_process_cli
-from support import run_installed_cli
+from package_skill_support import run_cli as run_in_process_cli
+from package_skill_support import run_installed_cli
 
 
 class PackageSkillCases(unittest.TestCase):
+    __test__ = False
+
     root: Path
     source: Path
 
@@ -431,6 +433,8 @@ class PackageSkillCases(unittest.TestCase):
 
 
 class InProcessPackageSkillTest(PackageSkillCases):
+    __test__ = True
+
     def run_package_cli(self, *arguments: str) -> subprocess.CompletedProcess[str]:
         return run_in_process_cli(*arguments, cwd=self.root)
 
@@ -505,6 +509,8 @@ class InProcessPackageSkillTest(PackageSkillCases):
 
 
 class InstalledPackageSkillTest(PackageSkillCases):
+    __test__ = True
+
     def run_package_cli(self, *arguments: str) -> subprocess.CompletedProcess[str]:
         return run_installed_cli(*arguments, cwd=self.root)
 

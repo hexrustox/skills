@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from support import run_cli
+from description_trigger_support import run_cli
 
 JsonPayload = str | dict[str, Any] | list[Any]
 
