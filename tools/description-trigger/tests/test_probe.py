@@ -34,6 +34,22 @@ def test_create_run_root_uses_the_native_tempdir(
     assert run_root.name.startswith("run-")
 
 
+def test_create_run_root_uses_the_explicit_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    override = tmp_path / "override"
+    monkeypatch.setenv("DESCRIPTION_TRIGGER_PROBE_ROOT", str(override))
+
+    with mock.patch(
+        "description_trigger.probe.tempfile.gettempdir",
+        return_value=str(tmp_path / "native"),
+    ):
+        run_root = create_run_root()
+
+    assert run_root.parent == override
+    assert run_root.name.startswith("run-")
+
+
 def test_profile_allows_only_the_target_skill() -> None:
     profile = probe_profile("my-skill", Path("/tmp/probe"))
 

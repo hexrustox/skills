@@ -28,6 +28,21 @@ def test_create_run_root_uses_the_native_tempdir(
     assert run_root.name.startswith("run-")
 
 
+def test_create_run_root_uses_the_explicit_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    override = tmp_path / "override"
+    monkeypatch.setenv("SKILL_EVALUATION_RUN_ROOT", str(override))
+
+    with mock.patch(
+        "output_eval.run.tempfile.gettempdir", return_value=str(tmp_path / "native")
+    ):
+        run_root = create_run_root()
+
+    assert run_root.parent == override
+    assert run_root.name.startswith("run-")
+
+
 def repeat_result(
     *,
     state: ResultState = ResultState.PASS,
