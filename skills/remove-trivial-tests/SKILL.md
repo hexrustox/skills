@@ -20,7 +20,7 @@ Finds tests whose maintenance cost exceeds what they protect, reports them for s
 
 ## Workflow
 
-1. **Establish baseline.** Check the version-control working tree, including untracked files. If it is dirty, stop and ask the user to commit or stash the changes. Stop if no version-control baseline exists. Record the starting revision. Read project instructions and any test decisions governing the area. Run each affected test file alone and the suite; record the commands, results, and any known failure signature. Done when the tree is clean at a recorded revision and the outcome to preserve is recorded.
+1. **Establish baseline.** Read project instructions and any test decisions governing the area. Run each affected test file alone and the suite; record the commands, results, and any known failure signature. Done when the outcome to preserve is recorded.
 
 2. **Scope.** Use the tests, files, or concept the user named. Without a direction, let recent changes lead: tests around recently changed production and recently changed tests. Done when the scope is known.
 
