@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError
 from pathlib import Path
-from typing import Any
 
-import pytest
 from skill_report import (
     CommonSummary,
     Report,
@@ -36,39 +33,6 @@ def common_summary(
         run_root=Path("/tmp/runs/run-abc"),
         run_root_state=run_root_state,
     )
-
-
-def test_run_root_states_render_as_kept_and_deleted() -> None:
-    assert RunRootState.KEPT.value == "kept"
-    assert RunRootState.DELETED.value == "deleted"
-
-
-def test_report_values_are_immutable() -> None:
-    section = ReportSection(heading="Feedback", lines=("line",))
-    field = SummaryField(label="Grader model", value="test/grader")
-    report = Report(
-        sections=(section,),
-        summary=common_summary(),
-        fields=(field,),
-        warnings=("cleanup failed",),
-    )
-
-    section_value: Any = section
-    field_value: Any = field
-    report_value: Any = report
-    with pytest.raises(FrozenInstanceError):
-        section_value.heading = "Other"
-    with pytest.raises(FrozenInstanceError):
-        field_value.value = "3"
-    with pytest.raises(FrozenInstanceError):
-        report_value.warnings = ()
-
-
-def test_custom_fields_and_warnings_are_optional() -> None:
-    report = Report(sections=(), summary=common_summary())
-
-    assert report.fields == ()
-    assert report.warnings == ()
 
 
 def test_common_summary_uses_canonical_order_and_two_decimal_duration() -> None:

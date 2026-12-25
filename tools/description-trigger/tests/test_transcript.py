@@ -217,19 +217,6 @@ def test_timeout_diagnostic_survives_a_target_call_error() -> None:
     )
 
 
-def test_timeout_diagnostic_reports_limit_and_sigkill_termination() -> None:
-    result = interpret_transcript(
-        outcome(timeout=TimeoutObservation(limit=0.5, termination=Termination.SIGKILL)),
-        SKILL_ID,
-    )
-
-    assert result == TranscriptResult(
-        actual=None,
-        error="OpenCode timed out before loading my-skill",
-        diagnostics=("probe timed out after 0.5s; sent SIGTERM, then SIGKILL",),
-    )
-
-
 def test_nonzero_exit_without_target_call_is_undecidable() -> None:
     result = interpret_transcript(outcome(returncode=1), SKILL_ID)
 

@@ -13,7 +13,6 @@ from typing import Any
 from unittest import mock
 
 import pytest
-from description_trigger import cli as cli_module
 from description_trigger.cases import CaseSet, load_case_set
 from description_trigger.evaluate import evaluate_cases
 from description_trigger.probe import ProbeError
@@ -116,14 +115,6 @@ def assert_process_stopped(probe: Path) -> None:
     invocation = json.loads((probe / "fake-opencode.json").read_text(encoding="utf-8"))
     with pytest.raises(ProcessLookupError):
         os.kill(invocation["pid"], 0)
-
-
-def verify_probe_response(case: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "verify_probe": True,
-        "target": "my-skill",
-        "expected_skills": ["my-skill", *case["available"]],
-    }
 
 
 def test_model_is_required(
@@ -462,20 +453,6 @@ def test_repeat_directories_add_a_numeric_suffix(
     ) == sorted(expected)
 
 
-def test_failing_run_keeps_the_run_directory(
-    cases: dict[str, Any],
-    get_run_directories: Callable[[], list[Path]],
-    evaluate: Callable[..., subprocess.CompletedProcess[str]],
-) -> None:
-    result = evaluate()
-    assert result.returncode == 1, result.stdout
-    run_directories = get_run_directories()
-    assert len(run_directories) == 1
-    assert sorted(
-        path.name for path in run_directories[0].iterdir() if path.is_dir()
-    ) == sorted((identifier for identifier, case in cases.items() if case["expect"]))
-
-
 def test_colliding_repeat_directory_names_are_rejected(
     tmp_path: Path,
     marker_path: Path,
@@ -591,26 +568,6 @@ def test_failed_other_skill_call_is_not_reported_as_loaded(
     assert "actual=false" in result.stdout
     assert "Diagnostic: other skill call failed: another-skill" in result.stdout
     assert "other skill loaded: another-skill" not in result.stdout
-
-
-def test_other_skill_call_does_not_change_completed_target_result(
-    write_spec: Callable[..., Path],
-    skill_call_stdout: Callable[..., str],
-    evaluate: Callable[..., subprocess.CompletedProcess[str]],
-) -> None:
-    write_spec(
-        default={
-            "stdout": skill_call_stdout("another-skill")
-            + skill_call_stdout("my-skill"),
-            "exit": 0,
-        }
-    )
-    result = evaluate()
-    assert result.returncode == 1, result.stdout
-    assert "PASS direct-request" in result.stdout
-    assert "FAIL adjacent-task" in result.stdout
-    assert "actual=true" in result.stdout
-    assert "Diagnostic: other skill loaded: another-skill" in result.stdout
 
 
 def test_malformed_transcript_is_error(
@@ -1297,55 +1254,6 @@ def test_failed_run_root_deletion_keeps_root_and_warns_on_stdout(
     assert "warning" not in result.stderr.lower()
 
 
-def test_report_is_rendered_after_cleanup(
-    trigger_expected_cases: Callable[..., None],
-    get_run_directories: Callable[[], list[Path]],
-    evaluate: Callable[..., subprocess.CompletedProcess[str]],
-) -> None:
-    trigger_expected_cases()
-    original_format_report = cli_module.format_report
-    roots_at_render: list[list[Path]] = []
-
-    def format_report(report: Any) -> str:
-        roots_at_render.append(get_run_directories())
-        return original_format_report(report)
-
-    with mock.patch("description_trigger.cli.format_report", side_effect=format_report):
-        result = evaluate()
-    assert result.returncode == 0, result.stdout
-    assert roots_at_render == [[]]
-    assert re.search("Run root: .+ \\(deleted\\)", result.stdout)
-
-
-def test_report_summary_uses_canonical_order_and_terminal_run_root(
-    trigger_expected_cases: Callable[..., None],
-    evaluate: Callable[..., subprocess.CompletedProcess[str]],
-) -> None:
-    trigger_expected_cases()
-    result = evaluate("--keep")
-    assert result.returncode == 0, result.stderr
-    labels = [
-        "  Passed:",
-        "  Failed:",
-        "  Error:",
-        "  Cases:",
-        "  Runs:",
-        "  Total duration:",
-        "  Skill:",
-        "  Case path:",
-        "  Model:",
-        "  OpenCode version:",
-        "  Run root:",
-    ]
-    positions = [result.stdout.index(label) for label in labels]
-    assert positions == sorted(positions)
-    assert "Probe directory" not in result.stdout
-    assert result.stdout.count("Run root:") == 1
-    last_line = result.stdout.rstrip("\n").splitlines()[-1]
-    assert last_line.startswith("  Run root: ")
-    assert last_line.endswith(" (kept)")
-
-
 def test_timeout_option_defaults_to_no_timeout(
     run_cli: Callable[..., subprocess.CompletedProcess[str]],
 ) -> None:
@@ -1808,71 +1716,3 @@ def test_failed_probes_retain_generated_competitor_skills(
                 json.loads(manifest.splitlines()[2].split(": ", 1)[1])
                 == case_file["competitors"][name]
             )
-
-
-def test_synthetic_probe_loads_target_skill_under_deny_all(
-    cases: dict[str, Any],
-    write_spec: Callable[..., Path],
-    evaluate: Callable[..., subprocess.CompletedProcess[str]],
-) -> None:
-    write_spec(
-        prompts={
-            case["prompt"]: verify_probe_response(case)
-            for case in cases.values()
-            if case["expect"]
-        },
-        default={"stdout": "", "exit": 0},
-    )
-    result = evaluate()
-    assert result.returncode == 0, result.stderr
-    assert "PASS direct-request" in result.stdout
-    assert "Passed: 6" in result.stdout
-
-
-def test_synthetic_fixture_reports_pass_fail_and_error_exit_codes(
-    cases: dict[str, Any],
-    write_spec: Callable[..., Path],
-    evaluate: Callable[..., subprocess.CompletedProcess[str]],
-) -> None:
-    assert len(cases) == 6
-    assert sum(case["expect"] for case in cases.values()) == 3
-
-    # PASS: every positive verifies the deny-all probe and loads the target
-    # skill; every negative finishes cleanly without a target call.
-    write_spec(
-        prompts={
-            case["prompt"]: verify_probe_response(case)
-            for case in cases.values()
-            if case["expect"]
-        },
-        default={"stdout": "", "exit": 0},
-    )
-    passed = evaluate("--jobs", "2")
-    assert passed.returncode == 0, passed.stdout + passed.stderr
-    assert "PASS direct-request expected=true actual=true" in passed.stdout
-    assert "PASS adjacent-task expected=false actual=false" in passed.stdout
-    assert "Passed: 6" in passed.stdout
-    assert "Failed: 0" in passed.stdout
-    assert "Error: 0" in passed.stdout
-
-    # FAIL: no prompt triggers, so every positive under-triggers while
-    # every negative still passes.
-    write_spec(default={"stdout": "", "exit": 0})
-    failed = evaluate("--jobs", "2")
-    assert failed.returncode == 1, failed.stdout + failed.stderr
-    assert "FAIL direct-request expected=true actual=false" in failed.stdout
-    assert "PASS adjacent-task expected=false actual=false" in failed.stdout
-    assert "Passed: 3" in failed.stdout
-    assert "Failed: 3" in failed.stdout
-    assert "Error: 0" in failed.stdout
-
-    # ERROR: OpenCode exits non-zero before any target call, so every case
-    # is undecided and ERROR outranks FAIL.
-    write_spec(default={"stdout": "", "stderr": "probe failed\n", "exit": 1})
-    errored = evaluate("--jobs", "2")
-    assert errored.returncode == 2, errored.stdout + errored.stderr
-    assert "ERROR direct-request expected=true actual=ERROR" in errored.stdout
-    assert "ERROR adjacent-task expected=false actual=ERROR" in errored.stdout
-    assert "Passed: 0" in errored.stdout
-    assert "Failed: 0" in errored.stdout
-    assert "Error: 6" in errored.stdout

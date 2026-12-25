@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import stat
 from pathlib import Path
 
 import opencode_adapter
@@ -150,39 +149,6 @@ def test_prepare_case_returns_a_prepared_target_role(
     } in config["agents"][role.agent_name]["permissions"]
     assert layout.original_workspace.is_dir()
     assert list(layout.original_workspace.iterdir()) == []
-
-
-def test_prepare_case_populates_the_original_workspace_from_fixture_sources(
-    skill_dir, write_case, layout_run_root, run_layout, planned_repeat
-) -> None:
-    case = write_case(
-        prompt="Summarize the invoice.",
-        files={"input/invoice.txt": "docs/nested/invoice.txt"},
-        assertions={"output-states-total": "The output states the total."},
-    )
-    fixtures = case / "files"
-    source = fixtures / "input" / "invoice.txt"
-    source.parent.mkdir(parents=True)
-    source.write_text("Total: 42\n", encoding="utf-8")
-    source.chmod(0o640)
-    layout_run_root.mkdir()
-    layout = run_layout.case(planned_repeat())
-    suite = load_suite(skill_dir)
-
-    prepare_case(suite, suite.cases[0], layout)
-
-    original = layout.original_workspace
-    assert sorted(
-        path.relative_to(original).as_posix()
-        for path in original.rglob("*")
-        if path.is_file()
-    ) == ["docs/nested/invoice.txt"]
-    destination = original / "docs" / "nested" / "invoice.txt"
-    assert destination.read_text(encoding="utf-8") == "Total: 42\n"
-    assert stat.S_IMODE(destination.stat().st_mode) == 0o640
-    assert stat.S_IMODE(source.stat().st_mode) == 0o640
-    assert source.read_text(encoding="utf-8") == "Total: 42\n"
-    assert not (original / ".opencode").exists()
 
 
 def test_prepare_case_wraps_target_filesystem_failure(

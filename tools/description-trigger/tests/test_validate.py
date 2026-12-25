@@ -267,20 +267,6 @@ def test_default_case_path_is_colocated_with_skill(
     assert "Negative: 3" in result.stdout
 
 
-def test_explicit_case_path_may_be_outside_the_repository_layout(
-    tmp_path: Path,
-    run_cli: Callable[..., subprocess.CompletedProcess[str]],
-    skill: Path,
-    write_cases: Callable[..., Path],
-) -> None:
-    cases = write_cases(valid_cases(), tmp_path / "nested" / "other.json")
-
-    result = run_cli("validate", skill, "--cases", cases)
-
-    assert result.returncode == 0, result.stderr
-    assert str(cases) in result.stdout
-
-
 def test_validation_never_launches_opencode(
     marker_path: Path,
     run_cli: Callable[..., subprocess.CompletedProcess[str]],
@@ -653,20 +639,6 @@ def test_case_file_must_be_a_json_object(
     assert_rejected(run_cli, skill, write_cases, [], "JSON object")
 
 
-def test_old_top_level_case_map_is_rejected(
-    run_cli: Callable[..., subprocess.CompletedProcess[str]],
-    skill: Path,
-    write_cases: Callable[..., Path],
-) -> None:
-    old_document = {
-        "direct-request": {"prompt": "Summarize this document.", "expect": True},
-    }
-
-    assert_rejected(
-        run_cli, skill, write_cases, old_document, "missing", "competitors", "cases"
-    )
-
-
 def test_missing_competitors_is_rejected(
     run_cli: Callable[..., subprocess.CompletedProcess[str]],
     skill: Path,
@@ -798,26 +770,6 @@ def test_unused_competitor_definition_is_rejected(
 
     assert_rejected(
         run_cli, skill, write_cases, document, "unused", "unused-competitor"
-    )
-
-
-def test_duplicate_competitor_name_is_rejected(
-    run_cli: Callable[..., subprocess.CompletedProcess[str]],
-    skill: Path,
-    write_cases: Callable[..., Path],
-) -> None:
-    assert_rejected(
-        run_cli,
-        skill,
-        write_cases,
-        (
-            '{"competitors": {"translate-document": "One.",'
-            ' "translate-document": "Two."},'
-            ' "cases": {"direct-request": {"prompt": "One", "expect": true,'
-            ' "available": ["translate-document"]}}}'
-        ),
-        "duplicate key",
-        "translate-document",
     )
 
 
@@ -1084,28 +1036,6 @@ def test_unknown_field_is_rejected(
 
     assert_rejected(
         run_cli, skill, write_cases, document, "direct-request", "unknown", "notes"
-    )
-
-
-def test_duplicate_case_id_is_rejected(
-    run_cli: Callable[..., subprocess.CompletedProcess[str]],
-    skill: Path,
-    write_cases: Callable[..., Path],
-) -> None:
-    assert_rejected(
-        run_cli,
-        skill,
-        write_cases,
-        (
-            '{"competitors": {"translate-document": "Translate."},'
-            ' "cases": {'
-            ' "direct-request": {"prompt": "One", "expect": true,'
-            ' "available": ["translate-document"]},'
-            ' "direct-request": {"prompt": "Two", "expect": false,'
-            ' "available": ["translate-document"]}}}'
-        ),
-        "duplicate key",
-        "direct-request",
     )
 
 

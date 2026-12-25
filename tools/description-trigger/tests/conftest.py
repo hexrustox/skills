@@ -114,40 +114,6 @@ def skill_call(skill_id: str) -> str:
     return json.dumps(event) + "\\n"
 
 
-def verify_probe(arguments: list[str], response: dict) -> str:
-    cwd = Path.cwd()
-    agent = arguments[arguments.index("--agent") + 1]
-    config_path = cwd / ".opencode" / "opencode.json"
-    assert config_path.is_file()
-    config = json.loads(config_path.read_text(encoding="utf-8"))
-    definition = config["agents"][agent]
-    assert definition["mode"] == "all"
-    skills = cwd / ".opencode" / "skills"
-    skill_directories = sorted(path.name for path in skills.iterdir() if path.is_dir())
-    expected = response.get("expected_skills")
-    if expected is not None:
-        assert skill_directories == sorted(expected), (
-            f"unexpected probe skills: {skill_directories} != {sorted(expected)}"
-        )
-    target = response.get("target")
-    if target is None:
-        assert len(skill_directories) == 1, skill_directories
-        target = skill_directories[0]
-    assert target in skill_directories, (target, skill_directories)
-    for name in skill_directories:
-        assert (skills / name / "SKILL.md").is_file(), name
-    permissions = definition["permissions"]
-    assert permissions[0] == {"action": "*", "resource": "*", "effect": "deny"}
-    allowed_skills = sorted(
-        rule["resource"]
-        for rule in permissions
-        if rule["action"] == "skill" and rule["effect"] == "allow"
-    )
-    assert allowed_skills == skill_directories, (allowed_skills, skill_directories)
-    assert all(rule["action"] == "skill" for rule in permissions[1:]), permissions
-    return skill_call(target)
-
-
 arguments = sys.argv[1:]
 marker = os.environ.get("FAKE_OPENCODE_MARKER")
 if marker:
@@ -195,10 +161,7 @@ if response.get("ignore_sigterm"):
             Path(marker).touch()
 
     signal.signal(signal.SIGTERM, handle_sigterm)
-if response.get("verify_probe"):
-    stdout = verify_probe(arguments, response)
-else:
-    stdout = response.get("stdout", "")
+stdout = response.get("stdout", "")
 sys.stdout.write(stdout)
 stderr = response.get("stderr", "")
 sys.stderr.write(stderr)

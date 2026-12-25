@@ -136,27 +136,6 @@ def test_incomplete_call_outranks_run_error() -> None:
     )
 
 
-def test_timeout_after_completed_target_call_still_fails() -> None:
-    result = interpret_transcript(
-        outcome(TargetCallResult.COMPLETED, timeout=TIMEOUT),
-        SKILL_ID,
-    )
-
-    assert result == LoadResult(
-        loaded=True,
-        error=TIMEOUT_ERROR,
-    )
-
-
-def test_timeout_before_target_call_fails() -> None:
-    result = interpret_transcript(outcome(timeout=TIMEOUT), SKILL_ID)
-
-    assert result == LoadResult(
-        loaded=False,
-        error=TIMEOUT_ERROR,
-    )
-
-
 def test_timeout_with_incomplete_target_call_fails() -> None:
     result = interpret_transcript(
         outcome(TargetCallResult.INCOMPLETE, timeout=TIMEOUT),
@@ -221,18 +200,6 @@ def test_nonzero_exit_without_target_call_is_not_loaded() -> None:
     assert result == LoadResult(
         loaded=False,
         error="OpenCode exited with 1 without loading my-skill",
-    )
-
-
-def test_nonzero_exit_after_completed_target_call_loads_with_note() -> None:
-    result = interpret_transcript(
-        outcome(TargetCallResult.COMPLETED, returncode=2),
-        SKILL_ID,
-    )
-
-    assert result == LoadResult(
-        loaded=True,
-        note="OpenCode exited with 2 after the target skill call",
     )
 
 

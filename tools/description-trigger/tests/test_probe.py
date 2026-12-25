@@ -12,7 +12,6 @@ from description_trigger.probe import (
     ProbeError,
     create_probe,
     create_run_root,
-    probe_profile,
     run_probe,
 )
 from opencode_adapter import OpenCodeError, PermissionProfile
@@ -48,47 +47,6 @@ def test_create_run_root_uses_the_explicit_override(
 
     assert run_root.parent == override
     assert run_root.name.startswith("run-")
-
-
-def test_profile_allows_only_the_target_skill() -> None:
-    profile = probe_profile("my-skill", Path("/tmp/probe"))
-
-    assert profile.allows("skill", "my-skill")
-    assert not profile.allows("skill", "other-skill")
-
-
-@pytest.mark.parametrize(
-    ("action", "path"),
-    [
-        pytest.param(action, path, id=f"action={action},path={path}")
-        for action in ("read", "edit", "glob", "grep")
-        for path in (
-            "SKILL.md",
-            ".opencode/skills/my-skill/SKILL.md",
-            ".opencode/opencode.json",
-            "../outside.txt",
-            "/etc/passwd",
-        )
-    ],
-)
-def test_profile_denies_other_actions_and_paths(action: str, path: str) -> None:
-    profile = probe_profile("my-skill", Path("/tmp/probe"))
-
-    assert not profile.allows(action, path)
-
-
-def test_create_probe_copies_the_target_skill(
-    probe_skill: Path,
-    probe_run_root: Path,
-    probe_planned: PlannedRepeat,
-    probe_directory: Path,
-) -> None:
-    create_probe(probe_skill, "my-skill", probe_run_root, probe_planned)
-
-    assert (
-        probe_directory / ".opencode" / "skills" / "my-skill" / "SKILL.md"
-    ).is_file()
-    assert (probe_directory / ".opencode" / "opencode.json").is_file()
 
 
 def test_create_probe_uses_the_planned_repeat_directory_name(

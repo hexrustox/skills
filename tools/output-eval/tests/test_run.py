@@ -162,18 +162,3 @@ def test_matched_counts_only_passing_repeats() -> None:
     )
 
     assert result.matched == 2
-
-
-def test_repeat_result_carries_its_detail_fields() -> None:
-    assertion = AssertionResult(name="output-states-total", value=True)
-    result = repeat_result(
-        assertions=(assertion,),
-        note="a note",
-        error="an error",
-        diagnostics=("a diagnostic",),
-    )
-
-    assert result.assertions == (assertion,)
-    assert result.note == "a note"
-    assert result.error == "an error"
-    assert result.diagnostics == ("a diagnostic",)

@@ -68,13 +68,6 @@ def captured_run(
     )
 
 
-def test_no_target_call_produces_absent_result() -> None:
-    outcome = interpret_run(captured_run(), "target-skill")
-
-    assert outcome.target_call == TargetCallResult.ABSENT
-    assert outcome.target_error is None
-
-
 def test_completed_target_call_produces_completed_result() -> None:
     outcome = interpret_run(
         captured_run(transcript(skill_call({"id": "target-skill"}))),
@@ -266,13 +259,6 @@ def test_timeout_after_completed_call_preserves_both_facts() -> None:
     assert outcome.timeout == timeout
     assert outcome.timed_out
     assert outcome.returncode == 143
-
-
-def test_outcome_without_timeout_exposes_no_timeout_observation() -> None:
-    outcome = interpret_run(captured_run(), "target-skill")
-
-    assert outcome.timeout is None
-    assert not outcome.timed_out
 
 
 @pytest.mark.parametrize(

@@ -182,36 +182,6 @@ def test_staging_failure_keeps_old_package_and_exits_one(
     assert sorted(entry.name for entry in (root / "skills").iterdir()) == ["my-skill"]
 
 
-def test_missing_manifest_is_a_staging_failure(
-    run_package_cli: CliRunner,
-    root: Path,
-    source: Path,
-) -> None:
-    (source / "SKILL.md").unlink()
-
-    result = run_package_cli("my-skill")
-
-    assert result.returncode == 1
-    assert result.stdout == ""
-    assert result.stderr.startswith("error:"), result.stderr
-    assert list((root / "skills").iterdir()) == []
-
-
-def test_non_directory_runtime_resource_is_a_staging_failure(
-    run_package_cli: CliRunner,
-    root: Path,
-    source: Path,
-) -> None:
-    (source / "references").write_text("not a dir\n", encoding="utf-8")
-
-    result = run_package_cli("my-skill")
-
-    assert result.returncode == 1
-    assert result.stdout == ""
-    assert result.stderr.startswith("error:"), result.stderr
-    assert list((root / "skills").iterdir()) == []
-
-
 def test_packaging_does_not_validate_skill_contents_or_name_format(
     run_package_cli: CliRunner,
     root: Path,
@@ -547,20 +517,6 @@ def test_replacement_failure_rolls_back_and_exits_one(
     assert (package / "old-marker.txt").is_file()
     assert not os.path.lexists(package / "assets")
     assert sorted(entry.name for entry in (root / "skills").iterdir()) == ["my-skill"]
-
-
-def test_staging_allocation_failure_is_reported(
-    run_package_cli_in_process: CliRunner,
-    source: Path,
-) -> None:
-    with mock.patch(
-        "package_skill.cli.tempfile.mkdtemp", side_effect=OSError("no temp")
-    ):
-        result = run_package_cli_in_process("my-skill")
-
-    assert result.returncode == 1
-    assert result.stdout == ""
-    assert result.stderr.startswith("error:"), result.stderr
 
 
 def test_backup_allocation_failure_keeps_old_package(

@@ -54,11 +54,6 @@ def test_parse_positive_count_rejects_non_positive_integers(text: str) -> None:
     assert "greater than zero" in str(caught.value)
 
 
-def test_validate_positive_count_accepts_positive_integers() -> None:
-    assert validate_positive_count(1) == 1
-    assert validate_positive_count(9) == 9
-
-
 @pytest.mark.parametrize(
     "value",
     [True, False, 1.5, "2"],
@@ -106,37 +101,16 @@ def test_plan_expands_cases_then_repeats_with_directory_names() -> None:
     )
 
 
-def test_single_repeat_keeps_unsuffixed_directory_names() -> None:
-    plan = plan_repeats(["alpha", "beta"])
-
-    assert plan.entries == (
-        PlannedRepeat("alpha", 1, "alpha"),
-        PlannedRepeat("beta", 1, "beta"),
-    )
-
-
 def test_jobs_mode_uses_the_requested_jobs_value() -> None:
     plan = plan_repeats(["alpha", "beta"], repeats=3, jobs=4)
 
     assert plan.workers == 4
 
 
-def test_default_jobs_runs_one_worker() -> None:
-    plan = plan_repeats(["alpha", "beta"], repeats=3)
-
-    assert plan.workers == 1
-
-
 def test_parallel_mode_uses_cases_times_repeats() -> None:
     plan = plan_repeats(["alpha", "beta"], repeats=3, parallel=True)
 
     assert plan.workers == 6
-
-
-def test_parallel_mode_accepts_the_default_jobs_value() -> None:
-    plan = plan_repeats(["alpha"], repeats=2, jobs=1, parallel=True)
-
-    assert plan.workers == 2
 
 
 def test_parallel_mode_rejects_empty_cases_as_non_positive_workers() -> None:

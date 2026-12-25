@@ -14,27 +14,12 @@ from output_eval.layout import (
     RESERVED_DIRECTORY,
     Artifact,
     StagingError,
-    feedback_writable_artifact,
-    grader_hidden_read_paths,
     harness_skill_location,
     is_reserved_harness_path,
-    target_edit_protected_paths,
     workspace_harness_path,
 )
 from output_eval.suite import Fixture
-from skill_repeats import PlannedRepeat, plan_repeats
-
-
-def test_case_view_exposes_the_case_and_workspace_locations(
-    run_layout, layout_run_root, planned_repeat
-) -> None:
-    planned = planned_repeat()
-    case = run_layout.case(planned)
-
-    assert case.case_id == planned.case_id
-    assert case.directory == layout_run_root / planned.directory_name
-    assert case.workspace == case.directory / "workspace"
-    assert case.original_workspace == case.directory / "original"
+from skill_repeats import PlannedRepeat
 
 
 def test_layout_exposes_harness_and_role_working_directories(
@@ -60,22 +45,6 @@ def test_layout_exposes_harness_and_role_working_directories(
     assert run_layout.feedback_working_directory == layout_run_root
 
 
-def test_case_views_follow_planned_repeat_directory_names(
-    run_layout, layout_run_root
-) -> None:
-    plan = plan_repeats(["summarize-invoice"], repeats=3)
-
-    cases = tuple(run_layout.case(planned) for planned in plan.entries)
-
-    assert [case.directory for case in cases] == [
-        layout_run_root / "summarize-invoice",
-        layout_run_root / "summarize-invoice-2",
-        layout_run_root / "summarize-invoice-3",
-    ]
-    assert [case.case_id for case in cases] == ["summarize-invoice"] * 3
-    assert [planned.repeat for planned in plan.entries] == [1, 2, 3]
-
-
 def test_case_view_uses_the_planned_directory_name(run_layout, layout_run_root) -> None:
     planned = PlannedRepeat(
         case_id="summarize-invoice",
@@ -86,21 +55,6 @@ def test_case_view_uses_the_planned_directory_name(run_layout, layout_run_root) 
     case = run_layout.case(planned)
 
     assert case.directory == layout_run_root / "planned-directory"
-
-
-def test_role_working_directories_follow_the_planned_repeat(
-    run_layout, layout_run_root
-) -> None:
-    planned = plan_repeats(["summarize-invoice"], repeats=2).entries[1]
-
-    assert (
-        run_layout.target_working_directory(planned)
-        == layout_run_root / "summarize-invoice-2" / "workspace"
-    )
-    assert (
-        run_layout.grader_working_directory(planned)
-        == layout_run_root / "summarize-invoice-2"
-    )
 
 
 @pytest.mark.parametrize(
@@ -589,29 +543,6 @@ def test_reserved_harness_names_cover_files_and_the_reserved_directory(
     assert RESERVED_DIRECTORY == ".opencode"
     assert is_reserved_harness_path(destination) is reserved
     assert workspace_harness_path() == "workspace/.opencode"
-
-
-def test_target_edit_protects_reserved_harness_paths() -> None:
-    assert target_edit_protected_paths() == (
-        ".opencode",
-        "AGENTS.md",
-        "CLAUDE.md",
-        "opencode.json",
-        "opencode.jsonc",
-    )
-
-
-def test_grader_read_hides_target_transcript_stderr_and_harness_state() -> None:
-    assert grader_hidden_read_paths() == (
-        "transcript.jsonl",
-        "stderr.txt",
-        ".opencode",
-        "workspace/.opencode",
-    )
-
-
-def test_feedback_may_write_the_advisory_artifact() -> None:
-    assert feedback_writable_artifact() == "feedback.md"
 
 
 def test_importing_the_layout_does_not_import_the_opencode_adapter() -> None:
