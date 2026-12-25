@@ -2,57 +2,51 @@
 
 from __future__ import annotations
 
-import tempfile
-import unittest
-from pathlib import Path
 
-from output_eval_support import SCRIPT, run_installed_cli
+def test_help_runs_from_outside_the_project(
+    output_eval_script, run_installed_cli
+) -> None:
+    assert output_eval_script.is_file(), "missing console script"
+
+    result = run_installed_cli("--help")
+
+    assert result.returncode == 0, result.stderr
+    assert "usage: output-eval" in result.stdout
+    assert "validate" in result.stdout
 
 
-class CliSmokeTest(unittest.TestCase):
-    def test_help_runs_from_outside_the_project(self) -> None:
-        self.assertTrue(SCRIPT.is_file(), "missing console script")
+def test_validate_help_documents_the_skill_directory(run_installed_cli) -> None:
+    result = run_installed_cli("validate", "--help")
 
-        with tempfile.TemporaryDirectory() as directory:
-            result = run_installed_cli("--help", cwd=Path(directory))
+    assert result.returncode == 0, result.stderr
+    assert "usage: output-eval validate" in result.stdout
+    assert "skill-dir" in result.stdout
+    assert "--cases" in result.stdout
 
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("usage: output-eval", result.stdout)
-        self.assertIn("validate", result.stdout)
 
-    def test_validate_help_documents_the_skill_directory(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            result = run_installed_cli("validate", "--help", cwd=Path(directory))
+def test_missing_subcommand_is_rejected(run_installed_cli) -> None:
+    result = run_installed_cli()
 
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("usage: output-eval validate", result.stdout)
-        self.assertIn("skill-dir", result.stdout)
-        self.assertIn("--cases", result.stdout)
+    assert result.returncode == 2, result.stdout
+    assert "usage: output-eval" in result.stderr
 
-    def test_missing_subcommand_is_rejected(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            result = run_installed_cli(cwd=Path(directory))
 
-        self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn("usage: output-eval", result.stderr)
+def test_missing_skill_directory_argument_is_rejected(run_installed_cli) -> None:
+    result = run_installed_cli("validate")
 
-    def test_missing_skill_directory_argument_is_rejected(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            result = run_installed_cli("validate", cwd=Path(directory))
+    assert result.returncode == 2, result.stdout
+    assert "skill-dir" in result.stderr
 
-        self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn("skill-dir", result.stderr)
 
-    def test_extra_argument_is_rejected(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            result = run_installed_cli("validate", "one", "two", cwd=Path(directory))
+def test_extra_argument_is_rejected(run_installed_cli) -> None:
+    result = run_installed_cli("validate", "one", "two")
 
-        self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn("unrecognized arguments", result.stderr)
+    assert result.returncode == 2, result.stdout
+    assert "unrecognized arguments" in result.stderr
 
-    def test_unknown_subcommand_is_rejected(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            result = run_installed_cli("frobnicate", "skill", cwd=Path(directory))
 
-        self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn("invalid choice", result.stderr)
+def test_unknown_subcommand_is_rejected(run_installed_cli) -> None:
+    result = run_installed_cli("frobnicate", "skill")
+
+    assert result.returncode == 2, result.stdout
+    assert "invalid choice" in result.stderr
