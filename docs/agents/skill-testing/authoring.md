@@ -4,13 +4,13 @@ Write and validate cases. The explicit request names the subject: output-eval ca
 
 ## Shared contract
 
-- Read only `src/<skill-id>/SPEC.md`. Do not read `SKILL.md`, the skill's description, any runtime resource, any existing case under `tests/`, the skill's implementation, or another skill's files. The cases must measure the contract, not the current implementation.
+- Read only `src/<skill-id>/SPEC.md`; base every case on that contract, not the implementation.
 - If `SPEC.md` is missing, or the SPEC sections the subject requires cannot support a case, report the gap and stop. Validation also requires `SKILL.md`; if it is missing, report the gap and stop and leave creating it to skill authoring. Do not invent requirements or fall back to the skill.
-- Work one skill at a time. Cases live under `src/<skill-id>/tests/`, using the skill ID from `writing-skills.md`.
+- Work one skill at a time. Write only under `src/<skill-id>/tests/`, using the skill ID from `writing-skills.md`.
 - Case IDs are lowercase kebab-case. Under `tests/`, output-eval cases are directories and description-trigger cases share one `description-trigger.json` file. Every directory there is an output-eval case, so a malformed case cannot be skipped; loose files there are ignored by output-eval validation, so the trigger file can coexist.
 - Prompts are literal, single-turn, self-contained requests a user could send as-is: no templating, no conversation history or follow-up turns, and one case per prompt. Include the context and data the target needs.
 - Authoring stops at validation. From the repository root, run the subject's `validate` command and fix every reported field or path, rerunning after exit 2. Do not run its `evaluate` command, inspect target output, or grade anything; evaluation is a separate workflow.
-- Do not edit the skill: `SKILL.md`, `SPEC.md`, references, or any other skill file. A SPEC gap is reported, never patched; changing the skill or its SPEC is a separate task.
+- A SPEC gap is reported, never patched; changing the skill or its SPEC is a separate task.
 - Report the files created, the case counts (and assertion counts for output-eval), the validation summary, and any gap you had to stop on. Done when the report is delivered.
 
 ## Output-eval cases
@@ -68,7 +68,7 @@ src/<skill-id>/tests/<case-id>/
 ```
 
 - Assertion names are lowercase kebab-case.
-- Each value is one atomic, non-empty, observable claim about the produced result, such as a file's content. Do not combine claims and do not assert on the process, reasoning, or transcript.
+- Each value is one atomic, non-empty, observable claim about the produced result, such as a file's content.
 - Every case needs at least one assertion. All assertions must be true for a case to pass.
 
 ### Prompt rules

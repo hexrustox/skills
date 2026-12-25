@@ -5,7 +5,7 @@ Run one skill's authored cases in isolation, read every result, and report. The 
 ## Shared protocol
 
 - **Session and cadence:** Run once per decision, before any edit to the skill or its cases (including edits through a subagent); after an edit, a further evaluation needs a new session. Evaluate one skill and one authored suite at a time.
-- **Model:** Pass the target as `provider/model` or `provider/model#variant`. Use the session model unless the user names one. If you cannot name it, read `info.model` from `opencode session export "$OPENCODE_SESSION_ID"`.
+- **Model:** Name every model string you will pass. Pass the target as `provider/model` or `provider/model#variant`. Use the session model unless the user names one. If you cannot name it, read `info.model` from `opencode session export "$OPENCODE_SESSION_ID"`.
 - **Run:** From the repository root. `--help` is the source for options, defaults, and concurrency controls; the subject section gives the command and subject-specific policy.
 - **Repeats:** Default to `--repeats 3` unless the user prompts a different number. `--repeats N` runs each case N independent times. A case is ERROR if any repeat is ERROR; otherwise FAIL if any repeat is FAIL; otherwise PASS. `matched=N/M` counts the repeats that met the case expectation, and a single repeat omits it and repeat detail grouping. Repeat results follow case order, then repeat order. Each subject defines what meeting the expectation means and how repeat details are rendered.
 - **Exit codes:**
@@ -26,17 +26,16 @@ Run one skill's authored cases in isolation, read every result, and report. The 
 
 ### Workflow
 
-1. **Name the models.** `--model` is the target model; `--grader-model` and `--feedback-model` select a different grader or feedback model. Done when you can name every model string you will pass.
-2. **Run the evaluation.**
+1. **Run the evaluation.**
 
    ```sh
    output-eval evaluate src/<skill-id> --model <provider/model[#variant]>
    ```
 
-   Add `--grader-model` or `--feedback-model` to grade or synthesize with a different model. Done when every repeat of every case and the run-level feedback have finished and the tool report is printed.
-3. **Read every case result.** Read each PASS, FAIL, and ERROR together with its load status, assertion values, duration, note, error, and diagnostics, including each repeat when repeats are used. Done when every case's and repeat's state, load status, assertion values, duration, and any note, error, or diagnostics are accounted for; every FAIL names its failing assertion and every ERROR its diagnostic.
-4. **Verify the feedback.** The feedback role runs once after all repeats finish over the whole run root. If the run root was kept, the feedback printed in the tool report is also in `feedback.md` for reference. Check each claim against the case results and artifacts and mark it with a shared verdict. Done when every claim has a verdict and its basis.
-5. **Report and stop.** In your response, give the next step you judge warranted by the material claims, naming any feedback recommendation you reject and why, and report every failure or error with its cause. Done when the response is delivered.
+   `--model` is the target model; `--grader-model` and `--feedback-model` select a different grader or feedback model. Done when every repeat of every case and the run-level feedback have finished and the tool report is printed.
+2. **Read every case result.** Read each PASS, FAIL, and ERROR together with its load status, assertion values, duration, note, error, and diagnostics, including each repeat when repeats are used. Done when every case's and repeat's state, load status, assertion values, duration, and any note, error, or diagnostics are accounted for; every FAIL names its failing assertion and every ERROR its diagnostic.
+3. **Verify the feedback.** The feedback role runs once after all repeats finish over the whole run root. If the run root was kept, the feedback printed in the tool report is also in `feedback.md` for reference. Done when every feedback claim has a shared verdict and its basis.
+4. **Report and stop.** In your response, give the next step you judge warranted by the material claims, naming any feedback recommendation you reject and why, and report every failure or error with its cause. Done when the response is delivered.
 
 ### Reading a result
 
@@ -67,18 +66,17 @@ The run root is deleted only when every repeat of every case passed, feedback su
 
 ### Workflow
 
-1. **Name the model.** `--model` is required and is the target model. Done when you can name the model string you will pass.
-2. **Run the probes.**
+1. **Run the probes.**
 
    ```sh
    description-trigger evaluate src/<skill-id> --model <provider/model[#variant]>
    ```
 
-   Done when every probe has finished and the tool report is printed.
-3. **Read every result.** Read each PASS, FAIL, and ERROR with the rules below, including every repeat when `--repeats` is used. Done when every case and repeat has a state, with `matched=N/M` when repeats are used, and every FAIL or ERROR has its actual value and diagnostic.
-4. **Verify each FAIL.** Check it against the prompt, run artifacts, and the skill's promise using the rules below, and mark its implied defect with a shared verdict. Done when every FAIL has a verdict and its basis.
-5. **Classify each material FAIL.** Skip this step when no FAIL is material. For each material FAIL, classify it with the rules below and recommend one targeted next step. Done when every material FAIL has a classification and one recommended next step; refuted and immaterial FAILs get no change recommendation.
-6. **Report and stop.** In your response, report each FAIL with its verification judgment and cause, and each ERROR with its cause. For each material FAIL, include its classification and recommended next step. Done when the response is delivered.
+   `--model` is required and is the target model. Done when every probe has finished and the tool report is printed.
+2. **Read every result.** Read each PASS, FAIL, and ERROR with the rules below, including every repeat when `--repeats` is used. Done when every case and repeat has a state, with `matched=N/M` when repeats are used, and every FAIL or ERROR has its actual value and diagnostic.
+3. **Verify each FAIL.** Check it against the prompt, run artifacts, and the skill's promise using the rules below, and mark its implied defect with a shared verdict. Done when every FAIL has a verdict and its basis.
+4. **Classify each material FAIL.** Skip this step when no FAIL is material. For each material FAIL, classify it with the rules below and recommend one targeted next step. Done when every material FAIL has a classification and one recommended next step; refuted and immaterial FAILs get no change recommendation.
+5. **Report and stop.** In your response, report each FAIL with its verification judgment and cause, and each ERROR with its cause. For each material FAIL, include its classification and recommended next step. Done when the response is delivered.
 
 ### Reading a result
 
