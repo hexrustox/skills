@@ -16,7 +16,6 @@ Finds tests whose maintenance cost exceeds what they protect, reports them for s
 - **Implementation echo** — asserts private calls, mock call logs outside the seam, or copied internal constants instead of the outcome.
 - **Trivial surface** — exercises a getter, constructor, data holder, or pass-through wiring with no branching or logic.
 - **Low-value snapshot** — captures broad output whose failure does not identify a behavior worth the maintenance.
-- **User-directed** — the user names a test or class of tests as not worth maintaining.
 
 ## Workflow
 
