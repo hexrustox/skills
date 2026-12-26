@@ -1,6 +1,0 @@
-{
-  "prompt": "We need to decide whether to build or adopt rate limiting for the public API. Use the context in input/brief.md and give your recommendation inline.",
-  "files": {
-    "input/brief.md": "input/brief.md"
-  }
-}

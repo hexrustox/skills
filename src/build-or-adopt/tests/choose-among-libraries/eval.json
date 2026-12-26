@@ -1,7 +1,0 @@
-{
-  "prompt": "Choose which PDF library we should use for invoice PDF export based on input/requirements.md and input/candidates.md. Give your recommendation inline.",
-  "files": {
-    "input/requirements.md": "input/requirements.md",
-    "input/candidates.md": "input/candidates.md"
-  }
-}
