@@ -1,0 +1,7 @@
+{
+  "prompt": "Find low-value tests in tests/test_pricing.py and report them in your response. The implementation is in src/pricing.py.",
+  "files": {
+    "src/pricing.py": "src/pricing.py",
+    "tests/test_pricing.py": "tests/test_pricing.py"
+  }
+}

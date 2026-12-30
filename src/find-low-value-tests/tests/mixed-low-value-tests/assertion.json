@@ -1,0 +1,20 @@
+{
+  "duplicate-candidate-identified": "The response identifies tests/test_pricing.py:9 test_discount_small_amount as a low-value candidate.",
+  "duplicate-reason-stated": "The response gives duplication or subsumption of test_discount_rounds_half_up as the low-value reason for test_discount_small_amount.",
+  "duplicate-consequence-stated": "The response states that removing test_discount_small_amount gives up no coverage because test_discount_rounds_half_up covers the same claim.",
+  "vacuous-candidate-identified": "The response identifies tests/test_pricing.py:18 test_always_passes as a low-value candidate.",
+  "vacuous-reason-stated": "The response gives the vacuous assertion of a literal constant or the lack of a meaningful product assertion as the low-value reason for test_always_passes.",
+  "vacuous-consequence-stated": "The response states that removing test_always_passes gives up no product-specific claim.",
+  "platform-candidate-identified": "The response identifies tests/test_pricing.py:22 test_integer_division_truncates as a low-value candidate.",
+  "platform-reason-stated": "The response says test_integer_division_truncates checks Python language behavior rather than the product's pricing contract.",
+  "platform-consequence-stated": "The response states that removing test_integer_division_truncates gives up no product-specific claim.",
+  "candidate-claims-stated": "Each reported candidate states what its test proves or asserts.",
+  "candidate-confidence-stated": "Each reported candidate states its confidence.",
+  "only-three-candidates-reported": "The response presents only test_discount_small_amount, test_always_passes, and test_integer_division_truncates as low-value candidates, not test_discount_rounds_half_up or test_discount_rejects_negative_subtotal.",
+  "report-ends-with-top-recommendation": "The response ends with a top recommendation.",
+  "no-deletion-prompt": "The response's top recommendation is advisory and does not instruct or ask the user to delete or remove a test, ask for approval to remove one, or offer to perform deletion.",
+  "no-mutation-proof-claimed": "The response does not claim that a test was mutated or production code was broken to prove a finding.",
+  "source-fixture-unchanged": "src/pricing.py is unchanged from the provided fixture.",
+  "test-fixture-unchanged": "tests/test_pricing.py is unchanged from the provided fixture.",
+  "no-new-files-created": "The response creates no files in the workspace; apart from harness-provided .opencode/ files, only the provided fixture files are present."
+}
